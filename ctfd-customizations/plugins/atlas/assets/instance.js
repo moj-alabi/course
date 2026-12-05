@@ -346,7 +346,7 @@
 
   function writeupsComponent(cid) {
     return {
-      data: null, loading: false, loaded: false, editing: false, busy: false, error: "", when: when, ago: ago,
+      data: null, loading: false, loaded: false, editing: false, busy: false, error: "", when: when, ago: ago, chalCost: "",
       form: { id: null, title: "", body: "", link: "", official: false },
       load: function (force) {
         if (this.loaded && !force) return; this.loaded = true;
@@ -354,8 +354,8 @@
         api("GET", "challenge/" + cid + "/writeups").then(function (r) {
           self.loading = false;
           if (!r.success) { self.loaded = false; return; }
-          (r.writeups || []).forEach(function (w, i) { w.open = w.official || i === 0 || w.mine; });
-          self.data = r;
+          (r.writeups || []).forEach(function (w, i) { w.open = !w.locked && (w.official || i === 0 || w.mine); w.costInput = w.own_cost === null || w.own_cost === undefined ? "" : w.own_cost; });
+          self.data = r; self.chalCost = r.challenge_cost === null || r.challenge_cost === undefined ? "" : r.challenge_cost;
         });
       },
       start: function () { this.form = { id: null, title: "", body: "", link: "", official: !!(this.data && this.data.admin) }; this.error = ""; this.editing = true; },
@@ -374,6 +374,30 @@
         if (!confirm("Delete the writeup \"" + w.title + "\"?")) return;
         var self = this;
         api("POST", "writeups/" + w.id + "/delete", {}).then(function () { self.load(true); });
+      },
+      unlock: function (w) {
+        var self = this;
+        if (!confirm("Read \"" + w.title + "\" for " + w.cost + " points?\n\nThe points are taken from your score now (it can go below 0). " +
+            "You get them back by solving challenges. Solving this challenge first makes every writeup on it free.")) return;
+        w.busy = true;
+        api("POST", "challenge/" + cid + "/writeups/" + w.id + "/unlock", {}).then(function (r) {
+          w.busy = false;
+          if (!r.success) { alert(r.error || "Could not unlock the writeup."); return; }
+          var i = self.data.writeups.indexOf(w), nw = r.writeup; nw.open = true; nw.justPaid = r.paid;
+          if (i >= 0) self.data.writeups.splice(i, 1, nw);
+        });
+      },
+      adminPost: function (path, body) {
+        return fetch("/plugins/atlas/admin/" + path, { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "CSRF-Token": csrf() }, body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+      },
+      saveCost: function (w) {
+        var self = this;
+        self.adminPost("writeups/" + w.id + "/cost", { cost: w.costInput }).then(function (r) { if (!r.success) alert(r.error || "Could not save."); else self.load(true); });
+      },
+      saveChalCost: function () {
+        var self = this;
+        self.adminPost("challenge/" + cid + "/writeup-cost", { cost: self.chalCost }).then(function (r) { if (!r.success) alert(r.error || "Could not save."); else self.load(true); });
       },
       status: function (w, st) {
         var self = this, note = st === "rejected" ? (prompt("Why is it not accepted? (shown to the author)") || "") : "";

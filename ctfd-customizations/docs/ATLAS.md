@@ -70,13 +70,17 @@ round. The main steps:
    country, a radar of strengths, and per-user insights.
 9. **Reaching people**: share pages for social media and Discord channels for the leaderboard, activity and
    security events.
-12. **Community and finding things**: tabs on every challenge (play, reviews, writeups, activity), favorites, and
-   date / user / challenge / IP filters across the admin pages.
-11. **Reporting**: every result exportable as PDF or CSV, and scheduled reports sent to Discord or by email;
-   clearer Overview charts.
 10. **Seeing the whole event**: question answers next to final flags in Submissions, and statistics tabs for
    players, geolocation, a world map, IP addresses, solve timings and logins, with a login calendar for every
    player.
+11. **Reporting**: every result exportable as PDF or CSV, and scheduled reports sent to Discord or by email;
+   clearer Overview charts.
+12. **Community and finding things**: tabs on every challenge (play, reviews, writeups, activity), favorites, and
+   date / user / challenge / IP filters across the admin pages.
+13. **Comparing users**: a ranking of every user with Top N, search and pages, and Compare top N with a radar of
+   category strengths, score lines and every measure side by side.
+14. **Running it for years**: writeups that cost points to read before solving, and updates of the core CTF
+   engine, ATLAS and the theme from the admin panel, with a backup first and an automatic rollback.
 
 ---
 
@@ -141,7 +145,7 @@ Under the machine box (or the title, for other challenge types) each challenge h
 |---|---|
 | Play | The challenge: description, questions, files. The flag box stays at the bottom of the page. |
 | Reviews | Share of users who liked it and written reviews. After solving, a user rates it and can write a review. |
-| Writeups | Walkthroughs by users who solved it, and official ones by admins (shown first). Only users who solved it can read them (unless an admin allows everyone); others see how many are waiting. |
+| Writeups | Walkthroughs by users who solved it, and official ones by admins (shown first). By default only users who solved it can read them; others see how many are waiting. When an admin lets every logged-in user read them, a user who has not solved the challenge sees each writeup's title, author and **cost in points**, and can pay to read it (once, per user or per team). The score may go below 0; solving brings it back up, and after solving every writeup on that challenge is free. Authors and admins always read for free. |
 | Activity | **You**: everything you did on this challenge, with what you typed; in a team, teammates' progress too, but each person's machine and typed answers stay private to them. **Everyone**: only final flags and questions answered correctly. Exact times in the CTF's time zone. |
 
 The **heart** next to Share adds the challenge to the user's **Favorites** tab on their profile (with a burst of
@@ -250,8 +254,27 @@ their period; rankings stay whole-event and say so.
 **Times.** Exact times (with seconds and the zone) are shown in the CTF's time zone, set in Admin > ATLAS.
 
 **Writeups.** Admin > ATLAS > Writeups lists writeups waiting for approval (and all others) with Approve and
-Reject (with a note to the author). Settings: Writeups tab on/off, approval on/off, readable by solvers only or
-by every logged-in user. Reviews use the platform's own ratings setting (Admin > Config > Challenges).
+Reject (with a note to the author) and a **Cost to read** box per writeup. Settings: Writeups tab on/off, approval on/off,
+readable by solvers only or by every logged-in user, and the **cost to read a writeup before solving** (points,
+0 = free). The cost of a writeup is its own cost if set, else its challenge's cost (set by an admin on the
+challenge's Writeups tab), else that site default. Paying adds a negative award "Writeup: <challenge>", so it shows
+in the score, the score line and the Log stream like a hint. Deleting a writeup does not give the points back.
+Reviews use the platform's own ratings setting (Admin > Config > Challenges).
+
+**Updates.** Admin > ATLAS > **Updates** shows the running version of the core CTF engine and of ATLAS and the
+theme, the newer releases (checked on GitHub every 6 hours, or with **Check now**), their release notes, and
+whether each core version has been tested with ATLAS (the list `TESTED_CORE` in the plugin, plus the newest
+ATLAS on GitHub). Buttons: **Update the core CTF engine from X to Y** (ATLAS and the theme are updated at the
+same time; an untested version needs a tick to confirm), and **Update ATLAS and theme** (the core stays).
+Going back to an older core version is refused.
+The update itself is done by a root service on the server, `ctfd-updater` (installed by `setup-ubuntu.sh`,
+started by `ctfd-updater.path` when a request file appears). The site only writes a small request into
+`/var/lib/ctfd-update/in` and reads the status and log from `/var/lib/ctfd-update/out` (mounted read-only). The
+updater checks the request again (target, a real release tag, not older), backs up the database, uploads,
+plugin and theme into `/var/backups/ctfd/<time>` (the newest 5 are kept), runs `setup-ubuntu.sh` with the new
+version and checks the site answers. If it does not, it puts back the previous core version, plugin, theme and
+database by itself. The card shows each step, the result and the full log, and keeps checking while the site
+restarts.
 
 ### 4.2 Creating a lab challenge
 
@@ -321,7 +344,8 @@ All in CTFd's database, in tables starting with `atlas_`:
 | `atlas_art` | Challenge pictures |
 | `atlas_kv` | Small shared state between workers (leaderboard schedule) |
 | `atlas_logins` | Every login, failed login, registration and daily visit: account, name used, IP address, country, city, browser, time |
-| `atlas_writeups` | Writeups: challenge, author, title, Markdown text, link, official, status, admin note |
+| `atlas_writeups` | Writeups: challenge, author, title, Markdown text, link, official, status, admin note, cost (empty = the challenge's or the site default) |
+| `atlas_writeup_unlocks` | Who paid to read which writeup (per user, or per team in team mode), the cost and the award that took the points |
 | `atlas_favorites` | Which challenges each user marked with the heart |
 | `atlas_reports`, `atlas_report_runs` | Saved reports (results, period, formats, schedule, where to send) and the files they produced |
 
@@ -366,7 +390,8 @@ ctfd-customizations/
     notify.py            Discord messages
     stats.py             Admin > Statistics tabs, player lookup, calendars, visits, question submissions
     geo.py               IP address -> country, city, coordinates (bundled city database)
-    community.py         challenge tabs: reviews, writeups, activity; favorites
+    community.py         challenge tabs: reviews, writeups (and their costs), activity; favorites
+    updates.py           Admin > ATLAS > Updates: versions, releases, update requests to the server's updater
     logstream.py         Admin > Log stream (all logs and user actions in one list)
     reports.py           report sections, PDF/CSV files, schedule, Discord and email delivery
     pdf.py               small PDF writer for reports (no extra software)
@@ -380,6 +405,7 @@ ctfd-customizations/
                          admin-extra.js (Submissions/Statistics tabs), heatmap.js (login calendar),
                          world.json (map outline, Natural Earth, public domain)
     tests/test_atlas.py  automated tests (run against the mock hypervisor)
+  updater/ctfd-updater.sh  the root updater on the server (installed by setup-ubuntu.sh as /usr/local/sbin/ctfd-updater)
   themes/sambisa/        the theme (templates, built scripts and styles, images, video;
                          static/css/typography.min.css: fonts and the main menu)
 ```

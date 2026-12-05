@@ -2506,3 +2506,130 @@ def test_compare_top_users(app):
         none = adm.get("/plugins/atlas/admin/stats/compare?top=3&from=2026-01-01&to=2026-01-31").get_json()
         assert none["window"]["from"] == "2026-01-01" and all(x["points"] == 0 and x["line"] == [] for x in none["users"])
         assert login_as_user(app, name="ada", password="password").get("/plugins/atlas/admin/stats/compare").status_code in (302, 403)
+
+
+def test_writeups_cost_points_to_read_before_solving(app):
+    from CTFd.models import Users, Awards
+    from CTFd.plugins.atlas.models import AtlasWriteupUnlock
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        for n in ("alice", "bob", "carol"):
+            register_user(app, name=n, email=n + "@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        carol = login_as_user(app, name="carol", password="pw123456")
+        admin = login_as_user(app, name="admin", password="password")
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        body = {"title": "Ports first", "body": "First scan the ports with nmap, then log in with the found password."}
+        w1 = alice.post("/plugins/atlas/api/challenge/%d/writeups" % cid, json=body).get_json()["writeup"]
+        w2 = admin.post("/plugins/atlas/api/challenge/%d/writeups" % cid, json={"title": "Official", "body": "The intended path is nmap and then ssh in.", "official": True}).get_json()["writeup"]
+        admin.post("/plugins/atlas/admin/writeups/%d/status" % w1["id"], json={"status": "approved"})
+        url = "/plugins/atlas/api/challenge/%d/writeups" % cid
+        # only solvers can read: no paying
+        assert bob.post(url + "/%d/unlock" % w1["id"], json={}).status_code == 403
+        r = admin.post("/plugins/atlas/admin/settings", json={"writeups_visibility": "everyone", "writeups_default_cost": 30})
+        assert r.get_json()["success"], r.get_json()
+        assert admin.post("/plugins/atlas/admin/settings", json={"writeups_default_cost": -5}).get_json()["success"] is False
+        seen = {w["id"]: w for w in bob.get(url).get_json()["writeups"]}
+        assert seen[w1["id"]]["locked"] and seen[w1["id"]]["html"] is None and seen[w1["id"]]["cost"] == 30
+        # each writeup and each challenge can cost something else
+        assert admin.post("/plugins/atlas/admin/writeups/%d/cost" % w2["id"], json={"cost": 50}).get_json()["cost"] == 50
+        assert admin.post("/plugins/atlas/admin/writeups/%d/cost" % w2["id"], json={"cost": "abc"}).status_code == 400
+        assert admin.post("/plugins/atlas/admin/challenge/%d/writeup-cost" % cid, json={"cost": 10}).get_json()["cost"] == 10
+        seen = {w["id"]: w for w in bob.get(url).get_json()["writeups"]}
+        assert seen[w1["id"]]["cost"] == 10 and seen[w2["id"]]["cost"] == 50
+        pend = {w["id"]: w for w in admin.get("/plugins/atlas/admin/writeups").get_json()["writeups"]}
+        assert pend[w1["id"]]["cost"] == 10 and pend[w1["id"]]["own_cost"] is None and pend[w2["id"]]["own_cost"] == 50
+        # bob has 0 points and may go below 0
+        bob_id = Users.query.filter_by(name="bob").first().id
+        r = bob.post(url + "/%d/unlock" % w2["id"], json={}).get_json()
+        assert r["paid"] == 50 and r["writeup"]["html"] and r["writeup"]["unlocked"]
+        assert bob.post(url + "/%d/unlock" % w2["id"], json={}).get_json()["paid"] == 0          # pays once
+        assert Users.query.get(bob_id).get_score(admin=True) == -50
+        assert Awards.query.filter_by(user_id=bob_id).one().value == -50
+        assert AtlasWriteupUnlock.query.filter_by(user_id=bob_id).count() == 1
+        seen = {w["id"]: w for w in bob.get(url).get_json()["writeups"]}
+        assert not seen[w2["id"]]["locked"] and seen[w2["id"]]["unlocked"] and seen[w1["id"]]["locked"]
+        # solvers, authors and admins read for free
+        assert alice.post(url + "/%d/unlock" % w1["id"], json={}).get_json()["paid"] == 0
+        assert alice.post(url + "/%d/unlock" % w2["id"], json={}).get_json()["paid"] == 0
+        assert not any(w["locked"] for w in alice.get(url).get_json()["writeups"])
+        assert Users.query.filter_by(name="alice").first().get_score(admin=True) >= 0
+        # solving brings bob back up, and then every writeup is free
+        bob.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        assert not any(w["locked"] for w in bob.get(url).get_json()["writeups"])
+        assert Users.query.get(bob_id).get_score(admin=True) > -50
+        # cost 0 = free, and empty = back to the default
+        assert admin.post("/plugins/atlas/admin/challenge/%d/writeup-cost" % cid, json={"cost": 0}).get_json()["cost"] == 0
+        assert not [w for w in carol.get(url).get_json()["writeups"] if w["id"] == w1["id"]][0]["locked"]
+        assert admin.post("/plugins/atlas/admin/challenge/%d/writeup-cost" % cid, json={"cost": ""}).get_json()["cost"] is None
+        assert [w for w in carol.get(url).get_json()["writeups"] if w["id"] == w1["id"]][0]["cost"] == 30
+        # deleting a writeup keeps the points spent
+        assert admin.post("/plugins/atlas/api/writeups/%d/delete" % w2["id"], json={}).get_json()["success"]
+        assert AtlasWriteupUnlock.query.count() == 0 and Awards.query.filter_by(user_id=bob_id, value=-50).count() == 1
+
+
+def test_updates_panel_and_requests(app, tmp_path, monkeypatch):
+    import json as _json
+    import os as _os
+    from CTFd.plugins.atlas import updates
+    from CTFd.cache import cache
+    monkeypatch.setattr(updates, "EXCHANGE", str(tmp_path))
+    (tmp_path / "in").mkdir(); (tmp_path / "out").mkdir()
+    fake = {"core": [{"version": v, "name": v, "date": "2026-12-01T00:00:00Z", "url": "https://example.test/" + v, "notes": "<b>notes</b>"}
+                     for v in ("3.9.1", "3.9.0", "3.8.9", "3.8.8")],
+            "core_error": None, "atlas": {"version": "9.9.9", "tested_core": ["3.8.9", "3.9.0"], "changelog": "https://example.test/c"},
+            "atlas_error": None, "checked_at": "2026-12-05T10:00:00Z"}
+    calls = []
+    monkeypatch.setattr(updates, "_fetch", lambda: calls.append(1) or _json.loads(_json.dumps(fake)))
+    with app.app_context():
+        cache.delete("atlas_updates")
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        adm = login_as_user(app, name="admin", password="password")
+        assert alice.get("/plugins/atlas/admin/updates").status_code in (302, 403)
+        assert alice.post("/plugins/atlas/admin/updates/request", json={"target": "custom"}).status_code in (302, 403)
+        d = adm.get("/plugins/atlas/admin/updates").get_json()
+        assert d["installed"]["core"] == "3.8.9" and d["core_update"]["version"] == "3.9.1" and d["core_newer_count"] == 2
+        assert {r["version"]: r["tested"] for r in d["core_releases"]}["3.9.0"] is True     # tested by the newest ATLAS
+        assert {r["version"]: r["tested"] for r in d["core_releases"]}["3.9.1"] is False
+        assert d["atlas_update"] is True and d["updater"] is None and d["busy"] is False
+        adm.get("/plugins/atlas/admin/updates"); assert len(calls) == 1                     # cached
+        adm.post("/plugins/atlas/admin/updates/check", json={}); assert len(calls) == 2     # Check now
+        # without the updater on the server nothing can be asked
+        r = adm.post("/plugins/atlas/admin/updates/request", json={"target": "custom"}).get_json()
+        assert not r["success"] and "not installed" in r["error"]
+        (tmp_path / "out" / "agent.json").write_text(_json.dumps({"updater": 1, "custom_repo": "https://github.com/x/y.git"}))
+        def bad(body):        # the route allows 3 requests a minute, so the checks are called directly
+            try:
+                updates.request(body.get("target"), body.get("version"), "admin", bool(body.get("confirm_untested")))
+            except ValueError as exc:
+                return {"error": str(exc)}
+            return {"error": ""}
+        assert "not a release" in bad({"target": "core", "version": "9.0.0"})["error"]
+        assert "not newer" in bad({"target": "core", "version": "3.8.8"})["error"]
+        assert "not been tested" in bad({"target": "core", "version": "3.9.1"})["error"]
+        assert "Choose" in bad({"target": "rm -rf /"})["error"]
+        assert not (tmp_path / "in" / "request.json").exists()
+        ok = adm.post("/plugins/atlas/admin/updates/request", json={"target": "core", "version": "3.9.1", "confirm_untested": True}).get_json()
+        assert ok["success"]
+        req = _json.loads((tmp_path / "in" / "request.json").read_text())
+        assert req == {"target": "core", "version": "3.9.1", "id": ok["request"], "by": "admin"}
+        assert [f for f in _os.listdir(tmp_path / "in") if f.startswith(".")] == []          # written in one go
+        d = adm.get("/plugins/atlas/admin/updates").get_json()
+        assert d["status"]["state"] == "queued" and d["busy"]
+        assert "already running" in bad({"target": "custom"})["error"]
+        # the updater picks it up and reports back
+        (tmp_path / "in" / "request.json").unlink()
+        (tmp_path / "out" / "status.json").write_text(_json.dumps({"state": "running", "message": "Backing up"}))
+        (tmp_path / "out" / "log.txt").write_text("line 1\nline 2\n")
+        d = adm.get("/plugins/atlas/admin/updates?log=1").get_json()
+        assert d["status"]["state"] == "running" and d["log"].endswith("line 2\n") and "already running" in bad({"target": "custom"})["error"]
+        (tmp_path / "out" / "status.json").write_text(_json.dumps({"state": "done", "message": "Updated"}))
+        assert adm.post("/plugins/atlas/admin/updates/request", json={"target": "custom"}).get_json()["success"]
+        assert _json.loads((tmp_path / "in" / "request.json").read_text())["target"] == "custom"
+        # a status file that is a link is ignored
+        (tmp_path / "out" / "status.json").unlink()
+        secret = tmp_path / "secret.json"; secret.write_text(_json.dumps({"state": "done", "message": "leak"}))
+        _os.symlink(secret, tmp_path / "out" / "status.json")
+        assert updates._read_json("status.json") is None

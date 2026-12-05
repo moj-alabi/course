@@ -68,7 +68,7 @@ Other options, all optional:
 | `CTFD_PORT` | `80` | Port nginx listens on. |
 | `CTFD_BIND` | `127.0.0.1` with a tunnel on this server, otherwise `0.0.0.0` | Address nginx listens on. |
 | `CTFD_DIR` | `/opt/ctfd` | Install folder. |
-| `CTFD_REF` | the tested CTFd 3.8.9 commit | CTFd version to check out. Change only if you know the customizations work with it. |
+| `CTFD_REF` | the version chosen last (saved in `/etc/ctfd/core.env`, also by Admin > ATLAS > Updates), or the tested 3.8.9 if that is newer | Version of the core CTF engine (a release tag such as `3.8.9`). Usually set from Admin > ATLAS > Updates instead. |
 | `CUSTOM_REPO` | `https://github.com/moj-alabi/course.git` | Where the theme and plugin come from. |
 
 ## 4. First-time setup in the browser
@@ -94,7 +94,15 @@ Other options, all optional:
 
 ## Updating
 
-Run the same command again on the server:
+**From the admin panel (easiest).** Admin > ATLAS > **Updates** shows the running versions and the newer ones.
+Press **Update the core CTF engine from X to Y**, or **Update ATLAS and theme**. The server's updater (installed
+by `setup-ubuntu.sh` since ATLAS 1.2.10; run the command below once to get it) backs up the database, uploads,
+plugin and theme to `/var/backups/ctfd/<time>`, installs, and checks the site answers. If it does not, it puts
+the previous version and the backup back by itself. The card shows each step and the log; on the server,
+`sudo journalctl -u ctfd-updater` shows the same. The core version you choose is remembered, so a later manual
+run of the script keeps it.
+
+**On the server.** Run the same command again:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/moj-alabi/course/main/ctfd-customizations/setup-ubuntu.sh -o setup-ubuntu.sh && sudo bash setup-ubuntu.sh
@@ -127,6 +135,16 @@ sudo docker compose start
 
 Store the file somewhere other than the server. It contains secrets: keep it private.
 
+Each update from Admin > ATLAS > Updates also makes its own backup in `/var/backups/ctfd/<time>/`
+(`database.sql.gz`, `uploads.tar.gz`, `custom.tar.gz` with the plugin and theme, `versions.env`); the newest 5 are
+kept. To put one back by hand:
+```bash
+cd /opt/ctfd
+sudo docker compose stop ctfd
+gunzip -c /var/backups/ctfd/<time>/database.sql.gz | sudo docker compose exec -T db sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"'
+sudo docker compose start ctfd
+```
+
 To restore on a fresh server: run the install command once, then `sudo docker compose stop` in `/opt/ctfd`,
 unpack the backup over `/opt/ctfd/.data` and `/etc/ctfd` (`sudo tar xzf ctf-backup-....tar.gz -C /`), run the
 install command again, and the site comes back with all data.
@@ -140,7 +158,8 @@ Run in `/opt/ctfd`:
 | `sudo docker compose ps` | Status of the containers |
 | `sudo docker compose logs -f ctfd` | Live CTF log, including ATLAS events |
 | `sudo docker compose restart ctfd` | Restart the CTF |
-| `sudo bash ~/setup-ubuntu.sh` | Update (data kept) |
+| `sudo bash ~/setup-ubuntu.sh` | Update (data kept); or use Admin > ATLAS > Updates |
+| `sudo journalctl -u ctfd-updater` | What the last update from the admin panel did |
 
 ## Troubleshooting
 

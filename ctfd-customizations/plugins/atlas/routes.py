@@ -1496,6 +1496,44 @@ def admin_question_submissions_csv():
 # ----------------------------------------------------------------------------
 # Statistics overview and reports (PDF / CSV, scheduled, Discord / email)
 # ----------------------------------------------------------------------------
+# ----------------------------------------------------------------------------
+# Updates: the core CTF engine, ATLAS and the theme (done by the root updater on the server)
+# ----------------------------------------------------------------------------
+@bp.route("/admin/updates", methods=["GET"])
+@admins_only
+def admin_updates():
+    from . import updates
+    data = updates.overview()
+    if request.args.get("log") == "1":
+        data["log"] = updates.log_tail()
+    return _ok(**data)
+
+
+@bp.route("/admin/updates/check", methods=["POST"])
+@admins_only
+@ratelimit(method="POST", limit=6, interval=60)
+def admin_updates_check():
+    from . import updates
+    return _ok(**updates.overview(force=True))
+
+
+@bp.route("/admin/updates/request", methods=["POST"])
+@admins_only
+@ratelimit(method="POST", limit=3, interval=60)
+def admin_updates_request():
+    from . import updates
+    data = request.get_json(silent=True) or {}
+    user = get_current_user()
+    try:
+        rid = updates.request(data.get("target"), data.get("version"), user.name, bool(data.get("confirm_untested")))
+    except ValueError as exc:
+        return _error(str(exc))
+    what = ("core CTF engine %s -> %s, ATLAS and theme" % (updates.core_version(), data.get("version"))
+            if data.get("target") == "core" else "ATLAS and theme")
+    events.record("update_requested", "Update requested: %s" % what, level="warning", user=user)
+    return _ok(request=rid)
+
+
 @bp.route("/admin/stats/compare", methods=["GET"])
 @admins_only
 def admin_stats_compare():
@@ -1734,6 +1772,57 @@ def challenge_writeup_save(challenge_id, writeup_id=None):
     return _ok(writeup=community.writeup_dict(w, user))
 
 
+@bp.route("/api/challenge/<int:challenge_id>/writeups/<int:writeup_id>/unlock", methods=["POST"])
+@authed_only
+@require_verified_emails
+@ratelimit(method="POST", limit=20, interval=60)
+def challenge_writeup_unlock(challenge_id, writeup_id):
+    """Pay the writeup's cost (once per user, or per team in team mode) and get its text."""
+    from . import community
+    user, chal, err = _community_chal(challenge_id)
+    if err:
+        return err
+    try:
+        w, paid = community.unlock_writeup(chal, user, writeup_id)
+    except community.NotAllowed as exc:
+        return _error(str(exc), 403)
+    if paid:
+        events.record("writeup_unlocked", "Writeup unlocked: %s (-%d points)" % (w.title[:80], paid), challenge=chal, user=user)
+    return _ok(paid=paid, writeup=community.writeup_dict(w, user, cost=community.cost_of(w), unlocked=True))
+
+
+@bp.route("/admin/writeups/<int:writeup_id>/cost", methods=["POST"])
+@admins_only
+def admin_writeup_cost(writeup_id):
+    """This writeup's own cost; empty = use the challenge's (or the site default)."""
+    from . import community
+    from .models import AtlasWriteup
+    w = AtlasWriteup.query.get_or_404(writeup_id)
+    try:
+        w.cost = community.clean_cost((request.get_json(silent=True) or {}).get("cost"))
+    except ValueError as exc:
+        return _error(str(exc))
+    db.session.commit()
+    events.record("writeup_cost", "Writeup cost: %s = %s" % (w.title[:80], "default" if w.cost is None else w.cost))
+    return _ok(cost=community.cost_of(w), own_cost=w.cost)
+
+
+@bp.route("/admin/challenge/<int:challenge_id>/writeup-cost", methods=["POST"])
+@admins_only
+def admin_challenge_writeup_cost(challenge_id):
+    """The cost of every writeup on this challenge that has no cost of its own; empty = the site default."""
+    from . import community
+    from CTFd.models import Challenges
+    chal = Challenges.query.get_or_404(challenge_id)
+    try:
+        cost = community.clean_cost((request.get_json(silent=True) or {}).get("cost"))
+    except ValueError as exc:
+        return _error(str(exc))
+    community.set_challenge_cost(chal.id, cost)
+    events.record("writeup_cost", "Writeup cost for %s: %s" % (chal.name[:80], "default" if cost is None else cost), challenge=chal)
+    return _ok(cost=cost)
+
+
 @bp.route("/api/writeups/<int:writeup_id>/delete", methods=["POST"])
 @authed_only
 def writeup_delete(writeup_id):
@@ -1743,6 +1832,8 @@ def writeup_delete(writeup_id):
     if w is None or (w.user_id != user.id and not is_admin()):
         return _error("Writeup not found", 404)
     title = w.title
+    from .models import AtlasWriteupUnlock      # points already paid stay spent (they are awards)
+    AtlasWriteupUnlock.query.filter_by(writeup_id=w.id).delete(synchronize_session=False)
     db.session.delete(w)
     db.session.commit()
     events.record("writeup_deleted", "Writeup deleted: %s" % title[:80], user=user)

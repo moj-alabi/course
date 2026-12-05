@@ -12,7 +12,7 @@ from CTFd.utils.challenges import get_solve_ids_for_user_id
 from CTFd.utils.user import get_current_user, is_admin
 
 from . import config as cfg
-from .models import AtlasAnswer, AtlasFavorite, AtlasQuestion, AtlasWriteup, ProxmoxEvent, utcnow
+from .models import AtlasAnswer, AtlasFavorite, AtlasKV, AtlasQuestion, AtlasWriteup, AtlasWriteupUnlock, ProxmoxEvent, utcnow
 
 
 class NotAllowed(Exception):
@@ -80,11 +80,66 @@ def _render(md):
     return build_markdown(md or "", sanitize=True)
 
 
-def writeup_dict(w, user, full=True):
+# What a writeup costs to read before solving: its own cost, else the challenge's, else the site default.
+def challenge_cost(challenge_id):
+    row = AtlasKV.query.get("wcost:%d" % int(challenge_id))
+    try:
+        return int(row.value) if row is not None and row.value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def set_challenge_cost(challenge_id, cost):
+    key = "wcost:%d" % int(challenge_id)
+    row = AtlasKV.query.get(key)
+    if cost is None:
+        if row is not None:
+            db.session.delete(row)
+    else:
+        if row is None:
+            row = AtlasKV(key=key)
+            db.session.add(row)
+        row.value = str(int(cost))
+    db.session.commit()
+
+
+def cost_of(w, chal_default=Ellipsis):
+    if w.cost is not None:
+        return int(w.cost)
+    c = challenge_cost(w.challenge_id) if chal_default is Ellipsis else chal_default
+    return int(c if c is not None else (cfg.get("writeups_default_cost") or 0))
+
+
+def clean_cost(v):
+    """None (use the default) or a whole number of points from 0 to 100000."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    try:
+        n = int(str(v).strip())
+    except ValueError:
+        raise ValueError("The cost must be a whole number of points.")
+    if not 0 <= n <= 100000:
+        raise ValueError("The cost must be from 0 to 100000 points.")
+    return n
+
+
+def _unlocked_ids(user, challenge_id):
+    if user is None:
+        return set()
+    return {wid for (wid,) in db.session.query(AtlasWriteupUnlock.writeup_id)
+            .filter(AtlasWriteupUnlock.challenge_id == challenge_id, AtlasWriteupUnlock.account_id == user.account_id).all()}
+
+
+def writeup_dict(w, user, full=True, cost=None, locked=False, unlocked=False):
+    if locked:      # title, author and price only; the text is sent once it is paid for
+        return {"id": w.id, "title": w.title, "author": w.author_name, "mine": False, "official": bool(w.official),
+                "status": w.status, "note": None, "link": None, "html": None, "body": None, "locked": True, "cost": cost,
+                "created_at": _iso(w.created_at), "updated_at": _iso(w.updated_at), "challenge_id": w.challenge_id}
     return {"id": w.id, "title": w.title, "author": w.author_name, "mine": user is not None and w.user_id == user.id,
             "official": bool(w.official), "status": w.status, "note": w.note if (is_admin() or (user and w.user_id == user.id)) else None,
             "link": w.link, "html": _render(w.body) if full else None, "body": w.body if (is_admin() or (user and w.user_id == user.id)) else None,
-            "created_at": _iso(w.created_at), "updated_at": _iso(w.updated_at), "challenge_id": w.challenge_id}
+            "created_at": _iso(w.created_at), "updated_at": _iso(w.updated_at), "challenge_id": w.challenge_id,
+            "locked": False, "cost": cost, "unlocked": unlocked, "own_cost": w.cost if is_admin() else None}
 
 
 def writeups(chal, user):
@@ -95,13 +150,56 @@ def writeups(chal, user):
     rows = AtlasWriteup.query.filter_by(challenge_id=chal.id).order_by(AtlasWriteup.official.desc(), AtlasWriteup.created_at).all()
     visible = [w for w in rows if is_admin() or w.status == "approved" or w.user_id == user.id]
     approved = [w for w in rows if w.status == "approved"]
+    chal_default = challenge_cost(chal.id)
+    paid = _unlocked_ids(user, chal.id)
+
+    def item(w):
+        cost = cost_of(w, chal_default)
+        free = has_solved or w.user_id == user.id
+        if not free and cost > 0 and w.id not in paid:
+            return writeup_dict(w, user, cost=cost, locked=True)
+        return writeup_dict(w, user, cost=cost, unlocked=w.id in paid)
     return {
         "enabled": True, "can_read": can_read, "can_write": has_solved, "need_approval": bool(cfg.get("writeups_need_approval")),
-        "visibility": cfg.get("writeups_visibility"), "admin": is_admin(),
+        "visibility": cfg.get("writeups_visibility"), "admin": is_admin(), "solved": has_solved,
         "count": len(approved), "official_count": sum(1 for w in approved if w.official),
-        "writeups": [writeup_dict(w, user) for w in visible] if can_read else
-                    [writeup_dict(w, user) for w in visible if w.user_id == user.id],
+        "challenge_cost": chal_default if is_admin() else None, "default_cost": int(cfg.get("writeups_default_cost") or 0),
+        "writeups": [item(w) for w in visible] if can_read else [item(w) for w in visible if w.user_id == user.id],
     }
+
+
+def unlock_writeup(chal, user, writeup_id):
+    """Pay a writeup's cost to read it before solving. The score may go below 0: solving brings it back up.
+    Returns (writeup, cost paid now). Solvers, authors and admins read for free (nothing is taken)."""
+    from sqlalchemy.exc import IntegrityError
+    from CTFd.models import Awards
+    from CTFd.cache import clear_standings
+    if not cfg.get("writeups_enabled"):
+        raise NotAllowed("Writeups are turned off.")
+    w = AtlasWriteup.query.filter_by(id=writeup_id, challenge_id=chal.id).first()
+    if w is None or (w.status != "approved" and not is_admin() and w.user_id != user.id):
+        raise NotAllowed("Writeup not found")
+    has_solved = is_admin() or solved(user, chal.id)
+    if has_solved or w.user_id == user.id:
+        return w, 0
+    if cfg.get("writeups_visibility") != "everyone":
+        raise NotAllowed("Solve the challenge first to read its writeups.")
+    cost = cost_of(w)
+    if cost <= 0 or w.id in _unlocked_ids(user, chal.id):
+        return w, 0
+    award = Awards(user_id=user.id, team_id=user.team_id, name=("Writeup: " + chal.name)[:80],
+                   description='Read the writeup "%s" before solving' % w.title[:150], value=-cost, category="Writeup")
+    db.session.add(award)
+    db.session.flush()
+    db.session.add(AtlasWriteupUnlock(writeup_id=w.id, challenge_id=chal.id, account_id=user.account_id, user_id=user.id,
+                                      cost=cost, award_id=award.id))
+    try:
+        db.session.commit()
+    except IntegrityError:            # a second click arrived first: pay once
+        db.session.rollback()
+        return w, 0
+    clear_standings()
+    return w, cost
 
 
 def save_writeup(chal, user, data, writeup_id=None):
@@ -152,7 +250,14 @@ def set_status(w, status, note, admin):
 def pending_writeups():
     rows = (db.session.query(AtlasWriteup, Challenges.name).join(Challenges, Challenges.id == AtlasWriteup.challenge_id)
             .order_by(AtlasWriteup.status != "pending", AtlasWriteup.created_at.desc()).limit(300).all())
-    return [dict(writeup_dict(w, None, full=False), challenge=cn) for w, cn in rows]
+    defaults = {}
+    out = []
+    for w, cn in rows:
+        if w.challenge_id not in defaults:
+            defaults[w.challenge_id] = challenge_cost(w.challenge_id)
+        out.append(dict(writeup_dict(w, None, full=False, cost=cost_of(w, defaults[w.challenge_id])), challenge=cn,
+                        own_cost=w.cost, challenge_cost=defaults[w.challenge_id]))
+    return out
 
 
 # --------------------------------------------------------------------------

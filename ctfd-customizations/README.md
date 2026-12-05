@@ -217,10 +217,20 @@ and not the proxy's. You can also set the webhooks as environment variables
 * Every challenge has tabs **Play | Reviews | Writeups | Activity** under the machine box (or the title).
   Reviews are the platform's ratings (only after solving; follows Admin > Config > Challenges > Challenge
   ratings). Writeups are shared by users who solved the challenge and approved by an admin (Admin > ATLAS >
-  Writeups), plus official writeups by admins; by default only solvers can read them. Activity shows what the
+  Writeups), plus official writeups by admins; by default only solvers can read them. If every logged-in user may
+  read them, reading one before solving **costs points** (site default in Admin > ATLAS, per challenge and per
+  writeup on the Writeups tab; 0 = free). The score may go below 0; solving brings it back up and makes every
+  writeup on that challenge free. Activity shows what the
   user did (with what they typed) and everyone's solves and right answers (never what others typed).
 * A **heart** next to Share marks a favorite; the user's profile has a **Favorites** tab.
 
+### Updates (Admin > ATLAS > Updates)
+* Shows the running **core CTF engine** and **ATLAS and theme** versions, newer releases with their notes, and
+  whether each core version was tested with ATLAS. **Update the core CTF engine from X to Y** or **Update ATLAS
+  and theme** with one click; an untested core version needs a tick to confirm, and going back is refused.
+* A root service on the server (`ctfd-updater`, installed by `setup-ubuntu.sh`) does the work: backup of the
+  database, uploads, plugin and theme (`/var/backups/ctfd`, newest 5 kept), install, check the site answers, and
+  automatic rollback if it does not. The card shows each step and the log. The site is down for a few minutes.
 ### Log stream
 Admin > **Log stream** lists every log and user action in one place (logins, registrations, flags, answers,
 hints, challenges opened, ratings, writeups, awards, notifications, system log), newest first and live, with
@@ -417,6 +427,9 @@ Your pool can safely hold other VMs. CTFd only ever stops or deletes the exact V
 * In team mode a machine belongs to the team. Any teammate sees it and can extend it, but only the
   teammate who started it, or an admin, can stop and delete it.
 * Users never see the VM ID, node or hypervisor error text.
+* Updates from the admin panel: the site can only drop a small request file for the root updater and read its
+  status. The updater re-checks every request (only real core releases, never an older one), backs up first and
+  rolls back by itself if the site does not come back.
 
 The token still needs read access to the machines in the pool (to read that description).
 
@@ -424,7 +437,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (100 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (102 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

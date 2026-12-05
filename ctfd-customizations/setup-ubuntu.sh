@@ -18,14 +18,18 @@
 #   CTFD_DIR                 install folder (default /opt/ctfd)
 #   CTFD_WORKERS             CTFd (gunicorn) worker processes. Default: one per CPU core, 2 to 4,
 #                            fewer if RAM is short. A value you set is saved and reused on re-runs.
-#   CTFD_REF                 CTFd git commit/tag (default: the version these customizations were tested on)
+#   CTFD_REF                 core engine version (git tag, e.g. 3.8.9). Default: the one chosen last
+#                            (saved in /etc/ctfd/core.env, also by Admin > ATLAS > Updates), or the tested
+#                            version below if that is newer
 #   CUSTOM_REPO              repo holding ctfd-customizations/ (default github.com/moj-alabi/course)
 # =============================================================================
 set -euo pipefail
 
 CTFD_DIR="${CTFD_DIR:-/opt/ctfd}"
 CTFD_REPO="https://github.com/CTFd/CTFd.git"
-CTFD_REF="${CTFD_REF:-2a917e925f61682e1fb5fd453772025f7ab8c56d}"   # CTFd 3.8.9 (tested)
+CTFD_TESTED="3.8.9"                                  # core engine version these customizations were tested on
+CORE_ENV="/etc/ctfd/core.env"                        # the version chosen last (kept on re-runs)
+UPDATE_STATE="/var/lib/ctfd-update"                  # Admin > ATLAS > Updates: requests in, status out
 CUSTOM_REPO="${CUSTOM_REPO:-https://github.com/moj-alabi/course.git}"
 CUSTOM_SUBDIR="ctfd-customizations"
 CTFD_PORT="${CTFD_PORT:-80}"
@@ -42,6 +46,18 @@ die()  { printf '\033[1;31m[x] %s\033[0m\n' "$*" >&2; exit 1; }
 [ "${ID:-}" = "ubuntu" ] || die "This script is for Ubuntu (found: ${PRETTY_NAME:-unknown})."
 case "${VERSION_ID:-}" in 22.04|24.04) ;; *) warn "Tested on Ubuntu 22.04 and 24.04; you have ${VERSION_ID:-unknown}. Continuing." ;; esac
 
+# ---------------------------------------------------------------- core engine version
+is_ver() { [[ "$1" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; }
+if [ -n "${CTFD_REF:-}" ]; then
+  CTFD_REF_WHY="set by you"
+else
+  SAVED_REF="$(sed -n 's/^CTFD_REF=//p' "$CORE_ENV" 2>/dev/null | head -n1)"
+  if is_ver "${SAVED_REF:-}" && [ "$(printf '%s\n%s\n' "$CTFD_TESTED" "$SAVED_REF" | sort -V | tail -n1)" = "$SAVED_REF" ]; then
+    CTFD_REF="$SAVED_REF"; CTFD_REF_WHY="chosen last (saved in $CORE_ENV)"
+  else
+    CTFD_REF="$CTFD_TESTED"; CTFD_REF_WHY="tested with these customizations"
+  fi
+fi
 # ---------------------------------------------------------------- tunnel token
 if [ -z "${CLOUDFLARE_TUNNEL_TOKEN+x}" ] && [ -r /dev/tty ] && ! systemctl is-active --quiet cloudflared 2>/dev/null; then
   printf 'Cloudflare tunnel token for this server (Enter to skip): ' > /dev/tty
@@ -57,7 +73,7 @@ fi
 say "Installing base packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl git gnupg openssl >/dev/null
+apt-get install -y -qq ca-certificates curl git gnupg openssl python3 >/dev/null
 
 say "Installing Docker Engine (official Docker repository)"
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
@@ -86,9 +102,9 @@ if [ "$(printf '%s\n%s\n' 2.24.4 "$COMPOSE_VER" | sort -V | head -n1)" != "2.24.
 fi
 
 # ---------------------------------------------------------------- CTFd
-say "Getting CTFd ($CTFD_REF) into $CTFD_DIR"
+say "Getting the core CTF engine ($CTFD_REF, $CTFD_REF_WHY) into $CTFD_DIR"
 if [ -d "$CTFD_DIR/.git" ]; then
-  git -C "$CTFD_DIR" fetch -q origin
+  git -C "$CTFD_DIR" fetch -q --tags origin
 else
   git clone -q "$CTFD_REPO" "$CTFD_DIR"
 fi
@@ -99,6 +115,42 @@ SRC="$(mktemp -d)"; trap 'rm -rf "$SRC"' EXIT
 git clone -q --depth 1 "$CUSTOM_REPO" "$SRC/repo"
 [ -x "$SRC/repo/$CUSTOM_SUBDIR/install.sh" ] || die "$CUSTOM_SUBDIR/install.sh not found in $CUSTOM_REPO (has it been pushed?)"
 bash "$SRC/repo/$CUSTOM_SUBDIR/install.sh" "$CTFD_DIR"
+# ---------------------------------------------------------------- updater (Admin > ATLAS > Updates)
+# A root service that runs this script again when an admin asks for an update. The CTF container can only
+# drop a request into $UPDATE_STATE/in (it runs as uid 1001) and only read $UPDATE_STATE/out.
+say "Installing the updater (Admin > ATLAS > Updates)"
+install -d -m 755 "$UPDATE_STATE"; install -d -m 700 "$UPDATE_STATE/work"; install -d -m 755 "$UPDATE_STATE/out"
+install -d -m 770 -o 1001 -g 1001 "$UPDATE_STATE/in"
+UPD_TMP="$(mktemp /usr/local/sbin/.ctfd-updater.XXXXXX)"
+cp "$SRC/repo/$CUSTOM_SUBDIR/updater/ctfd-updater.sh" "$UPD_TMP"; chmod 755 "$UPD_TMP"
+mv -f "$UPD_TMP" /usr/local/sbin/ctfd-updater        # a new file, so a running update keeps its own copy
+install -d -m 755 "$CONF_DIR"
+umask 077
+printf 'CTFD_DIR=%q\nCTFD_PORT=%q\nCTFD_BIND=%q\nCUSTOM_REPO=%q\n' "$CTFD_DIR" "$CTFD_PORT" "$CTFD_BIND" "$CUSTOM_REPO" > "$CONF_DIR/updater.env"
+umask 022
+cat > /etc/systemd/system/ctfd-updater.path <<UNIT
+[Unit]
+Description=Watch for update requests from Admin > ATLAS > Updates
+
+[Path]
+PathExists=$UPDATE_STATE/in/request.json
+Unit=ctfd-updater.service
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat > /etc/systemd/system/ctfd-updater.service <<UNIT
+[Unit]
+Description=Update the core CTF engine, ATLAS and the theme (asked for in Admin > ATLAS > Updates)
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ctfd-updater
+TimeoutStartSec=3600
+UNIT
+systemctl daemon-reload
+systemctl enable --now ctfd-updater.path >/dev/null 2>&1 || warn "Could not start ctfd-updater.path (updates from the admin panel will not run)."
 
 # ---------------------------------------------------------------- secrets
 # Not in $CTFD_DIR/.env: Flask loads any .env in the CTFd folder at startup.
@@ -161,6 +213,8 @@ services:
       - WORKER_CLASS=gevent     # required: pages hold a live connection open
     volumes:
       - ${CA_DIR}:${CA_DIR}:ro  # put the hypervisor CA (hypervisor-ca.pem) here
+      - ${UPDATE_STATE}/in:/var/lib/atlas-update/in       # update requests from Admin > ATLAS > Updates
+      - ${UPDATE_STATE}/out:/var/lib/atlas-update/out:ro  # what the updater did
   nginx:
     ports: !override
       - "${CTFD_BIND}:${CTFD_PORT}:80"
@@ -200,6 +254,8 @@ for i in $(seq 1 60); do
 done
 if [ "$ok" = 1 ]; then
   echo "CTFd is up (HTTP $code)."
+  printf 'CTFD_REF=%s\n' "$CTFD_REF" > "$CORE_ENV"; chmod 644 "$CORE_ENV"
+  /usr/local/sbin/ctfd-updater --hello 2>/dev/null || true
 else
   warn "CTFd is not answering on http://127.0.0.1:${CTFD_PORT}/ (last HTTP code: $code)."
   echo "---- containers ----";                  docker compose ps -a || true
@@ -251,7 +307,8 @@ cat <<EOF
    docker compose ps                    status
    docker compose logs -f ctfd          live logs
    docker compose restart ctfd          restart CTFd
-   sudo bash setup-ubuntu.sh            update CTFd + theme + plugin (data kept)
+   sudo bash setup-ubuntu.sh            update the theme + plugin (data kept); or use Admin > ATLAS > Updates
+   journalctl -u ctfd-updater           what the last update from the admin panel did
  Secrets: $SECRETS_FILE (root only). Data: $CTFD_DIR/.data (back this up).
 =============================================================================
 EOF

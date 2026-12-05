@@ -19,12 +19,41 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.9
-* **Compare top N** (Admin > Statistics): the best users side by side, with a radar of their category
-  strengths, their points over time, a table of every measure and a card each.
-* **Fixed** date filters that appeared twice on Overview and Solves & timing after the first search.
+## What's new in 1.2.10
+* **Writeups cost points to read before solving.** Set a default cost, then a cost per challenge and per
+  writeup. The score may go below 0; solving brings it back up and makes every writeup on that challenge free.
+* **Updates from the admin panel.** Admin > ATLAS > Updates shows the running and newest versions of the core CTF
+  engine and of ATLAS and the theme, and updates them with one click, with a backup first and an automatic
+  rollback if the site does not come back.
 ---
-## 1.2.9 (2026-12-05)
+## 1.2.10 (2026-12-05)
+* **Added** writeup costs:
+  * Admin > ATLAS > Writeups: **Cost to read a writeup before solving** (points, default 0 = free). It applies
+    when "Who can read writeups" is "Every logged-in user (pays the cost before solving)".
+  * On a challenge's Writeups tab, admins set a **cost for this challenge** (empty = the site default) and a
+    **cost for each writeup** (empty = the challenge's). The writeups list in Admin > ATLAS also has a cost box
+    per writeup.
+  * A user who has not solved the challenge sees each writeup's title, author and price, and **Read it for N
+    points** (after a confirmation). The points are taken once per user (per team in team mode) as a negative
+    award "Writeup: <challenge>", so the score can go below 0. Solving the challenge makes every writeup on it
+    free; authors and admins always read for free. Deleting a writeup does not give the points back.
+  * New table `atlas_writeup_unlocks` and column `atlas_writeups.cost` (added on start).
+* **Added** Admin > ATLAS > **Updates**:
+  * The running version of the **core CTF engine** and of **ATLAS and the theme**, the newer releases (checked
+    every 6 hours, or **Check now**), their release notes, and whether each core version was tested with ATLAS.
+  * **Update the core CTF engine from X to Y** (ATLAS and the theme are updated too; an untested version needs a
+    tick to confirm; going back to an older version is refused) and **Update ATLAS and theme**.
+  * The status of each step, the result and the full log, and the card keeps checking while the site restarts.
+* **Added** the server updater `ctfd-updater` (installed by `setup-ubuntu.sh`, started by systemd when the admin
+  panel asks). It checks each request again, backs up the database, uploads, plugin and theme to
+  `/var/backups/ctfd/<time>` (newest 5 kept), runs `setup-ubuntu.sh` with the new version, checks the site
+  answers, and rolls back by itself if it does not. The site can only write a request file and read the status.
+* **Changed** `setup-ubuntu.sh`: the core version is a release tag (default `3.8.9`, the tested one) and the
+  version chosen last is remembered in `/etc/ctfd/core.env`, so a later run keeps an upgrade. It also installs
+  `python3`, the updater, its systemd units and the shared folders `/var/lib/ctfd-update/in` and `out`.
+Upgrade: run `sudo bash setup-ubuntu.sh` once on the server to install the updater. After that, later updates can
+be started from Admin > ATLAS > Updates.
+## 1.2.9 (2026-12-05), commit `2219569`
 * **Added** Statistics > **Compare top N** (also linked above the Overview ranking, `/admin/statistics#compare`):
   * Pick Top 3, 5, 8, 10, 15 or 20, and optionally **Points from / to** (then the ranking and every number use
     points earned in that range).

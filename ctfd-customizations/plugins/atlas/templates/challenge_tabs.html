@@ -70,6 +70,16 @@
           <iconify-icon icon="mdi:lock-outline" inline></iconify-icon>
           <span x-text="data.count ? data.count + (data.count === 1 ? ' writeup is' : ' writeups are') + ' waiting for you' + (data.official_count ? ', including an official one' : '') + '. Solve the challenge to read them.' : 'Solve the challenge to read and share writeups.'"></span>
         </div>
+        <div class="lf-card lf-cost-note" x-show="data.can_read && !data.solved && data.writeups.some(w => w.locked)">
+          <iconify-icon icon="mdi:cash-lock" inline></iconify-icon>
+          <span>Stuck? You can read a writeup now for its cost in points (your score can go below 0; solving brings it back up). Solve the challenge and every writeup here is free.</span>
+        </div>
+        <div class="lf-card lf-row" x-show="data.admin">
+          <label class="lf-muted mb-0">Cost to read writeups on this challenge before solving
+            <input class="lf-input lf-cost-input" type="number" min="0" max="100000" x-model="chalCost" :placeholder="'site default: ' + data.default_cost"></label>
+          <button type="button" class="lab-btn" @click="saveChalCost()">Save</button>
+          <small class="lf-muted" x-text="data.visibility === 'everyone' ? 'Empty = the site default (' + data.default_cost + '). A writeup can also have its own cost.' : 'Costs apply only when Admin > ATLAS > Who can read writeups is set to every logged-in user.'"></small>
+        </div>
         <div class="lf-row" x-show="data.can_write && !editing">
           <button type="button" class="lab-btn lab-primary" @click="start()"><iconify-icon icon="mdi:pencil" inline></iconify-icon>
             <span x-text="data.admin ? 'Write a writeup' : 'Share your writeup'"></span></button>
@@ -85,13 +95,20 @@
         </div>
         <template x-for="w in data.writeups" :key="w.id">
           <article class="lf-writeup" :class="{ 'is-official': w.official }">
-            <header class="lf-writeup-head" @click="w.open = !w.open">
+            <header class="lf-writeup-head" @click="w.locked ? unlock(w) : (w.open = !w.open)">
               <span class="lf-badge lf-official" x-show="w.official">Official</span>
+              <span class="lf-badge lf-price" x-show="w.locked" x-text="w.cost + ' points'"></span>
+              <span class="lf-badge lf-paid" x-show="w.unlocked" x-text="'Unlocked' + (w.justPaid ? ' (-' + w.justPaid + ' points)' : '')"></span>
               <span class="lf-badge" x-show="w.status !== 'approved'" :class="w.status === 'rejected' ? 'lf-rejected' : 'lf-pending'" x-text="w.status === 'rejected' ? 'Not accepted' : 'Waiting for approval'"></span>
               <strong x-text="w.title"></strong>
               <small class="lf-muted" :title="ago(w.created_at)" x-text="'by ' + (w.mine ? 'you' : w.author) + ', ' + when(w.created_at)"></small>
-              <iconify-icon :icon="w.open ? 'mdi:chevron-up' : 'mdi:chevron-down'" inline></iconify-icon>
+              <iconify-icon :icon="w.locked ? 'mdi:lock-outline' : (w.open ? 'mdi:chevron-up' : 'mdi:chevron-down')" inline></iconify-icon>
             </header>
+            <div class="lf-row lf-unlock" x-show="w.locked">
+              <button type="button" class="lab-btn lab-primary" :disabled="w.busy === true" @click.stop="unlock(w)">
+                <iconify-icon icon="mdi:lock-open-variant-outline" inline></iconify-icon> <span x-text="'Read it for ' + w.cost + ' points'"></span></button>
+              <small class="lf-muted">Taken from your score once; free if you solve the challenge first.</small>
+            </div>
             <div x-show="w.open">
               <p class="lf-note lf-bad" x-show="w.note" x-text="'Organiser note: ' + w.note"></p>
               <div class="lf-writeup-body" x-html="w.html"></div>
@@ -101,6 +118,8 @@
                 <button type="button" class="lab-btn" x-show="w.mine || data.admin" @click="remove(w)">Delete</button>
                 <template x-if="data.admin">
                   <span class="lf-row">
+                    <label class="lf-muted mb-0">Cost <input class="lf-input lf-cost-input" type="number" min="0" max="100000" x-model="w.costInput" :placeholder="'default: ' + (data.challenge_cost !== null && data.challenge_cost !== undefined ? data.challenge_cost : data.default_cost)"></label>
+                    <button type="button" class="lab-btn" @click="saveCost(w)">Save cost</button>
                     <button type="button" class="lab-btn lab-primary" x-show="w.status !== 'approved'" @click="status(w, 'approved')">Approve</button>
                     <button type="button" class="lab-btn" x-show="w.status !== 'rejected'" @click="status(w, 'rejected')">Reject</button>
                   </span>
@@ -171,6 +190,9 @@
   .lf-writeup-head small { margin-left: auto; } .lf-writeup > div { padding: 0 .9rem .8rem; }
   .lf-writeup-body { line-height: 1.55; } .lf-writeup-body pre { background: #0d1b3e; color: #e8eefc; padding: .6rem; border-radius: .4rem; overflow: auto; }
   .lf-writeup-body img { max-width: 100%; }
+  .lf-price { background: #fff1e8; color: #b8460f; border: 1px solid #f7c9ad; } .lf-paid { background: #e3f6ea; color: #14703d; }
+  .lf-cost-input { width: 7rem !important; display: inline-block; margin-left: .3rem; } .lf-unlock { padding: 0 .9rem .7rem; }
+  .lf-cost-note { background: #fff8f4; }
   .lf-badge { font-size: .68rem; font-weight: 800; text-transform: uppercase; padding: .1rem .45rem; border-radius: .3rem; color: #fff; background: #8d9cc3; }
   .lf-official { background: #ec672c; } .lf-pending { background: #d4a017; } .lf-rejected { background: #c0392b; }
   .lf-subtabs { display: flex; gap: .4rem; align-items: center; margin-bottom: .5rem; flex-wrap: wrap; }

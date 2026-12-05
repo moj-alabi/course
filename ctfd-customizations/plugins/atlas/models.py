@@ -251,9 +251,24 @@ class AtlasWriteup(db.Model):
     official = db.Column(db.Boolean, nullable=False, default=False)
     status = db.Column(db.String(10), nullable=False, default="pending", index=True)   # pending | approved | rejected
     note = db.Column(db.String(500))                          # admin's note when rejecting
+    cost = db.Column(db.Integer)                              # points to read it before solving; None = challenge default
     reviewed_by = db.Column(db.String(128))
     created_at = db.Column(db.DateTime, default=utcnow)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+
+class AtlasWriteupUnlock(db.Model):
+    """A user (or their team) paid to read a writeup before solving the challenge. The points are a negative award."""
+    __tablename__ = "atlas_writeup_unlocks"
+    __table_args__ = (db.UniqueConstraint("writeup_id", "account_id", name="uq_atlas_writeup_unlock"),)
+    id = db.Column(db.Integer, primary_key=True)
+    writeup_id = db.Column(db.Integer, db.ForeignKey("atlas_writeups.id", ondelete="CASCADE"), nullable=False, index=True)
+    challenge_id = db.Column(db.Integer, nullable=False, index=True)
+    account_id = db.Column(db.Integer, nullable=False, index=True)     # user or team id
+    user_id = db.Column(db.Integer, nullable=False)
+    cost = db.Column(db.Integer, nullable=False, default=0)
+    award_id = db.Column(db.Integer)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
 
 class AtlasFavorite(db.Model):

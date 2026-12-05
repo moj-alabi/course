@@ -9,6 +9,14 @@
 </div>
 <div class="container">
 	<div id="lab-status"></div>
+	<div class="card mb-4" id="updates-card">
+		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.6rem">
+			<strong>Updates</strong> <span class="badge badge-warning" id="up-badge" style="display:none"></span>
+			<small class="text-muted ml-auto" id="up-checked"></small>
+			<button type="button" class="btn btn-sm btn-outline-secondary" id="up-check">Check now</button>
+		</div>
+		<div class="card-body" id="up-body"><p class="text-muted mb-0">Checking for updates...</p></div>
+	</div>
 
 	<div class="card mb-4">
 		<div class="card-header"><strong>Connection and settings</strong></div>
@@ -196,8 +204,12 @@
 						<small class="form-text text-muted lab-src" data-for="writeups_need_approval"></small></div>
 					<div class="form-group col-md-4"><label for="f-writeups_visibility">Who can read writeups</label>
 						<select class="form-control" id="f-writeups_visibility" data-field="writeups_visibility">
-							<option value="solvers">Only users who solved the challenge</option><option value="everyone">Every logged-in user</option></select>
+							<option value="solvers">Only users who solved the challenge</option><option value="everyone">Every logged-in user (pays the cost before solving)</option></select>
 						<small class="form-text text-muted lab-src" data-for="writeups_visibility"></small></div>
+					<div class="form-group col-md-4"><label for="f-writeups_default_cost">Cost to read a writeup before solving</label>
+						<input class="form-control" type="number" min="0" max="100000" id="f-writeups_default_cost" data-field="writeups_default_cost">
+						<small class="form-text text-muted">Points, 0 = free. The score may go below 0. Each challenge and each writeup can set its own cost on the challenge's Writeups tab or in the list below. Solvers and authors read for free.</small>
+						<small class="form-text text-muted lab-src" data-for="writeups_default_cost"></small></div>
 				</div>
 				<p class="text-muted small">Users who solved a challenge can share a writeup on its Writeups tab. Admins can write official ones there. Reviews use the platform's own ratings (Admin &gt; Config &gt; Challenges &gt; Challenge ratings).</p>
 
@@ -296,8 +308,8 @@
 		</div>
 		<div class="card-body p-0" style="max-height:24rem;overflow:auto">
 			<table class="table table-sm table-striped mb-0">
-				<thead class="thead-light"><tr><th>Submitted</th><th>Challenge</th><th>Title</th><th>Author</th><th>Status</th><th style="width:1%"></th></tr></thead>
-				<tbody id="w-rows"><tr><td colspan="6" class="p-3">Loading...</td></tr></tbody>
+				<thead class="thead-light"><tr><th>Submitted</th><th>Challenge</th><th>Title</th><th>Author</th><th>Status</th><th title="Points to read it before solving. Empty = the challenge's cost, or the site default">Cost to read</th><th style="width:1%"></th></tr></thead>
+				<tbody id="w-rows"><tr><td colspan="7" class="p-3">Loading...</td></tr></tbody>
 			</table>
 		</div>
 		<div class="card-footer small text-muted">Open a writeup on the challenge's Writeups tab to read it in full. Approve it here or there.</div>
@@ -726,9 +738,11 @@
 		document.getElementById("w-rows").innerHTML = rows.length ? rows.map(function (w) {
 			return "<tr><td>" + esc(when(w.created_at)) + '</td><td><a href="/challenges#' + encodeURIComponent(w.challenge + "-" + w.challenge_id) + '" target="_blank">' + esc(w.challenge) + "</a></td>" +
 				"<td>" + (w.official ? '<span class="badge badge-primary">official</span> ' : "") + esc(w.title) + "</td><td>" + esc(w.author || "") + "</td><td>" + (label[w.status] || esc(w.status)) + "</td>" +
+				'<td class="text-nowrap"><input type="number" min="0" max="100000" class="form-control form-control-sm d-inline-block" style="width:6rem" data-wcost="' + w.id + '" value="' + (w.own_cost === null || w.own_cost === undefined ? "" : w.own_cost) +
+				'" placeholder="' + w.cost + '" title="Empty = ' + w.cost + ' (' + (w.challenge_cost !== null && w.challenge_cost !== undefined ? "the challenge's cost" : "the site default") + ')"> <button class="btn btn-sm btn-outline-primary" data-wcost-save="' + w.id + '">Save</button></td>' +
 				'<td class="text-nowrap">' + (w.status !== "approved" ? '<button class="btn btn-sm btn-success" data-w="' + w.id + '" data-st="approved">Approve</button> ' : "") +
 				(w.status !== "rejected" ? '<button class="btn btn-sm btn-outline-danger" data-w="' + w.id + '" data-st="rejected">Reject</button>' : "") + "</td></tr>";
-		}).join("") : '<tr><td colspan="6" class="p-3">No writeups match.</td></tr>';
+		}).join("") : '<tr><td colspan="7" class="p-3">No writeups match.</td></tr>';
 	}
 	function loadWriteups() { call("GET", BASE + "writeups").then(function (d) { if (d.success) { WROWS = d.writeups; drawWriteups(); } }); }
 	document.getElementById("w-status").onchange = drawWriteups;
@@ -737,11 +751,106 @@
 	document.getElementById("w-q").onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); drawWriteups(); } };
 	document.getElementById("w-from").onchange = drawWriteups; document.getElementById("w-to").onchange = drawWriteups;
 	document.getElementById("w-rows").onclick = function (e) {
+		var cs = e.target.closest("[data-wcost-save]");
+		if (cs) {
+			var id = cs.getAttribute("data-wcost-save"), inp = document.querySelector('[data-wcost="' + id + '"]');
+			call("POST", BASE + "writeups/" + id + "/cost", { cost: inp.value }).then(function (d) { if (!d.success) alert(d.error || "Could not save."); loadWriteups(); });
+			return;
+		}
 		var b = e.target.closest("[data-w]"); if (!b) return;
 		var note = b.getAttribute("data-st") === "rejected" ? (prompt("Why is it not accepted? (shown to the author)") || "") : "";
 		call("POST", BASE + "writeups/" + b.getAttribute("data-w") + "/status", { status: b.getAttribute("data-st"), note: note }).then(loadWriteups);
 	};
 	loadWriteups();
+
+	// ---- updates: the core CTF engine, ATLAS and the theme
+	var UP = null, upTimer = null, upFails = 0;
+	function fmtV(v) { return v ? esc(v) : "?"; }
+	function upRender(d) {
+		UP = d;
+		var ins = d.installed, st = d.status || {}, busy = d.busy, h = "";
+		document.getElementById("up-checked").textContent = d.checked_at ? "Checked " + when(d.checked_at) : "";
+		var n = (d.core_update ? 1 : 0) + (d.atlas_update ? 1 : 0);
+		var badge = document.getElementById("up-badge"); badge.style.display = n ? "" : "none"; badge.textContent = n + (n === 1 ? " update available" : " updates available");
+		if (!d.updater) h += '<div class="alert alert-secondary py-2 small">The updater is not installed on this server yet, so updates cannot be started from here. Run <code>sudo bash setup-ubuntu.sh</code> once on the server; it installs it. Until then, this card still shows which versions are out.</div>';
+		if (st.state) {
+			var cls = { done: "success", running: "info", queued: "info", failed: "danger", rolled_back: "warning", rollback_failed: "danger", refused: "warning" }[st.state] || "secondary";
+			h += '<div class="alert alert-' + cls + ' py-2 mb-3"><strong>' + esc({ done: "Last update: done", running: "Updating...", queued: "Update requested", failed: "Last update failed",
+				rolled_back: "Last update failed and was rolled back", rollback_failed: "Update and rollback failed", refused: "Last update request refused" }[st.state] || st.state) + "</strong> " +
+				esc(st.message || "") + (st.updated_at ? ' <small class="text-muted">(' + esc(when(st.updated_at)) + (st.requested_by ? ", asked by " + esc(st.requested_by) : "") + ")</small>" : "") +
+				' <a href="#" id="up-showlog" class="small ml-1">Show the log</a><pre id="up-log" class="small mt-2 mb-0" style="display:none;max-height:22rem;overflow:auto;white-space:pre-wrap"></pre></div>';
+		}
+		// core CTF engine
+		var newer = (d.core_releases || []).filter(function (r) { return r.newer; });
+		h += '<div class="row"><div class="col-lg-6 mb-3"><h6 class="mb-1">Core CTF engine</h6><div>Running version <strong>' + fmtV(ins.core) + "</strong></div>";
+		if (d.core_error) h += '<div class="text-danger small">' + esc(d.core_error) + "</div>";
+		else if (!newer.length) h += '<div class="text-success small mb-2">This is the newest release.</div>';
+		else {
+			h += '<div class="form-inline mt-2" style="gap:.5rem"><label class="small mb-0" for="up-core-v">Update to</label><select class="form-control form-control-sm" id="up-core-v">' +
+				newer.map(function (r) { return '<option value="' + esc(r.version) + '">' + esc(r.version) + (r.tested ? " (tested with ATLAS)" : " (not tested with ATLAS yet)") + "</option>"; }).join("") + "</select></div>" +
+				'<label class="small d-block mt-2" id="up-untested-wrap"><input type="checkbox" id="up-untested"> I understand this version has not been tested with ATLAS and the theme yet, and parts of them may not work until they are updated.</label>' +
+				'<button type="button" class="btn btn-sm btn-primary mt-1" id="up-core-go"' + (busy || !d.updater ? " disabled" : "") + "></button>" +
+				'<div class="small text-muted mt-1">ATLAS and the theme are updated to their newest version at the same time.</div>';
+		}
+		if ((d.core_releases || []).length) h += '<details class="mt-2"><summary class="small">Release notes of the core CTF engine</summary>' + d.core_releases.slice(0, 6).map(function (r) {
+			return '<div class="mt-2"><strong>' + esc(r.version) + "</strong> " + (r.tested ? '<span class="badge badge-success">tested</span> ' : "") + (r.newer ? '<span class="badge badge-warning">newer</span> ' : "") +
+				'<small class="text-muted">' + esc((r.date || "").slice(0, 10)) + "</small>" + (r.url ? ' <a class="small" href="' + esc(r.url) + '" target="_blank" rel="noopener">on GitHub</a>' : "") +
+				'<pre class="small mb-0" style="white-space:pre-wrap;max-height:12rem;overflow:auto">' + esc(r.notes || "") + "</pre></div>";
+		}).join("") + "</details>";
+		h += '</div><div class="col-lg-6 mb-3"><h6 class="mb-1">ATLAS and the sambisa theme</h6><div>Running version <strong>' + fmtV(ins.atlas) + "</strong></div>";
+		var al = d.atlas_latest;
+		if (d.atlas_error) h += '<div class="text-danger small">' + esc(d.atlas_error) + "</div>";
+		else if (al && d.atlas_update) h += '<div class="small mt-1">Newest: <strong>' + esc(al.version) + "</strong>" + (al.changelog ? ' (<a href="' + esc(al.changelog) + '" target="_blank" rel="noopener">what changed</a>)' : "") + "</div>" +
+			'<button type="button" class="btn btn-sm btn-primary mt-2" id="up-atlas-go"' + (busy || !d.updater ? " disabled" : "") + ">Update ATLAS and theme from " + fmtV(ins.atlas) + " to " + fmtV(al.version) + "</button>";
+		else h += '<div class="text-success small mb-2">This is the newest version.</div>' +
+			'<button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="up-atlas-go"' + (busy || !d.updater ? " disabled" : "") + ' title="Install the newest ATLAS and theme again, for example after a manual change">Reinstall ATLAS and theme</button>';
+		h += "</div></div>" +
+			'<p class="small text-muted mb-0">Updates run on the server: a backup of the database, uploads, plugin and theme is made first (the newest 5 are kept in /var/backups/ctfd), the site is down for a few minutes, and if it does not come back the previous version and the backup are put back automatically.</p>';
+		document.getElementById("up-body").innerHTML = h;
+		function coreLabel() {
+			var sel = document.getElementById("up-core-v"); if (!sel) return;
+			var r = newer.filter(function (x) { return x.version === sel.value; })[0] || {};
+			document.getElementById("up-core-go").textContent = "Update the core CTF engine from " + ins.core + " to " + sel.value;
+			document.getElementById("up-untested-wrap").style.display = r.tested ? "none" : "";
+		}
+		if (document.getElementById("up-core-v")) { document.getElementById("up-core-v").onchange = coreLabel; coreLabel(); }
+		var cg = document.getElementById("up-core-go");
+		if (cg) cg.onclick = function () {
+			var v = document.getElementById("up-core-v").value;
+			if (!confirm("Update the core CTF engine from " + ins.core + " to " + v + ", and ATLAS and the theme to their newest version?\n\nThe site is down for a few minutes. A backup is made first; if the site does not come back, the previous version is put back.")) return;
+			upRequest({ target: "core", version: v, confirm_untested: document.getElementById("up-untested").checked });
+		};
+		var ag = document.getElementById("up-atlas-go");
+		if (ag) ag.onclick = function () {
+			if (!confirm("Update ATLAS and the theme now? The core CTF engine stays at " + ins.core + ".\n\nThe site restarts (about a minute). A backup is made first.")) return;
+			upRequest({ target: "custom" });
+		};
+		var sl = document.getElementById("up-showlog");
+		if (sl) sl.onclick = function (e) {
+			e.preventDefault(); var pre = document.getElementById("up-log");
+			if (pre.style.display === "none") { call("GET", BASE + "updates?log=1").then(function (x) { pre.textContent = x.log || "(empty)"; pre.style.display = ""; pre.scrollTop = pre.scrollHeight; }); }
+			else pre.style.display = "none";
+		};
+		clearTimeout(upTimer);
+		if (busy) upTimer = setTimeout(upLoad, 4000);
+	}
+	function upLoad() {
+		fetch(BASE + "updates", { credentials: "same-origin", headers: { Accept: "application/json" } }).then(function (r) { return r.json(); }).then(function (d) {
+			upFails = 0; if (d.success) upRender(d);
+		}).catch(function () {      // the site restarts during an update
+			upFails++;
+			document.getElementById("up-body").insertAdjacentHTML("afterbegin", upFails === 1 ? '<div class="alert alert-info py-2">The site is restarting for the update. This page checks again every few seconds.</div>' : "");
+			clearTimeout(upTimer); upTimer = setTimeout(upLoad, 5000);
+		});
+	}
+	function upRequest(body) {
+		call("POST", BASE + "updates/request", body).then(function (d) {
+			if (!d.success) { alert(d.error || "Could not start the update."); return; }
+			upLoad();
+		});
+	}
+	document.getElementById("up-check").onclick = function () { call("POST", BASE + "updates/check", {}).then(function (d) { if (d.success) upRender(d); else alert(d.error || "Could not check."); }); };
+	upLoad();
 
 	// ---- question progress
 	(function () {

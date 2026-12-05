@@ -2,7 +2,9 @@
 ATLAS (Automated Training Lab Allocation System): give each user their own LXC container or QEMU VM,
 cloned from a hypervisor template chosen on the challenge.
 """
-__version__ = "1.2.9"   # see ctfd-customizations/CHANGELOG.md
+__version__ = "1.2.10"   # see ctfd-customizations/CHANGELOG.md
+# Core CTF engine versions this plugin and the theme were tested on (Admin > ATLAS > Updates marks the others).
+TESTED_CORE = ("3.8.9",)
 
 import contextlib
 import hashlib
@@ -246,6 +248,7 @@ def _add_missing_columns():
                             "running_at": "DATETIME", "ended_at": "DATETIME"},
         "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)",
                             "os_label": "VARCHAR(64)", "platform": "VARCHAR(255)", "release_date": "VARCHAR(10)"},
+        "atlas_writeups": {"cost": "INTEGER"},
     }
     insp = inspect(db.engine)
     for table, cols in wanted.items():

@@ -45,7 +45,8 @@ FIELDS = {
     # Writeups: who may read them, and whether an admin approves each one first
     "writeups_enabled": ("bool", True),
     "writeups_need_approval": ("bool", True),
-    "writeups_visibility": ("str", "solvers"),       # solvers | everyone
+    "writeups_visibility": ("str", "solvers"),       # solvers | everyone (non-solvers pay the writeup's cost)
+    "writeups_default_cost": ("int", 0),              # points to read a writeup before solving (0 = free)
     # Public share page for each challenge (title, picture, description; no flags or machines)
     "share_enabled": ("bool", True),
     # Discord webhooks (stored encrypted, like the token secret)
@@ -158,6 +159,7 @@ INT_LIMITS = {
     "cooldown_minutes": (0, 1440),
     "provision_timeout": (30, 3600),
     "log_retention_days": (1, 3650),
+    "writeups_default_cost": (0, 100000),
     "discord_leaderboard_minutes": (0, 10080),
     "discord_leaderboard_size": (1, 25),
 }
