@@ -2473,3 +2473,36 @@ def test_full_ranking_lookup_range_and_long_preview(app):
         t = pv["tables"][0]
         assert t["total"] == 30 and len(t["rows"]) == 30
         assert len(adm.get("/plugins/atlas/admin/reports/preview?sections=users&period=all&rows=5").get_json()["tables"][0]["rows"]) == 5
+
+
+def test_compare_top_users(app):
+    from datetime import datetime
+    from CTFd.models import Solves, Fails, Users, Tracking
+    from tests.helpers import gen_user, gen_challenge
+    with app.app_context():
+        web = make_challenge(name="Web A"); web2 = make_challenge(name="Web B", vmid=9010)
+        cr = gen_challenge(app.db, name="Crypto A", category="Crypto", value=50).id
+        fo = gen_challenge(app.db, name="Forensics A", category="Forensics", value=50).id
+        for n in ("ada", "bo", "cy", "di"):
+            gen_user(app.db, name=n, email=n + "@e.com")
+        u = {n: Users.query.filter_by(name=n).first().id for n in ("ada", "bo", "cy", "di")}
+        D = datetime(2026, 11, 3, 10)
+        db.session.add(Tracking(user_id=u["ada"], target=web, type="challenges.open", ip=LAGOS, date=datetime(2026, 11, 3, 9)))
+        for who, cid, h in (("ada", web, 10), ("ada", web2, 11), ("ada", cr, 12), ("bo", web, 13), ("bo", fo, 14), ("cy", cr, 15)):
+            db.session.add(Solves(user_id=u[who], challenge_id=cid, ip=LAGOS, provided="x", date=D.replace(hour=h)))
+        db.session.add(Fails(user_id=u["bo"], challenge_id=cr, ip=LAGOS, provided="y", date=D))
+        db.session.commit()
+        adm = login_as_user(app, name="admin", password="password")
+        d = adm.get("/plugins/atlas/admin/stats/compare?top=3").get_json()
+        assert [x["name"] for x in d["users"]] == ["ada", "bo", "cy"]
+        assert {c["name"] for c in d["categories"]} == {"Labs", "Crypto", "Forensics"}
+        ada, bo = d["users"][0], d["users"][1]
+        assert ada["points"] == 250 and ada["categories"]["Labs"]["pct"] == 100.0 and ada["categories"]["Forensics"]["pct"] == 0
+        assert ada["first_bloods"] == 3 and bo["first_bloods"] == 1 and ada["median_seconds"] == 3600
+        assert [p["points"] for p in ada["line"]] == [100, 200, 250] and ada["active_days"] == 1 and ada["strongest"] == "Labs"
+        assert bo["wrong"] == 1 and bo["accuracy"] == round(100 * 2 / 3, 1)
+        assert len(adm.get("/plugins/atlas/admin/stats/compare?top=99").get_json()["users"]) == 4     # at most 20, only 4 exist
+        assert [x["name"] for x in adm.get("/plugins/atlas/admin/stats/compare?ids=%d,%d" % (u["cy"], u["di"])).get_json()["users"]] == ["cy", "di"]
+        none = adm.get("/plugins/atlas/admin/stats/compare?top=3&from=2026-01-01&to=2026-01-31").get_json()
+        assert none["window"]["from"] == "2026-01-01" and all(x["points"] == 0 and x["line"] == [] for x in none["users"])
+        assert login_as_user(app, name="ada", password="password").get("/plugins/atlas/admin/stats/compare").status_code in (302, 403)

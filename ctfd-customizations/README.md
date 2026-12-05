@@ -233,7 +233,8 @@ date, user, challenge, IP, level and text filters, a switch per source, and CSV 
   pages; the platform's own page is kept, closed, at the bottom),
   Users, Geolocation (world map plus country and city tables), IP addresses (by user or by address, sortable,
   filters), User lookup (search a name, email or IP and see every action with its IP and location; Activity from / to
-  limits the whole profile), Solves &
+  limits the whole profile), Compare top N (the best N users side by side: radar of category strengths, points
+  over time, a table of every measure, a card per user), Solves &
   timing (with a solves calendar), Logins and Reports.
 * **Exports:** every Statistics tab has PDF, CSV and Print buttons; every table has a CSV button.
 * **Filters on every admin page:** From / To dates plus the filters that fit each list (user, challenge, IP,
@@ -423,7 +424,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (99 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (100 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

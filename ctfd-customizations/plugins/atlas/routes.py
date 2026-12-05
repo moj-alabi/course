@@ -1496,6 +1496,16 @@ def admin_question_submissions_csv():
 # ----------------------------------------------------------------------------
 # Statistics overview and reports (PDF / CSV, scheduled, Discord / email)
 # ----------------------------------------------------------------------------
+@bp.route("/admin/stats/compare", methods=["GET"])
+@admins_only
+def admin_stats_compare():
+    """The best N users (top=, at most 20) or chosen users (ids=1,2,3) side by side; from= / to= as elsewhere."""
+    from . import stats
+    f = _filters(request.args)
+    ids = [int(x) for x in (request.args.get("ids") or "").split(",") if x.strip().isdigit()][:20]
+    return _ok(**stats.compare(request.args.get("top", 5, type=int), f["since"], f["until"], ids or None))
+
+
 @bp.route("/admin/stats/overview", methods=["GET"])
 @admins_only
 def admin_stats_overview():

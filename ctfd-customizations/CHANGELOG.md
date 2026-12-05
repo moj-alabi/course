@@ -19,13 +19,29 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.8
-* **Ranking of every user on the Overview** instead of the Top 20: choose All or Top 10 / 20 / 50 / 100 / 250,
-  search, sort by any column, and page through it.
-* **Pages in report previews**: every table is split into pages you pick by number, with rows per page.
-* **Date range for User lookup**: Activity from / to limits the whole profile.
+## What's new in 1.2.9
+* **Compare top N** (Admin > Statistics): the best users side by side, with a radar of their category
+  strengths, their points over time, a table of every measure and a card each.
+* **Fixed** date filters that appeared twice on Overview and Solves & timing after the first search.
 ---
-## 1.2.8 (2026-12-05)
+## 1.2.9 (2026-12-05)
+* **Added** Statistics > **Compare top N** (also linked above the Overview ranking, `/admin/statistics#compare`):
+  * Pick Top 3, 5, 8, 10, 15 or 20, and optionally **Points from / to** (then the ranking and every number use
+    points earned in that range).
+  * **Strengths by category**: a radar with one axis per category, showing the share of that category's points
+    each user earned; all users laid over each other. Point at a corner for the value.
+  * **Points over time**: each user's score line (final flags and question points).
+  * **Side by side**: rank, points, challenges, questions, wrong flags, flag accuracy, first bloods, hints and
+    the points spent on them, average / median / fastest time to solve, days active, strongest category,
+    country, institution, last solve, and the percentage for each category. The best value in each row is green
+    (no colour when everyone ties).
+  * **Each user**: a card with its own radar and key numbers.
+  * Click a name in the legend to hide or show that user on the charts.
+  * New admin endpoint `/plugins/atlas/admin/stats/compare?top=5` (or `ids=1,2,3`), with `from` / `to`.
+* **Fixed** on Overview and Solves & timing, a second set of date filters appeared inside the results after the
+  first search (the filter redrew itself into the results box).
+Upgrade: nothing to do.
+## 1.2.8 (2026-12-05), commit `360a0aa`
 * **Changed** Statistics > Overview: the Top 20 card is replaced by **Ranking: every user**, full width. Every
   user who is not hidden or banned is listed (users without points come last), with rank, country,
   institution, points, challenges, questions, wrong flags, accuracy, hints, last solve and last seen.

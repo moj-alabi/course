@@ -924,3 +924,89 @@ def user_list(f, page=1, per_page=50):
                       "country": u.country, "country_name": _cname(u.country), "institution": u.affiliation,
                       "created": _iso(u.created), "last_seen": _iso(last.get(u.id)), "verified": bool(u.verified),
                       "banned": bool(u.banned), "hidden": bool(u.hidden)} for u in out]}
+
+
+# --------------------------------------------------------------------------
+# Compare the best N users side by side (Admin > Statistics > Compare top N)
+# --------------------------------------------------------------------------
+def compare(top=5, since=None, until=None, ids=None):
+    """The top N users of the ranking (or the users in `ids`), each with category strengths, a score line,
+    solve times, first bloods and activity. since / until limit everything to that range."""
+    from CTFd.models import Awards, Unlocks
+    ranking = overview(since, until)["ranking"]
+    if ids:
+        pick = [r for r in ranking if r["id"] in set(ids)]
+    else:
+        pick = ranking[:max(1, min(int(top or 5), 20))]
+    uids = [r["id"] for r in pick]
+    if not uids:
+        return {"users": [], "categories": [], "window": _span(_window(since, until)) if (since or until) else None}
+    chals = {c.id: c for c in Challenges.query.filter(Challenges.state == "visible").all()}
+    qpts = Counter()
+    for cid, pts in db.session.query(AtlasQuestion.challenge_id, AtlasQuestion.points).all():
+        qpts[cid] += pts or 0
+    cats = defaultdict(lambda: {"challenges": 0, "points": 0})
+    for c in chals.values():
+        k = c.category or "Other"
+        cats[k]["challenges"] += 1
+        cats[k]["points"] += int(c.value or 0) + qpts.get(c.id, 0)
+    hidden = {u.id for u in Users.query.filter(db.or_(Users.hidden.is_(True), Users.banned.is_(True),
+                                                      Users.type == "admin")).all()}
+    # first bloods: the first user (not hidden) to solve each challenge
+    first = {}
+    for uid, cid, d in db.session.query(Solves.user_id, Solves.challenge_id, Solves.date).order_by(Solves.date).all():
+        if uid not in hidden and cid not in first:
+            first[cid] = (uid, d)
+    opened = {(uid, cid): d for uid, cid, d in db.session.query(Tracking.user_id, Tracking.target, db.func.min(Tracking.date))
+              .filter(Tracking.type == "challenges.open", Tracking.user_id.in_(uids)).group_by(Tracking.user_id, Tracking.target).all()}
+    award_val = dict(db.session.query(Awards.id, Awards.value).filter(Awards.user_id.in_(uids)).all())
+    per = {uid: {"cat_points": Counter(), "cat_solved": Counter(), "events": [], "times": [], "days": set(),
+                 "first_bloods": 0, "hint_cost": 0} for uid in uids}
+    for uid, cid, d in db.session.query(Solves.user_id, Solves.challenge_id, Solves.date).filter(Solves.user_id.in_(uids)).all():
+        if cid not in chals or not _in(d, since, until):
+            continue
+        p = per[uid]; c = chals[cid]; k = c.category or "Other"
+        p["cat_points"][k] += int(c.value or 0); p["cat_solved"][k] += 1
+        p["events"].append((d, int(c.value or 0), c.name)); p["days"].add(d.date())
+        st = opened.get((uid, cid))
+        if st and d >= st:
+            p["times"].append(int((d - st).total_seconds()))
+        if first.get(cid, (None,))[0] == uid:
+            p["first_bloods"] += 1
+    for uid, cid, d, aid in db.session.query(AtlasAnswer.user_id, AtlasAnswer.challenge_id, AtlasAnswer.date, AtlasAnswer.award_id) \
+            .filter(AtlasAnswer.user_id.in_(uids), AtlasAnswer.solved_key.isnot(None)).all():
+        if cid not in chals or not _in(d, since, until):
+            continue
+        v = int(award_val.get(aid) or 0)
+        per[uid]["cat_points"][chals[cid].category or "Other"] += v
+        per[uid]["events"].append((d, v, "Question in " + chals[cid].name)); per[uid]["days"].add(d.date())
+    for uid, d in db.session.query(Fails.user_id, Fails.date).filter(Fails.user_id.in_(uids)).all():
+        if _in(d, since, until):
+            per[uid]["days"].add(d.date())
+    from CTFd.models import Hints
+    hints = {h.id: h for h in Hints.query.all()}
+    for uid, target, d in db.session.query(Unlocks.user_id, Unlocks.target, Unlocks.date) \
+            .filter(Unlocks.user_id.in_(uids), Unlocks.type == "hints").all():
+        if _in(d, since, until) and hints.get(target):
+            per[uid]["hint_cost"] += int(hints[target].cost or 0)
+    users = []
+    for r in pick:
+        p = per[r["id"]]
+        ev = sorted(p["events"])
+        total, line = 0, []
+        for d, v, what in ev:
+            total += v
+            line.append({"date": _iso(d), "points": total, "what": what, "gain": v})
+        t = sorted(p["times"])
+        users.append(dict(r, **{
+            "categories": {k: {"points": p["cat_points"].get(k, 0), "solved": p["cat_solved"].get(k, 0),
+                               "pct": round(100.0 * p["cat_points"].get(k, 0) / v["points"], 1) if v["points"] else 0}
+                           for k, v in cats.items()},
+            "line": line, "first_bloods": p["first_bloods"], "active_days": len(p["days"]), "hint_cost": p["hint_cost"],
+            "avg_seconds": int(sum(t) / len(t)) if t else None, "median_seconds": int(median(t)) if t else None,
+            "fastest_seconds": t[0] if t else None,
+            "strongest": max(cats, key=lambda k: (p["cat_points"].get(k, 0) / (cats[k]["points"] or 1), k)) if p["cat_points"] else None,
+        }))
+    return {"users": users,
+            "categories": [{"name": k, "challenges": v["challenges"], "points": v["points"]} for k, v in sorted(cats.items())],
+            "window": _span(_window(since, until)) if (since or until) else None}
