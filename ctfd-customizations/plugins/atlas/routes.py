@@ -593,6 +593,55 @@ def student_questions(challenge_id):
                available=sum(q["points"] for q in items))
 
 
+@bp.route("/api/progress/<int:challenge_id>", methods=["GET"])
+@authed_only
+def student_progress(challenge_id):
+    """Who answered how many questions of this challenge, and who found the flag."""
+    from CTFd.utils.config.visibility import scores_visible
+    user = get_current_user()
+    chal, err = _challenge_for(user, challenge_id)
+    if err:
+        return err
+    me = user.account_id
+    rows = qmod.progress([chal.id], include_hidden=is_admin())
+    if not scores_visible() and not is_admin():
+        rows = [r for r in rows if r["account_id"] == me]
+    mine = next((r for r in rows if r["account_id"] == me), None)
+    for r in rows:
+        r["me"] = r["account_id"] == me
+    return _ok(rows=rows, me=mine, questions=len(qmod.for_challenge(chal.id)),
+               total=qmod.points_for(chal)["total"])
+
+
+@bp.route("/admin/progress", methods=["GET"])
+@admins_only
+def admin_progress():
+    """Question and flag progress of every account across ATLAS challenges."""
+    cid = request.args.get("challenge_id", type=int)
+    ids = [cid] if cid else [c.id for c in ProxmoxChallenge.query.all()]
+    rows = qmod.progress(ids, include_hidden=True)
+    chals = [{"id": c.id, "name": c.name} for c in ProxmoxChallenge.query.order_by(ProxmoxChallenge.name).all()]
+    return _ok(rows=rows, challenges=chals)
+
+
+@bp.route("/admin/progress.csv", methods=["GET"])
+@admins_only
+def admin_progress_csv():
+    import csv
+    import io
+    from flask import Response
+    cid = request.args.get("challenge_id", type=int)
+    ids = [cid] if cid else [c.id for c in ProxmoxChallenge.query.all()]
+    cols = ["challenge_name", "name", "answered", "questions", "question_points", "flag", "earned", "total", "percent", "last"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for r in qmod.progress(ids, include_hidden=True):
+        w.writerow([("'" + str(r[c])) if str(r[c])[:1] in ("=", "+", "-", "@") else r[c] for c in cols])
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=atlas-progress.csv"})
+
+
 @bp.route("/api/questions/<int:question_id>/answer", methods=["POST"])
 @authed_only
 @during_ctf_time_only
@@ -714,9 +763,25 @@ def _show_total_points(state):
             extra = qmod.totals(ids)
             if not extra:
                 return response
+            user = get_current_user()
+            mine = {}
+            if user is not None and user.account_id is not None:
+                mine = {r["challenge_id"]: r for r in qmod.progress(list(extra), include_hidden=True,
+                                                                    account_id=user.account_id)}
+            counts = dict(db.session.query(AtlasQuestion.challenge_id, db.func.count(AtlasQuestion.id))
+                          .filter(AtlasQuestion.challenge_id.in_(list(extra))).group_by(AtlasQuestion.challenge_id).all())
             for c in items:
                 if isinstance(c, dict) and c.get("id") in extra and isinstance(c.get("value"), int):
+                    flag_value = c["value"]
                     c["value"] += extra[c["id"]]
+                    r = mine.get(c["id"])
+                    earned = r["earned"] if r else 0
+                    c["atlas_progress"] = {
+                        "earned": earned, "total": c["value"],
+                        "answered": r["answered"] if r else 0, "questions": counts.get(c["id"], 0),
+                        "flag": bool(r and r["flag"]), "flag_value": flag_value,
+                        "percent": int(round(100.0 * earned / c["value"])) if c["value"] else 0,
+                    }
             response.set_data(json.dumps(payload))
         except Exception:  # noqa: BLE001 - never break the challenge API
             pass

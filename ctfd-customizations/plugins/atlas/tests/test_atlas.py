@@ -1204,3 +1204,37 @@ def test_players_see_flag_plus_question_points_but_scoring_is_unchanged(app):
         assert {x["id"]: x["value"] for x in admin.get("/api/v1/challenges?view=admin").get_json()["data"]}[cid] == 100
         r = admin.get("/api/v1/challenges/%d" % cid, headers={"Referer": "http://localhost/admin/challenges/%d" % cid})
         assert r.get_json()["data"]["value"] == 100
+
+
+def test_question_progress_is_tracked_per_player(app):
+    from CTFd.models import Users
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        pts = {q.id: q.points for q in AtlasQuestion.query.all()}
+        right = {ids[0]: 1, ids[1]: "Sup3rSecret"}
+        for qid, ans in right.items():
+            assert qapi(alice, qid, ans).get_json()["correct"]
+        assert qapi(bob, ids[1], "Sup3rSecret").get_json()["correct"]
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        r = bob.get("/plugins/atlas/api/progress/%d" % cid).get_json()
+        by = {x["name"]: x for x in r["rows"]}
+        total = 100 + sum(pts.values())
+        assert r["total"] == total and r["questions"] == 3
+        assert by["alice"]["answered"] == 2 and by["alice"]["flag"] and by["alice"]["earned"] == 100 + pts[ids[0]] + pts[ids[1]]
+        assert by["bob"]["answered"] == 1 and not by["bob"]["flag"] and r["me"]["name"] == "bob" and by["bob"]["me"]
+        # the challenge list carries each player's own progress
+        item = [x for x in bob.get("/api/v1/challenges").get_json()["data"] if x["id"] == cid][0]
+        assert item["atlas_progress"]["answered"] == 1 and item["atlas_progress"]["earned"] == pts[ids[1]]
+        assert item["atlas_progress"]["total"] == total and item["atlas_progress"]["flag"] is False
+        # admin table and CSV
+        rows = admin_api(app, "get", "progress?challenge_id=%d" % cid).get_json()["rows"]
+        assert {x["name"] for x in rows} == {"alice", "bob"}
+        csv = login_as_user(app, name="admin", password="password").get("/plugins/atlas/admin/progress.csv").get_data(as_text=True)
+        assert "alice" in csv and "bob" in csv
+        # hidden accounts are left out for players
+        Users.query.filter_by(name="alice").first().hidden = True; db.session.commit()
+        assert {x["name"] for x in bob.get("/plugins/atlas/api/progress/%d" % cid).get_json()["rows"]} == {"bob"}

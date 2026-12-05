@@ -243,3 +243,82 @@ def _clear_standings():
         clear_standings()
     except Exception:  # noqa: BLE001
         pass
+
+
+# --------------------------------------------------------------------------
+# Progress: which accounts answered which questions, and who has the flag
+# --------------------------------------------------------------------------
+def _accounts(ids, include_hidden):
+    """{account_id: (name, url)} for users or teams, depending on the CTF mode."""
+    from flask import url_for
+    from CTFd.models import Teams, Users
+    from CTFd.utils.modes import TEAMS_MODE, get_mode_as_word
+    from CTFd.utils import get_config
+    teams = get_config("user_mode") == TEAMS_MODE
+    model = Teams if teams else Users
+    q = model.query.filter(model.id.in_(list(ids) or [0]))
+    if not include_hidden:
+        q = q.filter(model.hidden.is_(False), model.banned.is_(False))
+    endpoint = "teams.public" if teams else "users.public"
+    key = "team_id" if teams else "user_id"
+    out = {}
+    for a in q.all():
+        try:
+            url = url_for(endpoint, **{key: a.id})
+        except Exception:  # noqa: BLE001
+            url = None
+        out[a.id] = (a.name, url)
+    return out
+
+
+def _flag_solves(challenge_ids):
+    """{(challenge_id, account_id): solve date} for the final flags."""
+    from CTFd.models import Solves
+    from CTFd.utils import get_config
+    from CTFd.utils.modes import TEAMS_MODE
+    col = Solves.team_id if get_config("user_mode") == TEAMS_MODE else Solves.user_id
+    rows = (db.session.query(Solves.challenge_id, col, Solves.date)
+            .filter(Solves.challenge_id.in_(list(challenge_ids) or [0])).all())
+    return {(c, a): d for c, a, d in rows if a is not None}
+
+
+def progress(challenge_ids, include_hidden=False, account_id=None):
+    """One row per (challenge, account) that answered a question or found the flag."""
+    from .models import ProxmoxChallenge
+    chals = {c.id: c for c in ProxmoxChallenge.query.filter(ProxmoxChallenge.id.in_(list(challenge_ids) or [0]))}
+    qcount = dict(db.session.query(AtlasQuestion.challenge_id, db.func.count(AtlasQuestion.id))
+                  .filter(AtlasQuestion.challenge_id.in_(list(chals) or [0]))
+                  .group_by(AtlasQuestion.challenge_id).all())
+    qpoints = totals(chals)
+    q = (db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.account_id,
+                          db.func.count(AtlasAnswer.id), db.func.sum(AtlasQuestion.points), db.func.max(AtlasAnswer.date))
+         .join(AtlasQuestion, AtlasQuestion.id == AtlasAnswer.question_id)
+         .filter(AtlasAnswer.challenge_id.in_(list(chals) or [0]), AtlasAnswer.solved_key.isnot(None)))
+    if account_id is not None:
+        q = q.filter(AtlasAnswer.account_id == account_id)
+    answered = {(c, a): (n, int(p or 0), d) for c, a, n, p, d in q.group_by(AtlasAnswer.challenge_id, AtlasAnswer.account_id).all()}
+    flags = _flag_solves(chals)
+    if account_id is not None:
+        flags = {k: v for k, v in flags.items() if k[1] == account_id}
+    keys = set(answered) | set(flags)
+    names = _accounts({a for _, a in keys}, include_hidden)
+    rows = []
+    for cid, aid in keys:
+        if aid not in names or cid not in chals:
+            continue
+        n, pts, last = answered.get((cid, aid), (0, 0, None))
+        flag_date = flags.get((cid, aid))
+        chal = chals[cid]
+        earned = pts + (int(chal.value or 0) if flag_date else 0)
+        total = int(chal.value or 0) + qpoints.get(cid, 0)
+        dates = [d for d in (last, flag_date) if d]
+        rows.append({
+            "challenge_id": cid, "challenge_name": chal.name, "account_id": aid,
+            "name": names[aid][0], "url": names[aid][1],
+            "answered": n, "questions": qcount.get(cid, 0), "question_points": pts,
+            "flag": bool(flag_date), "earned": earned, "total": total,
+            "percent": int(round(100.0 * earned / total)) if total else 0,
+            "last": max(dates).strftime("%Y-%m-%dT%H:%M:%SZ") if dates else None,
+        })
+    rows.sort(key=lambda r: (r["challenge_name"], -r["earned"], r["last"] or ""))
+    return rows

@@ -4,6 +4,41 @@
 {# Header badge: the challenge's full worth (final flag + questions) #}
 {% block score %}<span title="{{ lf_pts.flag }} for the final flag{% if lf_pts.questions %} + {{ lf_pts.questions }} from questions{% endif %}">{{ lf_pts.total }}</span>{% endblock %}
 
+{# Bottom bar: "N solves" counts players who found the final flag; next to it, everyone's question progress #}
+{% block solves %}
+<div class="solvers" x-data="atlasTracker({{ challenge.id }})">
+  {% if solves != None %}
+  <button class="button textButton shade small" {{ 'disabled' if solves==0 else '' }} @click="showSolves()" title="Players who found the final flag"><span>
+      <span x-show="solves === null">{{ ngettext('%(solves)s solve', '%(solves)s solves', solves, solves=solves) }}</span>
+      <span x-show="solves !== null">{{ gettext('<span x-text="(solves && solves.length)"></span> solve<span x-text="(solves && solves.length !== 1) ? `s` : ``"></span>') | safe }}</span>
+    </span></button>
+  {% endif %}
+  <button class="button textButton shade small" x-show="questions > 0" :disabled="players === 0" @click="open()" title="Questions answered by each player">
+    <span x-text="players + (players === 1 ? ' player' : ' players') + ' answering'"></span>
+  </button>
+  <dialog class="modal fit" x-ref="trackerModal">
+    <h2 class="modalHeader">Question progress: {{ challenge.name }}</h2>
+    <div class="modalBody">
+      <p class="lf-muted-line" x-show="!rows.length">Nobody has answered a question yet.</p>
+      <template x-for="(r, idx) in rows" :key="r.account_id">
+        <a :href="r.url || '#'" :class="{'listItem': true, 'active': r.me}">
+          <div class="listItemNumber"><span x-text="idx + 1"></span></div>
+          <div class="listItemDetails solversItemDetails">
+            <div class="listItemDetailsPrimary" x-text="r.name"></div>
+            <div x-text="r.answered + ' of ' + r.questions + ' questions' + (r.flag ? ' · final flag found' : '')"></div>
+            <div class="lf-bar lf-bar-sm"><div :style="'width:' + r.percent + '%'"></div></div>
+          </div>
+          <div class="listItemScore digits5"><span><span class="listItemScoreValue" x-text="r.earned"></span>&nbsp;<span class="listItemScoreP">P</span></span></div>
+        </a>
+      </template>
+    </div>
+    <div class="modalFooter">
+      <button class="button textButton shade" @click="$refs.trackerModal.close()"><span>Close</span></button>
+    </div>
+  </dialog>
+</div>
+{% endblock %}
+
 {# Hints are shown in the sticky header below instead of after the description #}
 {% block hints %}{% endblock %}
 
@@ -57,6 +92,13 @@
   </div>
   <p class="pve-error" x-show="message" x-text="message"></p>
 </div>
+<div class="lf-progress" x-data="atlasProgress({{ challenge.id }}, {{ lf_pts.total }})" x-cloak
+     :title="me.answered + ' of ' + questions + ' questions answered, final flag ' + (me.flag ? 'found' : 'not found yet')">
+  <span class="lf-progress-label">Your progress</span>
+  <div class="lf-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="pct"><div :style="'width:' + pct + '%'"></div></div>
+  <span class="lf-progress-text" x-text="me.earned + ' / ' + total + ' pts (' + pct + '%)'"></span>
+  <small class="pve-muted" x-show="questions > 0" x-text="me.answered + '/' + questions + ' questions · flag ' + (me.flag ? '✓' : '—')"></small>
+</div>
 {% if hints %}
 <div class="lf-hints">
   <span class="lf-hints-label">Hints</span>
@@ -92,30 +134,35 @@
       </div>
       <div class="lf-q-prompt" x-text="q.prompt"></div>
 
-      <template x-if="q.kind === 'choice'">
-        <div class="lf-opts">
-          <template x-for="(opt, i) in q.options" :key="i">
-            <label class="lf-opt"><input type="radio" :name="'lfq' + q.id" :value="i" x-model.number="q.pick" :disabled="q.solved"><span x-text="opt"></span></label>
+      <div class="lf-q-body" :class="{ 'is-text': q.kind === 'text' }">
+        <div class="lf-q-answer">
+          <template x-if="q.kind === 'choice'">
+            <div class="lf-opts">
+              <template x-for="(opt, i) in q.options" :key="i">
+                <label class="lf-opt"><input type="radio" :name="'lfq' + q.id" :value="i" x-model.number="q.pick" :disabled="q.solved"><span x-text="opt"></span></label>
+              </template>
+            </div>
+          </template>
+          <template x-if="q.kind === 'multi'">
+            <div class="lf-opts">
+              <template x-for="(opt, i) in q.options" :key="i">
+                <label class="lf-opt"><input type="checkbox" :value="i" x-model.number="q.picks" :disabled="q.solved"><span x-text="opt"></span></label>
+              </template>
+            </div>
+          </template>
+          <template x-if="q.kind === 'text'">
+            <div class="inputFrame flag lf-text-frame">
+              <input type="text" class="lf-text" x-model="q.text" :disabled="q.solved" @keyup.enter="submit(q, $el)"
+                     :placeholder="q.solved ? 'Solved' : 'Your answer'" autocomplete="off" :aria-label="'Answer to question ' + q.number">
+            </div>
           </template>
         </div>
-      </template>
-      <template x-if="q.kind === 'multi'">
-        <div class="lf-opts">
-          <template x-for="(opt, i) in q.options" :key="i">
-            <label class="lf-opt"><input type="checkbox" :value="i" x-model.number="q.picks" :disabled="q.solved"><span x-text="opt"></span></label>
-          </template>
-        </div>
-      </template>
-      <template x-if="q.kind === 'text'">
-        <div class="lf-text-row">
-          <input type="text" class="lf-text" x-model="q.text" :disabled="q.solved" @keyup.enter="submit(q, $el)"
-                 :placeholder="q.solved ? 'Solved' : 'Your answer'" autocomplete="off">
-          <button type="button" class="pve-btn lf-submit" x-show="!q.solved" :disabled="q.busy" @click="submit(q, $el)">Submit</button>
-        </div>
-      </template>
-
-      <div class="lf-q-foot" x-show="!q.solved && (q.kind !== 'text' || q.message)">
-        <button type="button" class="pve-btn lf-submit" x-show="q.kind !== 'text'" :disabled="q.busy" @click="submit(q, $el)">Submit</button>
+        <button type="button" class="button iconButton small lf-send" x-show="!q.solved" :disabled="q.busy"
+                @click="submit(q, $el)" :aria-label="'Submit answer to question ' + q.number" :title="'Submit answer to question ' + q.number">
+          <iconify-icon icon="material-symbols:send" aria-hidden="true"></iconify-icon>
+        </button>
+      </div>
+      <div class="lf-q-foot" x-show="!q.solved && q.message">
         <span class="lf-result" :class="{ 'is-wrong': q.result === 'wrong' }" x-text="q.message"></span>
       </div>
     </div>
@@ -154,6 +201,12 @@
     background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 4px 14px rgba(0,0,0,.08)}
   .lf-sticky .pve-box{margin:0;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
   @media (min-width:769px){.lf-sticky{padding-right:4.5rem}}  /* keep clear of the menu button */
+  .lf-progress{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.45rem .75rem 0;font-size:.9rem}
+  .lf-progress-label{font-weight:700;font-size:.85rem;opacity:.75}
+  .lf-progress-text{font-weight:600;white-space:nowrap}
+  .lf-bar{flex:1 1 10rem;max-width:22rem;height:.6rem;border-radius:1rem;background:rgba(29,42,91,.12);overflow:hidden}
+  .lf-bar > div{height:100%;border-radius:1rem;background:linear-gradient(90deg,#2e9e5b,#43c47a);transition:width .6s ease}
+  .lf-bar-sm{flex:none;display:block;width:100%;height:.35rem;max-width:none;margin-top:.25rem}
   .lf-hints{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.45rem .75rem 0}
   .lf-hints-label{font-weight:700;font-size:.85rem;opacity:.75;margin-right:.1rem}
   .lf-questions{margin:.5rem 0 1rem;padding:.7rem .8rem;border-radius:.6rem;border:1px solid rgba(128,128,128,.25)}
@@ -170,10 +223,14 @@
   .lf-opts{display:flex;flex-direction:column;gap:.35rem;margin-bottom:.45rem}
   .lf-opt{display:flex;gap:.55rem;align-items:center;cursor:pointer;margin:0;font-size:1.05rem}
   .lf-opt input{width:1.05rem;height:1.05rem;margin:0}
-  .lf-text-row{display:flex;gap:.5rem;align-items:center;margin-bottom:.3rem}
-  .lf-text{flex:1 1 auto;min-width:0;box-sizing:border-box;height:2.2rem;padding:0 .6rem;border:1px solid rgba(128,128,128,.5);border-radius:.4rem;font:inherit;font-size:1rem;background:#fff}
-  .lf-text-row .pve-btn{height:2.2rem}
-  .lf-q-foot{display:flex;gap:.6rem;align-items:center;min-height:1.4rem}
+  .lf-q-body{display:flex;gap:.75rem;align-items:flex-end}
+  .lf-q-answer{flex:1 1 auto;min-width:0}
+  .lf-q-answer .lf-opts{margin-bottom:0}
+  .lf-send{flex:0 0 auto}
+  .lf-q-body.is-text{align-items:center}
+  .lf-text-frame{width:100%;box-sizing:border-box;margin:0 !important}
+  .lf-text-frame .lf-text{width:100%;border:0;background:transparent;font:inherit;font-size:1rem;outline:none}
+  .lf-q-foot{display:flex;gap:.6rem;align-items:center;margin-top:.35rem}
   .lf-result{color:#2e9e5b;font-size:.95rem}
   .lf-result.is-wrong{color:#c0392b}
   /* "+N points" party popper */

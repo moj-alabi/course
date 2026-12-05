@@ -11,4 +11,9 @@
             <span :class="{'challengeIndicator': true, 'first': ch.is_first_solver, 'solved': ch.solved_by_me && !ch.is_first_solver}"></span>
         </template>
     </div>
+    {# ATLAS challenges with questions: how much of the challenge this player has completed #}
+    <div class="challengeProgress" x-show="ch.atlas_progress" :title="ch.atlas_progress ? (ch.atlas_progress.answered + ' of ' + ch.atlas_progress.questions + ' questions, final flag ' + (ch.atlas_progress.flag ? 'found' : 'not found yet')) : ''">
+        <div class="challengeProgressBar"><div :style="'width:' + ((ch.atlas_progress && ch.atlas_progress.percent) || 0) + '%'"></div></div>
+        <span x-text="((ch.atlas_progress && ch.atlas_progress.percent) || 0) + '%'"></span>
+    </div>
 </div>

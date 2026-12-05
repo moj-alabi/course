@@ -205,6 +205,17 @@ small **Submit** button. Attempts are unlimited and wrong answers cost nothing. 
 question's points straight away, as a CTFd award named `Q<n> · <challenge>`, so it counts on the scoreboard.
 The challenge only counts as solved, with its own points, when the student submits the final flag in the
 normal flag box. Right answers are never sent to the browser. Every answer, right or wrong, is in the event log.
+### Tracking progress
+* **"N solves"** (bottom of the challenge) still counts only players who found the **final flag**.
+  Next to it, **"N players answering"** lists everyone who answered questions in that challenge: how many
+  questions, whether they have the final flag, their points for this challenge and a completion bar.
+* **Your progress** in the challenge header shows the player's points out of the full total (flag + questions),
+  how many questions they answered and whether they have the flag. It updates as they answer.
+* In the **challenge list**, each ATLAS challenge with questions has a small completion bar (0-100%).
+* **Admin > ATLAS > Question progress**: a table of every student/team per challenge (questions answered,
+  final flag, points, completion, last activity), filter by challenge, **Download CSV**.
+* The profile **Solves** list shows each question's points and each hint deduction with the time.
+* Hidden or banned accounts are left out of what players see (admins see everyone).
 ### Hints
 Hints are CTFd's normal hints (add them on the challenge). Unlocking a hint with a cost deducts those points
 from the student's (or team's) total. ATLAS records each unlock in the event log ("Hint 2 unlocked (-5 points)")
@@ -279,7 +290,7 @@ The token still needs `VM.Audit` (to read the description) on the pool.
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real Proxmox server. It is tested against a mock (60 automated tests, plus a
+* Not tested against a real Proxmox server. It is tested against a mock (62 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
@@ -341,6 +352,10 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
    category tabs and the challenge list, giving the challenge pane the whole width. The browser remembers the choice.
 17. **Solves list includes question points and hint deductions** (profiles, all four pages). They are listed in time
    order with the solves: `+10 P` for a question, `-5 P` in red for a hint.
+18. **English only.** The theme's Japanese text (an alternative "song selection" mode with Japanese labels,
+   Japanese song lyrics shown as tooltips on the home page, and Japanese subtitles on the list-style picker)
+   is replaced or switched off. The hidden key sequence that turned that mode on, and its download of song
+   data from an outside site, no longer does anything.
 11. Fixed an original theme bug: with challenges set to private (the default) and scores public, anyone
    **not logged in** got a script error on profile pages, and Breakdown and Timeline never appeared. The
    profile now falls back to the categories of the solved challenges. When there are fewer than 3, the theme's

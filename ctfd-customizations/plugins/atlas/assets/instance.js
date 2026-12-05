@@ -129,6 +129,75 @@
     }
   }
 
+  // Tell the progress bar, the tracker and the challenge list that progress changed.
+  function progressChanged(cid) { window.dispatchEvent(new CustomEvent("atlas-progress", { detail: { cid: cid } })); }
+
+  // Keep the list entry's progress bar in step without reloading the list.
+  function patchList(cid, me, total) {
+    var wrap = document.getElementById("challengesWrapper");
+    if (!wrap || !window.Alpine || !Alpine.$data) return;
+    var board;
+    try { board = Alpine.$data(wrap); } catch (e) { return; }
+    var p = { earned: me.earned, total: total, answered: me.answered, questions: me.questions, flag: me.flag,
+              percent: total ? Math.round(100 * me.earned / total) : 0 };
+    [board.challenges, board.filteredChallenges].forEach(function (list) {
+      (list || []).forEach(function (ch) { if (ch.id === cid && ch.atlas_progress) ch.atlas_progress = p; });
+    });
+  }
+
+  // "Your progress" bar in the sticky header: points earned out of flag + questions.
+  function progressComponent(challengeId, total) {
+    return {
+      cid: challengeId, total: total, questions: 0, pct: 0,
+      me: { earned: 0, answered: 0, questions: 0, flag: false },
+      init: function () {
+        var self = this;
+        this.load();
+        var on = function (e) {
+          if (!self.$root || !self.$root.isConnected) { window.removeEventListener("atlas-progress", on); return; }
+          if (e.detail && e.detail.cid === self.cid) self.load();
+        };
+        window.addEventListener("atlas-progress", on);
+      },
+      load: function () {
+        var self = this;
+        return api("GET", "progress/" + this.cid).then(function (r) {
+          if (!r.success) return;
+          self.questions = r.questions; self.total = r.total || self.total;
+          self.me = r.me || { earned: 0, answered: 0, questions: r.questions, flag: false };
+          self.pct = self.total ? Math.round(100 * self.me.earned / self.total) : 0;
+          patchList(self.cid, self.me, self.total);
+        });
+      }
+    };
+  }
+
+  // "N players answering" button and list, next to "N solves".
+  function trackerComponent(challengeId) {
+    return {
+      cid: challengeId, rows: [], players: 0, questions: 0,
+      init: function () {
+        var self = this;
+        this.load();
+        var on = function (e) {
+          if (!self.$root || !self.$root.isConnected) { window.removeEventListener("atlas-progress", on); return; }
+          if (e.detail && e.detail.cid === self.cid) self.load();
+        };
+        window.addEventListener("atlas-progress", on);
+      },
+      load: function () {
+        var self = this;
+        return api("GET", "progress/" + this.cid).then(function (r) {
+          if (!r.success) return;
+          self.questions = r.questions;
+          self.rows = (r.rows || []).filter(function (x) { return x.answered > 0; });
+          self.players = self.rows.length;
+        });
+      },
+      open: function () { var self = this; this.load().then(function () { self.$refs.trackerModal.showModal(); }); }
+    };
+  }
+
   // Questions inside the challenge: each has its own submit; answers are checked on the server.
   function questionsComponent(challengeId) {
     return {
@@ -158,7 +227,7 @@
           if (r.correct) {
             q.solved = true; q.result = "right";
             q.message = r.already ? "Already solved." : ("Correct! +" + r.points + " points");
-            if (!r.already) { self.earned += r.points; celebrate(card, r.points); }
+            if (!r.already) { self.earned += r.points; celebrate(card, r.points); progressChanged(self.cid); }
           } else {
             q.result = "wrong"; q.message = "Not quite. Try again.";
           }
@@ -170,6 +239,8 @@
   function register() {
     Alpine.data("proxmoxInstance", component);
     Alpine.data("atlasQuestions", questionsComponent);
+    Alpine.data("atlasProgress", progressComponent);
+    Alpine.data("atlasTracker", trackerComponent);
   }
   if (window.Alpine) register(); else document.addEventListener("alpine:init", register);
 })();

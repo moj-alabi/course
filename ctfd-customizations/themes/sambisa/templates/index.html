@@ -13,7 +13,7 @@
         <div class="homeFiller"></div>
     </div>
     <div class="buttonOverlay">
-        <a href="{{ Configs.theme_settings.get('social_link_url', 'https://sheflabs.com') }}" target="_blank" class="button iconButton shade discordButton" data-tippy-lyrics>
+        <a href="{{ Configs.theme_settings.get('social_link_url', 'https://sheflabs.com') }}" target="_blank" class="button iconButton shade discordButton">
             <iconify-icon icon="{{ Configs.theme_settings.get('social_link_icon', 'codicon:globe') }}" inline></iconify-icon>
         </a>
         {% include 'components/status.html' %}
@@ -52,7 +52,7 @@
 
 <div id="titleScreen" class="hidden">
     <!-- <canvas class="particlesCanvas" id="particlesCanvas" ref="canvasRef"></canvas> -->
-    <div id="sessionSid" class="metadata" data-tippy-lyrics>{{ session.sid }}</div>
+    <div id="sessionSid" class="metadata">{{ session.sid }}</div>
     <div class="credit metadata">
         <!-- , Powered by CTFd<br /> -->
         <small>Theme: Sambisa Forest v0.1 for Shef Labs<br />

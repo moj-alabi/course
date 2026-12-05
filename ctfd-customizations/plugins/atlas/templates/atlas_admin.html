@@ -179,6 +179,26 @@
 		</div>
 	</div>
 
+	<div class="card mb-4" id="progress-card">
+		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
+			<strong>Question progress</strong>
+			<small class="text-muted">Questions answered correctly and final flags found, per student/team and challenge</small>
+			<div class="ml-auto d-flex" style="gap:.5rem">
+				<select class="form-control form-control-sm" id="p-chal" style="width:auto"><option value="">All ATLAS challenges</option></select>
+				<button class="btn btn-sm btn-outline-secondary" id="p-refresh">Refresh</button>
+				<a class="btn btn-sm btn-outline-secondary" id="p-csv" href="/plugins/atlas/admin/progress.csv">Download CSV</a>
+			</div>
+		</div>
+		<div class="card-body p-0" style="max-height:28rem;overflow:auto">
+			<table class="table table-sm table-striped mb-0">
+				<thead class="thead-light" style="position:sticky;top:0">
+					<tr><th>Student / team</th><th>Challenge</th><th>Questions</th><th>Final flag</th><th>Points</th><th style="min-width:9rem">Completion</th><th>Last activity</th></tr>
+				</thead>
+				<tbody id="p-rows"><tr><td colspan="7" class="p-3">Loading...</td></tr></tbody>
+			</table>
+		</div>
+	</div>
+
 	<div class="card mb-4" id="log-card">
 		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
 			<strong>Event log</strong>
@@ -525,5 +545,34 @@
 		});
 	};
 	loadSettings(); load(); loadLog(); setInterval(load, 10000);
+	// ---- question progress
+	(function () {
+		var sel = document.getElementById("p-chal"), filled = false;
+		function loadProgress() {
+			var cid = sel.value;
+			document.getElementById("p-csv").href = BASE + "progress.csv" + (cid ? "?challenge_id=" + cid : "");
+			call("GET", BASE + "progress" + (cid ? "?challenge_id=" + cid : "")).then(function (r) {
+				if (!r.success) return;
+				if (!filled) {
+					filled = true;
+					r.challenges.forEach(function (c) { var o = document.createElement("option"); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
+				}
+				var tb = document.getElementById("p-rows");
+				if (!r.rows.length) { tb.innerHTML = '<tr><td colspan="7" class="p-3">Nobody has answered a question or found a flag yet.</td></tr>'; return; }
+				tb.innerHTML = r.rows.map(function (x) {
+					return "<tr><td>" + (x.url ? '<a href="' + esc(x.url) + '" target="_blank">' + esc(x.name) + "</a>" : esc(x.name)) + "</td>" +
+						"<td>" + esc(x.challenge_name) + "</td>" +
+						"<td>" + x.answered + " / " + x.questions + "</td>" +
+						"<td>" + (x.flag ? '<span class="badge badge-success">found</span>' : '<span class="text-muted">not yet</span>') + "</td>" +
+						"<td>" + x.earned + " / " + x.total + "</td>" +
+						'<td><div class="progress" style="height:.6rem" title="' + x.percent + '%"><div class="progress-bar bg-success" style="width:' + x.percent + '%"></div></div></td>' +
+						"<td><small>" + esc(when(x.last)) + "</small></td></tr>";
+				}).join("");
+			});
+		}
+		sel.onchange = loadProgress;
+		document.getElementById("p-refresh").onclick = loadProgress;
+		loadProgress();
+	})();
 </script>
 {% endblock %}
