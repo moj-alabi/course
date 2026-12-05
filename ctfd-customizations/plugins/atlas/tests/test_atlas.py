@@ -1450,3 +1450,73 @@ def test_challenge_art_and_tabbed_editor(app):
         assert page.count("<form") >= 1 and 'name="os_label"' in page and 'value="Windows" selected' in page
         assert adm.post("/plugins/atlas/admin/art/%d/delete" % cid, json={}).status_code == 200
         assert c.get("/plugins/atlas/api/art/%d" % cid).status_code == 404
+
+
+def test_rankings_views_and_insights(app):
+    from CTFd.models import Users, Fails
+    from CTFd.utils import set_config
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        from tests.helpers import gen_challenge
+        gen_challenge(app.db, name="Crypto 1", category="Crypto", value=50)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        a = Users.query.filter_by(name="alice").first(); a.country = "NG"; a.affiliation = "Uni Lagos"
+        b = Users.query.filter_by(name="bob").first(); b.country = "GB"; b.affiliation = "uni lagos "
+        db.session.commit()
+        alice_id = a.id
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        alice.get("/api/v1/challenges/%d" % cid)                        # opening is tracked
+        qapi(alice, ids[0], 0)                                           # one wrong answer
+        qapi(alice, ids[0], 1); qapi(alice, ids[1], "Sup3rSecret")
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "nope"})
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        qapi(bob, ids[1], "Sup3rSecret")
+        r = bob.get("/plugins/atlas/api/rankings?view=global").get_json()
+        top = r["rows"][0]
+        assert top["name"] == "alice" and top["rank"] == 1 and top["solved"] == 1 and top["questions"] == 2
+        assert top["country"] == {"code": "NG", "name": "Nigeria"} and top["institution"] == "Uni Lagos"
+        inst = bob.get("/plugins/atlas/api/rankings?view=institutions").get_json()["rows"]
+        assert len(inst) == 1 and inst[0]["players"] == 2 and inst[0]["best"] == "alice"
+        countries = {c["code"]: c for c in bob.get("/plugins/atlas/api/rankings?view=countries").get_json()["rows"]}
+        assert set(countries) == {"NG", "GB"} and countries["NG"]["rank"] == 1
+        assert bob.get("/plugins/atlas/api/rankings?view=nope").status_code == 400
+        set_config("score_visibility", "private")
+        assert app.test_client().get("/plugins/atlas/api/rankings").status_code == 403
+        d = bob.get("/plugins/atlas/api/insights/user/%d" % alice_id).get_json()
+        row = [x for x in d["challenges"] if x["id"] == cid][0]
+        assert row["status"] == "solved" and row["wrong_flags"] == 1 and row["wrong_answers"] == 1 and row["answered"] == 2
+        assert row["time_to_solve"] is not None and row["percent"] == round(100 * (100 + 30) / (100 + 45))
+        assert d["kpis"]["solved"] == 1 and d["kpis"]["wrong"] == 2 and d["kpis"]["rank"] == 1
+        cats = {c["name"]: c for c in d["categories"]}
+        assert cats["Crypto"]["percent"] == 0 and cats["Labs"]["percent"] > 0      # every category is listed
+        me = bob.get("/plugins/atlas/api/insights/me").get_json()
+        assert me["name"] == "bob" and me["kpis"]["questions"] == 1 and me["kpis"]["solved"] == 0
+
+
+def test_rankings_in_team_mode():
+    from CTFd.models import Teams, Users
+    from tests.helpers import gen_challenge, gen_solve, gen_team
+    app = create_ctfd(user_mode="teams", enable_plugins=True)
+    try:
+        with app.app_context():
+            chal = gen_challenge(app.db, name="C1", value=100)
+            chal_id = chal.id
+            team = gen_team(app.db, name="Red", email="red@e.com", member_count=2)
+            team.country = "NG"; team.affiliation = "SLCA"
+            member = Users.query.filter_by(team_id=team.id).first()
+            team_id, member_id = team.id, member.id
+            db.session.commit()
+            gen_solve(app.db, user_id=member_id, team_id=team_id, challenge_id=chal_id)
+            admin = login_as_user(app, name="admin", password="password")
+            g = admin.get("/plugins/atlas/api/rankings?view=global").get_json()
+            assert g["teams_mode"] and g["rows"][0]["kind"] == "team" and g["rows"][0]["name"] == "Red"
+            assert g["rows"][0]["points"] == 100 and g["rows"][0]["solved"] == 1 and g["rows"][0]["members"] == 2
+            p = admin.get("/plugins/atlas/api/rankings?view=players").get_json()["rows"]
+            assert p[0]["id"] == member_id and p[0]["team"] == "Red" and p[0]["institution"] == "SLCA"
+            assert p[0]["country"]["code"] == "NG"                     # falls back to the team's country
+            t = admin.get("/plugins/atlas/api/insights/team/%d" % team_id).get_json()
+            assert t["kpis"]["solved"] == 1 and t["kpis"]["rank"] == 1
+    finally:
+        destroy_ctfd(app)

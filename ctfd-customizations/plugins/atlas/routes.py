@@ -211,6 +211,53 @@ def admin_brand_js():
 
 
 # ----------------------------------------------------------------------------
+# Rankings and player insights
+# ----------------------------------------------------------------------------
+RANKING_VIEWS = ("global", "players", "teams", "institutions", "countries")
+
+
+def _scores_allowed():
+    from CTFd.utils.config.visibility import accounts_visible, scores_visible
+    return is_admin() or (scores_visible() and accounts_visible())
+
+
+@bp.route("/api/rankings", methods=["GET"])
+def api_rankings():
+    from . import insights
+    if not _scores_allowed():
+        return _error("Rankings are not available.", 403)
+    view = request.args.get("view", "global")
+    if view not in RANKING_VIEWS:
+        return _error("Unknown view.")
+    return _ok(view=view, teams_mode=insights.teams_mode(), rows=insights.rankings(view, admin=is_admin()))
+
+
+@bp.route("/api/insights/<kind>/<int:account_id>", methods=["GET"])
+@bp.route("/api/insights/me", methods=["GET"], defaults={"kind": "me", "account_id": 0})
+def api_insights(kind, account_id):
+    from . import insights
+    user = get_current_user()
+    if kind == "me":
+        if user is None:
+            return _error("Log in first.", 403)
+        if insights.teams_mode() and user.team_id:
+            kind, account_id = "team", user.team_id
+        else:
+            kind, account_id = "user", user.id
+    if kind not in ("user", "team"):
+        return _error("Unknown account type.", 404)
+    from CTFd.models import Teams
+    acct = (Teams if kind == "team" else Users).query.get(account_id)
+    own = user is not None and ((kind == "user" and user.id == account_id) or (kind == "team" and user.team_id == account_id))
+    if acct is None or ((acct.hidden or acct.banned) and not (is_admin() or own)):
+        return _error("Not found.", 404)
+    if not (own or _scores_allowed()):
+        return _error("Profiles are not available.", 403)
+    data = insights.account_insights(kind, account_id, admin=is_admin())
+    return _ok(kind=kind, id=account_id, name=acct.name, **data)
+
+
+# ----------------------------------------------------------------------------
 # Challenge art (small picture next to the challenge name)
 # ----------------------------------------------------------------------------
 ART_MAX_BYTES = 512 * 1024

@@ -10,6 +10,7 @@
 {% block scripts %}
 {{ super() }}
 <style>
+  .embedProfile .labInsightsWrap { display: none !important; }
   :root {
     --icon-wall: url("{{ url_for('views.themes', path='img/assets/icon-wall.svg') }}");
     --triangular-bg: url("{{ url_for('views.themes', path='img/triangular-bg.svg') }}");

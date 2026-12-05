@@ -180,3 +180,111 @@
   .lfTimelineKey small { opacity: .65; }
 </style>
 {% endmacro %}
+
+{# Insights: headline numbers, strengths, and one row per challenge the player has touched. #}
+{% macro lab_insights(kind, account_id) %}
+<section class="labInsights" x-data="labInsights('{{ kind }}', {{ account_id | int }})" x-init="load()" aria-label="{% trans %}Insights{% endtrans %}">
+  <h3 class="sectionTitle">{% trans %}Insights{% endtrans %}</h3>
+  <div x-show="loading" class="info" style="justify-content:center">Loading...</div>
+  <div x-show="error" class="info" style="justify-content:center" x-text="error"></div>
+  <template x-if="data">
+    <div>
+      <div class="labKpis">
+        <div class="labKpi"><span>Rank</span><strong x-text="data.kpis.rank ? '#' + data.kpis.rank : '-'"></strong><small x-text="data.kpis.of ? 'of ' + data.kpis.of : ''"></small></div>
+        <div class="labKpi"><span>Points</span><strong x-text="data.kpis.points"></strong><small>P</small></div>
+        <div class="labKpi"><span>Challenges solved</span><strong x-text="data.kpis.solved"></strong><small x-text="'of ' + data.kpis.challenges + ' (' + data.kpis.started + ' started)'"></small></div>
+        <div class="labKpi"><span>Questions answered</span><strong x-text="data.kpis.questions"></strong><small x-text="'of ' + data.kpis.questions_total"></small></div>
+        <div class="labKpi"><span>Accuracy</span><strong x-text="data.kpis.accuracy === null ? '-' : data.kpis.accuracy + '%'"></strong><small x-text="data.kpis.wrong + ' wrong tries'"></small></div>
+        <div class="labKpi"><span>Hints used</span><strong x-text="data.kpis.hints"></strong><small x-text="data.kpis.hint_cost ? '-' + data.kpis.hint_cost + ' P' : 'no points spent'"></small></div>
+        <div class="labKpi"><span>Average time to solve</span><strong x-text="dur(data.kpis.avg_solve_seconds)"></strong><small>first look to final flag</small></div>
+        <div class="labKpi"><span>Lab machine time</span><strong x-text="mins(data.kpis.machine_minutes)"></strong><small>machines running</small></div>
+      </div>
+      <p class="labStrength" x-show="data.strongest">
+        <span><iconify-icon icon="mdi:arm-flex" inline></iconify-icon> Strongest: <strong x-text="data.strongest"></strong></span>
+        <span x-show="data.weakest"><iconify-icon icon="mdi:target" inline></iconify-icon> Needs practice: <strong x-text="data.weakest"></strong></span>
+      </p>
+      <div class="labCats">
+        <template x-for="c in data.categories" :key="c.name">
+          <div class="labCat" :title="c.earned + ' of ' + c.total + ' points, ' + c.solved + ' of ' + c.challenges + ' challenges solved'">
+            <span class="labCatName" x-text="c.name"></span>
+            <span class="labBar"><span :style="'width:' + c.percent + '%'"></span></span>
+            <span class="labCatPct" x-text="c.percent + '%'"></span>
+          </div>
+        </template>
+      </div>
+      <div class="labChalHead"><span>Challenge</span><span>Progress</span><span class="n">Questions</span><span class="n">Wrong tries</span><span class="n">Hints</span><span class="n">Time</span><span class="n">Machine</span></div>
+      <p class="labMuted" x-show="!data.challenges.length">Nothing started yet. Open a challenge to begin.</p>
+      <template x-for="r in data.challenges" :key="r.id">
+        <div class="labChal" :class="'is-' + r.status">
+          <div class="labChalName">
+            <span class="labStatus" x-text="r.status === 'solved' ? 'Solved' : (r.status === 'progress' ? 'In progress' : 'Opened')"></span>
+            <strong x-text="r.name"></strong><small x-text="r.category"></small>
+          </div>
+          <div class="labChalProg"><span class="labBar"><span :style="'width:' + r.percent + '%'"></span></span><small x-text="r.earned + ' / ' + r.total + ' P'"></small></div>
+          <div class="n" x-text="r.questions ? r.answered + '/' + r.questions : '-'"></div>
+          <div class="n" :class="{'bad': r.wrong_flags + r.wrong_answers > 0}" :title="r.wrong_flags + ' wrong flags, ' + r.wrong_answers + ' wrong answers'" x-text="r.wrong_flags + r.wrong_answers"></div>
+          <div class="n" x-text="r.hints ? r.hints + ' (-' + r.hint_cost + ')' : '0'"></div>
+          <div class="n" :title="r.status === 'solved' ? 'From first opening it to the final flag' : 'Time since first opening it'" x-text="dur(r.status === 'solved' ? r.time_to_solve : r.time_spent)"></div>
+          <div class="n" x-text="mins(r.machine_minutes)"></div>
+        </div>
+      </template>
+    </div>
+  </template>
+</section>
+<script>
+  window.labInsights = window.labInsights || function (kind, id) {
+    return {
+      data: null, loading: true, error: "",
+      load() {
+        var self = this;
+        fetch("/plugins/atlas/api/insights/" + kind + "/" + id, { credentials: "same-origin" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) { if (d.success) self.data = d; else self.error = d.error || "Insights are not available."; })
+          .catch(function () { self.error = "Could not load insights."; })
+          .finally(function () { self.loading = false; });
+      },
+      dur(s) {
+        if (s === null || s === undefined) return "-";
+        if (s < 60) return s + " s";
+        var m = Math.round(s / 60); if (m < 60) return m + " min";
+        var h = Math.floor(m / 60); if (h < 48) return h + " h " + (m % 60) + " min";
+        return Math.round(h / 24) + " days";
+      },
+      mins(m) { if (!m) return "-"; return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
+    };
+  };
+</script>
+<style>
+  .labInsights { margin: .5rem 0 1.5rem; }
+  .labKpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .6rem; margin: .4rem 0 .8rem; }
+  .labKpi { display: flex; flex-direction: column; gap: .1rem; padding: .7rem .85rem; border-radius: .8rem; background: #fff; border: 1px solid #f0dcd0; box-shadow: 0 3px 10px rgba(0,18,83,.06); }
+  .labKpi span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .65; }
+  .labKpi strong { font-size: 1.55rem; color: #001253; line-height: 1.15; }
+  .labKpi small { opacity: .65; font-size: .78rem; }
+  .labStrength { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; margin: 0 0 .8rem; font-size: .92rem; }
+  .labCats { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .35rem 1.2rem; margin-bottom: 1rem; }
+  .labCat { display: grid; grid-template-columns: minmax(6rem, 1fr) 2fr 2.8rem; align-items: center; gap: .5rem; font-size: .88rem; }
+  .labCatName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .labCatPct { text-align: right; font-variant-numeric: tabular-nums; }
+  .labBar { display: block; height: .5rem; border-radius: 1rem; background: rgba(0,18,83,.1); overflow: hidden; }
+  .labBar > span { display: block; height: 100%; border-radius: 1rem; background: linear-gradient(90deg, #ec672c, #fd841f); }
+  .labChalHead, .labChal { display: grid; grid-template-columns: minmax(12rem, 2.2fr) minmax(8rem, 1.4fr) 5.5rem 5.5rem 5.5rem 6.5rem 6rem; gap: .6rem; align-items: center; }
+  .labChalHead { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .65; padding: 0 .8rem .25rem; }
+  .labChal { padding: .55rem .8rem; margin-bottom: .4rem; border-radius: .7rem; background: #fff; border: 1px solid #f0dcd0; font-size: .9rem; }
+  .labChal .n, .labChalHead .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .labChal .bad { color: #c0392b; font-weight: 700; }
+  .labChalName { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; min-width: 0; }
+  .labChalName small { opacity: .6; }
+  .labChalProg { display: flex; flex-direction: column; gap: .15rem; }
+  .labChalProg small { opacity: .7; font-size: .75rem; }
+  .labStatus { font-size: .66rem; font-weight: 800; text-transform: uppercase; padding: .1rem .45rem; border-radius: .3rem; color: #fff; background: #8d9cc3; }
+  .labChal.is-solved .labStatus { background: #2e9e5b; } .labChal.is-progress .labStatus { background: #ec672c; }
+  .labChal.is-solved .labBar > span { background: linear-gradient(90deg, #2e9e5b, #43c47a); }
+  .labMuted { opacity: .7; }
+  @media (max-width: 800px) {
+    .labChalHead { display: none; }
+    .labChal { grid-template-columns: 1fr 1fr 1fr; }
+    .labChalName, .labChalProg { grid-column: 1 / -1; }
+  }
+</style>
+{% endmacro %}

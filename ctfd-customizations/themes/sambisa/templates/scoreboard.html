@@ -19,43 +19,144 @@
       <iconify-icon icon="mdi:information-outline" inline></iconify-icon>
       {{ gettext("Click a %(who)s to see their solves, category breakdown and timeline right here. Click again to close it, or use \"Open full profile\".", who=who) }}
     </p>
-    {% cache 60, CacheKeys.PUBLIC_SCOREBOARD_TABLE %}
-    {% if standings %}
-      {% for standing in standings %}
-        <a class="listItem scoreboardListItem" href="{{ generate_account_url(standing.account_id) }}" data-{{ get_config('user_mode')[:-1] }}-id="{{ standing.account_id }}">
-          <div class="listItemNumber">
-            {{ get_rank_int(loop.index) }}
-          </div>
-          {% set team_name = standing.name | urlencode %}
-          {% set team_name = team_name.replace('%20', '+') %}
-          <div class="listItemDetailsIcon">
-            <img width="60" height="60" loading="lazy" class="cellBodyIcon" src="https://api.dicebear.com/9.x/initials/svg?seed={{team_name}}&backgroundType=gradientLinear" data-fallback="https://api.dicebear.com/9.x/initials/svg?seed={{team_name}}&backgroundType=gradientLinear" onerror="this.src = this.dataset.fallback;this.onerror='';">
-          </div>
-          <div class="listItemDetails">
-            
-            <div class="listItemDetailsPrimary">
-              
-              {{ standing.name | truncate(50) }}
-              {% if standing.oauth_id %}
-                {% if Configs.user_mode == 'teams' %}
-                  <a href="https://majorleaguecyber.org/t/{{ standing.name }}" class="chip">{% trans %}Official{% endtrans %}</a>
-                {% elif Configs.user_mode == 'users' %}
-                  <a href="https://majorleaguecyber.org/u/{{ standing.name }}" class="chip">{% trans %}Official{% endtrans %}</a>
-                {% endif %}
-              {% endif %}
-            </div>
-          </div>
-          <div class="listItemScore digits5">
-            <span>
-              <span class="listItemScoreValue">{{ standing.score }}</span>&nbsp;<span class="listItemScoreP">P</span>
-            </span>
-          </div>
-        </a>
-      {% endfor %}
-    {% else %}
-      <div class="info" style="justify-content: center;">{% trans %}Scoreboard is unavailable.{% endtrans %}</div>
-    {% endif %}
-    {% endcache %}
+    {% set teams_mode = Configs.user_mode == "teams" %}
+    <div class="labRank" x-data="labRankings({{ teams_mode | tojson }})" x-init="load()">
+      <div class="labRankBar">
+        <div class="labRankViews" role="tablist">
+          <button type="button" role="tab" :class="{'active': view === 'global'}" @click="setView('global')"><iconify-icon icon="mdi:trophy" inline></iconify-icon> Hall of fame</button>
+          {% if teams_mode %}
+          <button type="button" role="tab" :class="{'active': view === 'players'}" @click="setView('players')"><iconify-icon icon="mdi:account" inline></iconify-icon> Players</button>
+          {% endif %}
+          <button type="button" role="tab" :class="{'active': view === 'institutions'}" @click="setView('institutions')"><iconify-icon icon="mdi:school" inline></iconify-icon> Institutions</button>
+          <button type="button" role="tab" :class="{'active': view === 'countries'}" @click="setView('countries')"><iconify-icon icon="mdi:earth" inline></iconify-icon> Countries</button>
+        </div>
+        <label class="labRankSearch">
+          <iconify-icon icon="mdi:magnify" inline aria-hidden="true"></iconify-icon>
+          <input type="search" x-model.debounce.150ms="q" placeholder="Search name, team, institution or country" aria-label="Search the rankings">
+        </label>
+      </div>
+      <div class="labRankHead" :class="'v-' + kind()">
+        <span>#</span>
+        <button type="button" @click="sortBy('name')" x-text="kind() === 'group' ? (view === 'countries' ? 'Country' : 'Institution') : (view === 'global' && teamsMode ? 'Team' : 'Player')"></button>
+        <span x-show="kind() !== 'group'">Country</span>
+        <span x-show="kind() !== 'group'" class="labRankInst">Institution</span>
+        <button type="button" x-show="kind() === 'group'" @click="sortBy('players')">Players</button>
+        <button type="button" x-show="kind() === 'group'" class="labRankInst">Top player</button>
+        <button type="button" @click="sortBy('points')" class="num">Points <span x-text="arrow('points')"></span></button>
+        <button type="button" @click="sortBy('solved')" class="num" title="Challenges fully solved (final flag)">Challenges <span x-text="arrow('solved')"></span></button>
+        <button type="button" @click="sortBy('questions')" class="num" title="Questions answered correctly">Questions <span x-text="arrow('questions')"></span></button>
+      </div>
+      <div x-show="loading" class="info" style="justify-content:center">Loading...</div>
+      <div x-show="!loading && !shown().length" class="info" style="justify-content:center" x-text="error || (q ? 'No match for this search.' : 'No points scored yet.')"></div>
+      <template x-for="r in shown()" :key="view + '-' + (r.id || r.code)">
+        <div>
+          <template x-if="kind() !== 'group'">
+            <a class="listItem scoreboardListItem labRankRow" :href="r.url" :class="{'me': isMe(r)}"
+               :data-user-id="r.kind === 'user' ? r.id : null" :data-team-id="r.kind === 'team' ? r.id : null">
+              <div class="labRankNo" :class="'top' + r.rank" x-text="r.rank"></div>
+              <div class="listItemDetails labRankWho">
+                <img class="labRankAvatar" loading="lazy" alt="" :src="'https://api.dicebear.com/9.x/initials/svg?seed=' + encodeURIComponent(r.name) + '&backgroundType=gradientLinear'">
+                <div><div class="listItemDetailsPrimary" x-text="r.name"></div>
+                  <small x-show="r.team" x-text="'Team ' + r.team"></small>
+                  <small x-show="r.members" x-text="r.members + (r.members === 1 ? ' member' : ' members')"></small></div>
+              </div>
+              <div class="labRankCountry"><span x-show="r.country" x-text="r.country ? flag(r.country.code) + ' ' + r.country.name : ''"></span><span x-show="!r.country" class="muted">-</span></div>
+              <div class="labRankInst" x-text="r.institution || '-'"></div>
+              <div class="num labRankPts"><strong x-text="r.points"></strong> <small>P</small></div>
+              <div class="num" x-text="r.solved"></div>
+              <div class="num" x-text="r.questions"></div>
+            </a>
+          </template>
+          <template x-if="kind() === 'group'">
+            <button type="button" class="listItem labRankRow" @click="drill(r)" :title="'Show the players of ' + r.name">
+              <div class="labRankNo" :class="'top' + r.rank" x-text="r.rank"></div>
+              <div class="listItemDetails labRankWho"><div class="listItemDetailsPrimary" x-text="(view === 'countries' ? flag(r.code) + ' ' : '') + r.name"></div></div>
+              <div class="num" x-text="r.players"></div>
+              <div class="labRankInst" x-text="r.best || '-'"></div>
+              <div class="num labRankPts"><strong x-text="r.points"></strong> <small>P</small></div>
+              <div class="num" x-text="r.solved"></div>
+              <div class="num" x-text="r.questions"></div>
+            </button>
+          </template>
+        </div>
+      </template>
+    </div>
+    <script>
+      window.labRankings = function (teamsMode) {
+        return {
+          teamsMode: teamsMode, view: "global", rows: [], q: "", sort: "points", dir: -1, loading: true, error: "",
+          me: { user: window.init && window.init.userId, team: window.init && window.init.teamId },
+          kind() { return (this.view === "institutions" || this.view === "countries") ? "group" : "account"; },
+          load() {
+            var self = this; this.loading = true; this.error = "";
+            fetch("/plugins/atlas/api/rankings?view=" + this.view, { credentials: "same-origin" })
+              .then(function (r) { return r.json(); })
+              .then(function (d) { self.rows = d.rows || []; self.error = d.success ? "" : (d.error || "Rankings are not available."); })
+              .catch(function () { self.error = "Could not load the rankings."; })
+              .finally(function () { self.loading = false; self.$nextTick(function () { window.sbBindRows && window.sbBindRows(); }); });
+          },
+          setView(v) { if (v === this.view) return; this.view = v; this.sort = "points"; this.dir = -1; this.load(); },
+          sortBy(k) { if (this.sort === k) this.dir = -this.dir; else { this.sort = k; this.dir = k === "name" ? 1 : -1; }
+            this.$nextTick(function () { window.sbBindRows && window.sbBindRows(); }); },
+          arrow(k) { return this.sort === k ? (this.dir < 0 ? "\u25BC" : "\u25B2") : ""; },
+          shown() {
+            var q = this.q.trim().toLowerCase(), k = this.sort, d = this.dir;
+            var list = this.rows.filter(function (r) {
+              if (!q) return true;
+              return [r.name, r.team, r.institution, r.best, r.country && r.country.name, r.country && r.country.code, r.code]
+                .some(function (v) { return v && String(v).toLowerCase().indexOf(q) >= 0; });
+            });
+            if (k === "points" && d < 0) return list;          // server order = official ranking with tie-breaks
+            return list.slice().sort(function (a, b) {
+              var x = a[k], y = b[k];
+              if (k === "name") return d * String(x).localeCompare(String(y));
+              return d * ((x || 0) - (y || 0)) || a.rank - b.rank;
+            });
+          },
+          drill(r) { this.q = r.name; this.view = this.teamsMode ? "players" : "global"; this.load(); },
+          isMe(r) { return (r.kind === "user" && r.id === this.me.user) || (r.kind === "team" && r.id === this.me.team); },
+          flag(code) { if (!code || code.length !== 2) return ""; return String.fromCodePoint.apply(null, code.toUpperCase().split("").map(function (c) { return 127397 + c.charCodeAt(0); })); }
+        };
+      };
+    </script>
+    <style>
+      #tabScoreboard .frameContentWrapper { max-width: 1200px; }
+      .labRankRow, .labRankRow > * { min-height: 0 !important; }
+      .labRankRow .listItemDetails { width: auto !important; flex-basis: auto !important; padding: 0 !important; margin: 0 !important; overflow: hidden; }
+      .labRankRow .listItemDetails > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .labRankRow .listItemDetailsPrimary { font-size: 1.05rem !important; }
+      .labRankRow .labRankWho { justify-content: flex-start !important; }
+      .labRankHead .labRankInst { font-size: inherit; }
+      .labRankBar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: space-between; margin: .4rem 0 .8rem; }
+      .labRankViews { display: flex; flex-wrap: wrap; gap: .35rem; }
+      .labRankViews button { border: 1px solid #d9ddeb; background: #fff; color: #001253; border-radius: 2rem; padding: .35rem .85rem; font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
+      .labRankViews button.active { background: #001253; color: #fff; border-color: #001253; }
+      .labRankSearch { display: flex; align-items: center; gap: .35rem; flex: 1 1 16rem; max-width: 26rem; border: 1px solid #d9ddeb; border-radius: 2rem; padding: .2rem .8rem; background: #fff; }
+      .labRankSearch input { border: 0; outline: none; font: inherit; width: 100%; background: transparent; padding: .2rem 0; }
+      .labRankHead, .labRankRow { display: grid; grid-template-columns: 3rem minmax(10rem, 2.2fr) minmax(7rem, 1fr) minmax(7rem, 1.2fr) 6rem 6.5rem 6.5rem; align-items: center; gap: .6rem; }
+      .labRankHead { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .7; padding: 0 1rem .3rem; }
+      .labRankHead button { border: 0; background: none; font: inherit; color: inherit; text-transform: inherit; text-align: left; cursor: pointer; padding: 0; }
+      .labRankHead.v-group { grid-template-columns: 3rem minmax(10rem, 2.2fr) 6rem minmax(7rem, 1.2fr) 6rem 6.5rem 6.5rem; }
+      .labRank .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .labRankHead .num { text-align: right; }
+      .labRankRow { width: 100%; text-align: left; margin-bottom: .45rem !important; padding: .55rem 1rem !important; }
+      button.labRankRow { cursor: pointer; font: inherit; grid-template-columns: 3rem minmax(10rem, 2.2fr) 6rem minmax(7rem, 1.2fr) 6rem 6.5rem 6.5rem; }
+      .labRankRow.me { box-shadow: 0 0 0 3px rgba(236, 103, 44, .45) inset; }
+      .labRankNo { font-weight: 800; font-size: 1.15rem; text-align: center; color: #3e609c; }
+      .labRankNo.top1 { color: #d4a017; } .labRankNo.top2 { color: #8f9bb3; } .labRankNo.top3 { color: #b8733d; }
+      .labRankWho { display: flex !important; flex-direction: row !important; align-items: center; gap: .6rem; min-width: 0; }
+      .labRankWho small { display: block; opacity: .7; }
+      .labRankAvatar { width: 2.4rem; height: 2.4rem; border-radius: .5rem; flex: 0 0 auto; }
+      .labRankCountry, .labRankInst { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .labRankPts strong { font-size: 1.15rem; }
+      .labRank .muted { opacity: .5; }
+      @media (max-width: 900px) {
+        .labRankHead, .labRankRow, button.labRankRow, .labRankHead.v-group { grid-template-columns: 2.4rem minmax(8rem, 1fr) 4.5rem 4.5rem 4.5rem; }
+        .labRankInst, .labRankCountry, .labRankHead > span:nth-child(3), .labRankHead.v-group > button:nth-child(5) { display: none !important; }
+        button.labRankRow > :nth-child(3) { display: none; }
+        .labRankHead.v-group > button:nth-child(5) { display: none; }
+      }
+    </style>
 
   </div>
 </div>

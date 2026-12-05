@@ -159,6 +159,23 @@ platform's files, so it keeps working after updating CTFd or rebuilding the serv
 are never changed, so what admins type is saved as typed. The platform's default home page text is not shown;
 write your own in Admin > Pages > index. (Browser developer tools can still show the platform's script names.)
 
+### Rankings, radar and insights
+* **Ranking page**: one table with rank, player (and team), country (flag), institution, points, challenges fully
+  solved (final flags) and questions answered. Views: **Hall of fame** (the official ranking), **Players**
+  (individuals, in team mode), **Institutions** and **Countries** (members' points added up, with the top
+  player). Search by name, team, institution or country; click a column to sort; click an institution or country
+  to see its players. Clicking a player still opens their panel. Countries and institutions come from each
+  player's profile (Country, Affiliation); in team mode a player without them uses the team's.
+* **Radar ("Category breakdown")**: every category is an axis from the start, so players see all the areas being
+  tracked even before they solve anything. Each axis is the share of that category's available points they have
+  earned (final flags plus question points, hints not subtracted), so answering questions moves the radar before
+  a challenge is finished. The key beside it lists points, % and challenges solved per category.
+* **Profile Insights** (own and other players' full profiles): rank, points, challenges solved/started,
+  questions answered, accuracy (right vs. wrong flags and answers), hints used and points spent, average time
+  to solve (first opening to final flag), lab machine time, strongest and weakest category, a bar per category,
+  and one row per challenge touched: status, points earned of available, questions, wrong tries, hints, time and
+  machine time.
+
 ### Who can see scores
 In **Admin > Config > Visibility** set **Score Visibility** and **Account Visibility** to **Private**. Then the
 scoreboard, player/team pages, their solves and the timeline graphs are only shown to people who are logged in;

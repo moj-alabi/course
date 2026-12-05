@@ -93,7 +93,10 @@
     discard(ready);
     ready = build(row, true);
   }
-  document.querySelectorAll("a.scoreboardListItem").forEach(function (row) {
+  // Rows can be added later (the ranking table is drawn by script), so binding is callable again.
+  function bindRows() {
+  document.querySelectorAll("a.scoreboardListItem:not([data-sb-bound])").forEach(function (row) {
+    row.setAttribute("data-sb-bound", "1");
     row.setAttribute("aria-expanded", "false");
     // start loading when the pointer rests on a row, so the click opens it straight away
     row.addEventListener("mouseenter", function () { clearTimeout(hoverTimer); hoverTimer = setTimeout(function () { prepare(row); }, 200); });
@@ -107,5 +110,8 @@
       if (!wasOpen) show(row);
     });
   });
+  }
+  window.sbBindRows = function () { close(); bindRows(); };
+  bindRows();
 })();
 </script>

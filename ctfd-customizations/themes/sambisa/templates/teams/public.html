@@ -1,5 +1,5 @@
 {% extends "embed.html" if request.args.get("embed") == "1" else "framed.html" %}
-{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list, timeline_key %}
+{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list, timeline_key, lab_insights %}
 {% from "macros/rank.html" import get_rank %}
 
 {% block title %}Teams{% endblock %}
@@ -84,6 +84,7 @@
   </div>
 </div>
 
+<div class="frameContentWrapper labInsightsWrap">{{ lab_insights("team", team.id) }}</div>
 <div class="tabPane" id="tabSolves">
   <div class="frameContentWrapper">
     {{ activity_list(solves, awards) }}
@@ -101,26 +102,26 @@
 <div class="tabPane" id="tabBreakdown">
   <div class="frameContentWrapper progressBarCharts">
     
-    {% if solves %}
+    {# Breakdown is always shown: every category is tracked from the start (0% until points are earned). #}
     <div class="progressBarChart">
       <h3 class="sectionTitle">{% trans %}Solve percentages{% endtrans %}</h3>
       <div class="progress">
         <div class="progress-bar" role="progressbar"
-          :style="{ width: `${getSolvePercentage()}%`, 'background-color': 'rgb(0, 209, 64)' }">
+          :style="{ width: `${getSolvePercentage() || 0}%`, 'background-color': 'rgb(0, 209, 64)' }">
         </div><div class="progress-bar" role="progressbar"
-          :style="{ width: `${getFailPercentage()}%`, 'background-color': 'rgb(207, 38, 0)' }">
+          :style="{ width: `${getFailPercentage() || 0}%`, 'background-color': 'rgb(207, 38, 0)' }">
         </div></div>
       <div class="progressBarLegend">
         <svg height="16" width="16">
           <circle cx="8" cy="8" r="5" fill="rgb(0, 209, 64)" />
         </svg>
-        <small x-text="`{% trans %}Solves{% endtrans %} (${getSolvePercentage().toFixed(2)}%)`"></small>
+        <small x-text="`{% trans %}Solves{% endtrans %} (${(getSolvePercentage() || 0).toFixed(2)}%)`"></small>
       </div>
       <div class="progressBarLegend">
         <svg height="16" width="16">
           <circle cx="8" cy="8" r="5" fill="rgb(207, 38, 0)" />
         </svg>
-        <small x-text="`{% trans %}Fails{% endtrans %} (${getFailPercentage().toFixed(2)}%)`"></small>
+        <small x-text="`{% trans %}Fails{% endtrans %} (${(getFailPercentage() || 0).toFixed(2)}%)`"></small>
       </div>
     </div>
 
@@ -132,15 +133,19 @@
       </div>
       <div class="radarKey" x-data="{
           rows() {
+            // Every category with challenges is listed, even before anything is solved.
+            // Points = final flags + question points earned; % = share of the category's available points.
             const chals = Array.isArray(this.challenges) ? this.challenges : [];
             const solved = (this.solves && this.solves.data) || [];
-            const pts = {}, done = {}, total = {};
-            chals.forEach(c => { total[c.category] = (total[c.category] || 0) + 1; pts[c.category] = pts[c.category] || 0; });
+            const awards = (this.awards && this.awards.data) || [];
+            const pts = {}, done = {}, total = {}, avail = {};
+            chals.forEach(c => { total[c.category] = (total[c.category] || 0) + 1; avail[c.category] = (avail[c.category] || 0) + (c.value || 0); pts[c.category] = pts[c.category] || 0; });
             solved.forEach(s => { const k = s.challenge.category; pts[k] = (pts[k] || 0) + s.challenge.value; done[k] = (done[k] || 0) + 1; });
-            const max = Math.max(1, ...Object.values(pts));
+            awards.forEach(a => { if (a.value > 0 && a.category && a.category in pts) pts[a.category] += a.value; });
             return Object.keys(pts).map(k => ({ name: k, pts: pts[k], done: done[k] || 0,
-                total: Math.max(total[k] || 0, done[k] || 0), pct: Math.round(pts[k] / max * 100) }))
-              .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name));
+                total: Math.max(total[k] || 0, done[k] || 0),
+                pct: avail[k] ? Math.min(100, Math.round(pts[k] / avail[k] * 100)) : 0 }))
+              .sort((a, b) => b.pct - a.pct || b.pts - a.pts || a.name.localeCompare(b.name));
           },
           filter: null,
           show(name) {
@@ -152,12 +157,12 @@
             });
           }
         }">
-        <div class="radarKeyHead"><span>{% trans %}Category{% endtrans %}</span><span>{% trans %}Points{% endtrans %} &middot; {% trans %}solved{% endtrans %}</span></div>
+        <div class="radarKeyHead"><span>{% trans %}Category{% endtrans %}</span><span>{% trans %}Points{% endtrans %} &middot; % &middot; {% trans %}solved{% endtrans %}</span></div>
         <template x-for="r in rows()" :key="r.name">
-          <button type="button" class="radarKeyRow" :class="{ 'is-filter': filter === r.name }" @click="show(r.name)" :disabled="r.done === 0"
-            :title="r.name + ': ' + r.pts + ' P, ' + r.done + ' of ' + r.total + ' solved'">
+          <button type="button" class="radarKeyRow" :class="{ 'is-filter': filter === r.name }" @click="show(r.name)" :disabled="r.pts === 0"
+            :title="r.name + ': ' + r.pts + ' P (' + r.pct + '% of the category), ' + r.done + ' of ' + r.total + ' challenges fully solved'">
             <span class="radarKeyName" x-text="r.name" :title="r.name"></span>
-            <span class="radarKeyStats"><strong x-text="r.pts + ' P'"></strong> &middot; <span x-text="r.done + '/' + r.total"></span></span>
+            <span class="radarKeyStats"><strong x-text="r.pts + ' P'"></strong> &middot; <span x-text="r.pct + '%'"></span> &middot; <span x-text="r.done + '/' + r.total"></span></span>
             <span class="radarKeyBar"><span :style="{ width: r.pct + '%' }"></span></span>
           </button>
         </template>
@@ -180,9 +185,7 @@
       </template>
     </div>
     {{ category_points(solves) }}
-    {% else %}
-      <div class="info" style="justify-content: center;">{% trans %}No solves yet.{% endtrans %}</div>
-    {% endif %}
+    
 
   </div>
 </div>
@@ -190,7 +193,7 @@
   <div class="frameContentWrapper labStackedOnly"><h3 class="sectionTitle">{% trans %}Timeline{% endtrans %}</h3></div>
   {{ timeline_key() }}
   <div class="chartContainer labTimeline">
-    {% if solves %}
+    {% if solves or awards %}
     <div id="score-graph" x-ref="scoregraph" style="width: 100%; height: 100%;">
       Loading...
     </div>
