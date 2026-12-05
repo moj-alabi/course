@@ -20,4 +20,4 @@ for old in proxmox_instances labforge; do
   fi
 done
 echo "Installed theme 'sambisa' and plugin 'atlas' into $TARGET/CTFd"
-echo "Next: set the PROXMOX_* variables (see README.md), then rebuild/restart CTFd."
+echo "Next: fill in Admin > ATLAS (see README.md), then rebuild/restart CTFd."

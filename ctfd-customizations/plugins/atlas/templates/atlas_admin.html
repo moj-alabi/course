@@ -286,7 +286,7 @@
 	}
 	function renderStatus(problems, provider) {
 		var box = document.getElementById("lab-status");
-		if (provider === "mock") box.innerHTML = '<div class="alert alert-warning">Running with the in-memory <code>mock</code> provider (PROXMOX_PROVIDER=mock). No real machines are created.</div>';
+		if (provider === "mock") box.innerHTML = '<div class="alert alert-warning">Running with the in-memory <code>mock</code> provider (HYPERVISOR_PROVIDER=mock). No real machines are created.</div>';
 		else box.innerHTML = "";
 		if (problems && problems.length) box.innerHTML += '<div class="alert alert-danger"><strong>Not ready:</strong><ul class="mb-0">' + problems.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul></div>";
 		else box.innerHTML += '<div class="alert alert-success">Settings look complete. Students can start machines.</div>';

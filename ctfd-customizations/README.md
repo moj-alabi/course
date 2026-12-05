@@ -1,17 +1,17 @@
 # CTFd customizations: sambisa theme + ATLAS
 
-ATLAS = **Automated Training Lab Allocation System**: Proxmox lab machines for CTFd challenges.
+ATLAS = **Automated Training Lab Allocation System**: lab machines on your own hypervisor for CTFd challenges.
 
 This folder holds everything added on top of stock CTFd 3.8.x:
 
 | Item | Path | What it does |
 |---|---|---|
 | Theme | `themes/sambisa` | The sambisa look. Template fixes are listed at the bottom. |
-| Plugin | `plugins/atlas` | **ATLAS**, an "atlas" challenge type. Students press **Start** and get their own QEMU VM or LXC container, cloned from a Proxmox template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
+| Plugin | `plugins/atlas` | **ATLAS**, an "atlas" challenge type. Students press **Start** and get their own virtual machine or container, cloned from a hypervisor template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
 
-No Docker images are used for student machines. Everything goes through the Proxmox API.
+No Docker images are used for student machines. Everything goes through the hypervisor's API.
 
-## Quick install on a new Ubuntu server or Proxmox LXC
+## Quick install on a new Ubuntu server or container
 
 One command sets up CTFd 3.8.9 with Docker (gevent workers, MariaDB, Redis, nginx), installs the theme and
 plugin, generates real passwords and a fixed `SECRET_KEY`, and optionally installs a Cloudflare tunnel:
@@ -22,13 +22,13 @@ sudo bash setup-ubuntu.sh
 ```
 
 * It asks for a Cloudflare tunnel token. Press Enter to skip, for example if your tunnel runs elsewhere.
-* **Proxmox LXC:** Docker inside the container needs two container options. On the Proxmox host run
-  `pct set <CTID> --features nesting=1,keyctl=1` and reboot the container. The script tells you if this is missing.
+* **CTFd in a container:** Docker inside a container needs the container features *nesting* and *keyctl*
+  turned on (how: private setup notes). The script tells you if they are missing.
 * Installs to `/opt/ctfd`. Secrets are in `/etc/ctfd/secrets.env` (root only, deliberately not in the CTFd folder,
   because Flask loads any `.env` there) and data in `/opt/ctfd/.data` (back it up).
 * nginx listens on `127.0.0.1:80` when the tunnel runs on this server, otherwise on `0.0.0.0:80`.
   Override with `CTFD_BIND` and `CTFD_PORT`. CTFd's port 8000 is not published.
-* Put the Proxmox CA at `/etc/ctfd/ca/pve-root-ca.pem` and enter that path in Admin > ATLAS.
+* Put the hypervisor's CA certificate at `/etc/ctfd/ca/hypervisor-ca.pem` and enter that path in Admin > ATLAS.
 * Run the same two commands again later to update CTFd, the theme and the plugin. Data and secrets are kept.
 * **Workers:** CTFd runs one gunicorn worker per CPU core (at least 2, at most 4), fewer if RAM is short
   (about 250 MB per worker plus about 1 GB for MariaDB, Redis and nginx). Each gevent worker serves many
@@ -55,74 +55,55 @@ rebuild so the files are inside the image: `docker compose up -d --build`.
 Then, in the admin panel, pick **Config > Theme > sambisa**.
 Do this after the first-time setup, not during it.
 
-## 2. Prepare Proxmox
+## 2. Prepare the hypervisor
 
-Everything below is run on a Proxmox node as root. Replace the names to suit you.
+Exact commands for our hypervisor are in the **private setup notes** (not in this repository). In general:
 
 ### 2.1 Templates
 
-* **QEMU templates:** install and enable the *QEMU guest agent* in the guest and tick
-  "QEMU Guest Agent" in the VM options. The plugin reads the VM's IP from the agent.
-* **LXC templates:** the container must get an IPv4 address by DHCP (or a static one baked in).
-* Convert each to a template (right-click > Convert to template). Only templates show up in the picker.
-* Put the student machines on an isolated network (own VLAN or SDN VNet) that your VPN can reach.
-  Students must not be able to reach CTFd, the Proxmox management network, or each other.
-  Use the Proxmox firewall or your switch for that. The plugin does not do network isolation.
+* **VM templates:** install and enable the guest agent inside the VM and turn it on in the VM's options.
+  ATLAS reads the VM's IP address through the agent.
+* **Container templates:** the container must get an IPv4 address by DHCP (or a static one baked in).
+* Convert each one to a template. Only templates show up in the challenge's template picker.
+* Put the student machines on an isolated network (own VLAN or virtual network) that your VPN can reach.
+  Students must not be able to reach CTFd, the hypervisor's management network, or each other.
+  Use the hypervisor's firewall or your switch for that. ATLAS does not do network isolation.
 
-### 2.2 Pool, role, user and API token
+### 2.2 Pool, service account and API token
 
-```bash
-pveum pool add ctf-students --comment "CTFd student machines"
+Create on the hypervisor:
 
-# Starting-point role. Check it against your Proxmox version (see 2.3).
-# Proxmox VE 9: VM.GuestAgent.Audit lets CTFd read a VM's IP through the QEMU guest agent.
-# Proxmox VE 8: use VM.Monitor instead (VE 9 removed it).
-pveum role add CTFdStudents --privs "VM.Allocate VM.Clone VM.Audit VM.PowerMgmt VM.Config.Disk VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Options VM.Config.HWType VM.Config.Cloudinit Datastore.AllocateSpace Datastore.Audit Pool.Audit SDN.Use VM.GuestAgent.Audit"
+1. A **pool** for student machines (for example `ctf-students`). Every clone goes in it.
+2. A **service account** for CTFd and an **API token** for it. Save the token secret; it is shown once.
+3. **Permissions**, as narrow as possible, given to the account and to the token:
+   * on the pool: create, clone, start/stop, delete, change hardware and options, read status;
+   * on each template: read and clone;
+   * on the storage the clones use: allocate space;
+   * on the network bridge the template uses: use it (without this, cloning fails with a permission error
+     naming the bridge);
+   * reading the VM's IP through the guest agent.
 
-pveum user add ctfd@pve --comment "CTFd service account"
-pveum user token add ctfd@pve students --privsep 1     # prints the secret ONCE. Save it.
-
-# Permissions. A privilege-separated token only gets what BOTH the token and its user have,
-# so every line is given to the user and to the token.
-pveum acl modify /pool/ctf-students --users ctfd@pve --tokens 'ctfd@pve!students' --roles CTFdStudents
-pveum acl modify /vms/9001 --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVETemplateUser   # one line per template (built-in role: view + clone)
-pveum acl modify /storage/local-lvm --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVEDatastoreUser
-# Required: permission to put clones on the bridge the template uses. Plain Linux bridges (vmbr0, vmbr1, ...)
-# are checked under the built-in 'localnetwork' zone; without this, cloning fails with
-# "Permission check failed (/sdn/zones/localnetwork/vmbr1, SDN.Use)".
-pveum acl modify /sdn/zones/localnetwork --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVESDNUser   # all bridges
-# (for an SDN VNet instead: /sdn/zones/<zone>/<vnet>)
-```
-
-The token can only touch the pool, the listed templates and the storage. It cannot reach other VMs.
-
-In the web interface the same steps are under **Datacenter > Permissions**: Pools > Create, Roles > Create,
-Users > Add (realm *Proxmox VE authentication server*), API Tokens > Add (user `ctfd@pve`, token ID `students`,
-keep *Privilege Separation* ticked; the secret is shown once), then for each path above add the role twice: Permissions > Add > User Permission (`ctfd@pve`)
-and Permissions > Add > API Token Permission (`ctfd@pve!students`). With privilege separation the token only
-gets what both have; if "Test connection" finds no pools, the user permission is the usual missing piece.
-Check with `pveum user token permissions ctfd@pve students`. The token ID to enter in CTFd is `ctfd@pve!students`.
-If the token leaks, delete it: `pveum user token remove ctfd@pve students`.
+The token can then only touch the pool, the listed templates and the storage. It cannot reach other machines.
+If the token leaks, delete it on the hypervisor and create a new one.
 
 ### 2.3 Check it works before a class
 
-Proxmox privilege names differ a little between versions, and I could only test the plugin against a
-built-in mock, not a real Proxmox. So test once, by hand:
+ATLAS is tested against a built-in mock, so test once, by hand, against the real hypervisor:
 
 1. Fill in Admin > ATLAS (section 3) and press **Test connection and load pools**.
 2. Save. The page should say the settings look complete.
-3. Create an "atlas" challenge. The **Proxmox template** dropdown must list your templates. If it is
-   empty, the token lacks `VM.Audit` on the templates.
+3. Create an "atlas" challenge. The **template** dropdown must list your templates. If it is
+   empty, the token cannot read the templates.
 4. Log in as a test student, press **Start machine**. If it fails, the admin page shows the exact
-   Proxmox error in the *Detail* column (students only see a generic message).
+   hypervisor error in the *Detail* column (students only see a generic message).
 
 ## 3. Configure CTFd
 
 Open **Admin > ATLAS** and fill in **Connection and settings**:
 
-1. Proxmox URL, API token ID and API token secret.
-2. Press **Test connection and load pools**. It shows the Proxmox version and fills the **Pool**
-   dropdown with the pools the token can see. If the list is empty, give the token `Pool.Audit`.
+1. Hypervisor URL, API token ID and API token secret.
+2. Press **Test connection and load pools**. It shows the hypervisor version and fills the **Pool**
+   dropdown with the pools the token can see. If the list is empty, the token cannot read pools.
 3. Pick the pool, adjust the limits if you like, and press **Save settings**.
    The green "Settings look complete" banner means students can start machines.
 
@@ -131,27 +112,27 @@ How settings are stored:
 * Saved in CTFd's database. The API token secret is encrypted with a key derived from CTFd's
   `SECRET_KEY` and is never sent back to the browser. The field shows "Saved. Leave blank to keep it."
   If you change `SECRET_KEY`, enter the secret again.
-* Any `PROXMOX_*` environment variable (see `env.example`) overrides the panel. Those fields
+* Any `HYPERVISOR_*` environment variable (see `env.example`) overrides the panel. Those fields
   show as read-only with the variable's name, which is useful for pinning the secret outside the database.
 * Pool and name prefix cannot be changed while machines are running, because machines are only ever deleted
   when they match both. Stop them first.
 
 | Setting | Meaning |
 |---|---|
-| Proxmox URL | `https://host:8006` |
+| Hypervisor URL | `https://host:port` of the hypervisor's API |
 | API token ID / secret | The token from section 2.2. |
-| Verify TLS, CA bundle | Keep verification on. Point the CA bundle at your lab CA if Proxmox uses one. |
+| Verify TLS, CA bundle | Keep verification on. Point the CA bundle at your lab CA if the hypervisor uses one. |
 | Pool | Every clone goes in this pool. Only machines in it are ever deleted. |
 | Name prefix | Clone names start with this (default `ctfd`). Only machines with this prefix are ever deleted. |
 | VM ID from / to | Optional range of VM IDs for students. |
 | Full clones, storage | Linked clones are the default (fast, small). They need storage that supports them, such as ZFS, LVM-thin or Ceph. |
 | Only hand out IPs in | Optional CIDRs. Addresses outside them are ignored. |
 | Running per student/team | Default 2. |
-| Running in total | Default 50. Sized to protect your cluster. |
-| Minutes per extension | Default 60. |
+| Running in total | Default 50. Sized to protect your hypervisor. |
+| Minutes per extension | Default 20. |
 | Start timeout | Seconds to wait for clone, boot and an IP (default 300). |
 
-`PROXMOX_PROVIDER=mock` (environment only) swaps Proxmox for an in-memory fake, for testing.
+`HYPERVISOR_PROVIDER=mock` (environment only) swaps the hypervisor for an in-memory fake, for testing.
 
 CTFd behind a Cloudflare tunnel:
 
@@ -181,7 +162,7 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
 ## 4. Use it
 
 1. **Admin > Challenges > Create > "atlas"**.
-2. Pick the **Proxmox template** (listed live from Proxmox). Set the service port, lifetime and how
+2. Pick the **The hypervisor template** (listed live from the hypervisor). Set the service port, lifetime and how
    many extensions are allowed. For a web challenge, set **Link type** (`http` or `https`) and
    **Path** (for example `/DVWA`): students then get a clickable `http://<ip>/DVWA` (the port is added
    when it is not the default 80/443). Instructions can use `{ip}`, `{port}`, `{path}` and `{url}`,
@@ -197,7 +178,7 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
   **30 minutes** before starting a new machine for the same challenge. Other challenges are not affected.
   The widget shows a countdown and the Start button is disabled until then. This stops students from
   getting unlimited time by stopping and restarting.
-* There is no wait when an admin deleted the machine, when it failed to start, or when Proxmox did not match
+* There is no wait when an admin deleted the machine, when it failed to start, or when the hypervisor did not match
   and nothing was deleted. Admin accounts never wait.
 * **Admin override:** Admin > ATLAS > Student machines lists students who are waiting ("N waiting"); press
   **Allow restart** on the row to let them start again now. Change the length under Limits
@@ -239,21 +220,21 @@ names the deduction `Hint <n> · <challenge>`.
   ("Hint 2 (-5 pts)"). A hint belongs to at most one question; ticking it on another question moves it.
 * Hints not attached to a question stay in the challenge header as **General hints**.
 ### Upgrading from an older version
-The plugin used to be called `proxmox_instances` (and briefly `labforge`). On first start, ATLAS renames the
-old tables and turns existing "proxmox" challenges into "atlas" challenges, keeping machines, questions,
+The plugin had other names in earlier versions. On first start, ATLAS renames the
+old tables and turns existing challenges of the old type into "atlas" challenges, keeping machines, questions,
 settings and the event log. `install.sh` removes the old plugin folders so two versions do not load at once.
 The admin page is now `/plugins/atlas/admin` (Admin > ATLAS).
 ### Monitoring (Admin > ATLAS > Student machines)
 
 * Counts of running, starting, stopping and needs-attention machines, refreshed every 10 seconds.
 * One row per machine: who started it (and their team), challenge, VM ID, name, node, IP, CTFd's status,
-  **what Proxmox currently reports** for that VM, start time, time left and extensions used.
-  A red **MISMATCH** means the VM in Proxmox no longer looks like the one CTFd created.
+  **what the hypervisor currently reports** for that VM, start time, time left and extensions used.
+  A red **MISMATCH** means the VM in the hypervisor no longer looks like the one CTFd created.
 * Filter (running and needing attention, or all) and search by user, team, challenge, VM ID or IP.
 * **Edit** a running machine: set the time left (1 minute to 7 days) and/or give back its extensions.
 * **Delete** one machine, or tick several and **Delete selected**. The confirmation names each exact VM.
-* **Remove from CTFd** (for needs-attention, failed or stuck rows) drops CTFd's record only and never touches Proxmox.
-  Use it after you have dealt with the VM in Proxmox yourself.
+* **Remove from CTFd** (for needs-attention, failed or stuck rows) drops CTFd's record only and never touches the hypervisor.
+  Use it after you have dealt with the VM in the hypervisor yourself.
 * **Leftover CTFd machines**: **Scan** lists machines that carry a CTFd instance ID but that CTFd no longer
   tracks (for example after a crash). Tick the ones to delete, then **Delete selected leftovers**.
 
@@ -285,30 +266,30 @@ still reads correctly after a user or challenge is deleted.
 
 Your pool can safely hold other VMs. CTFd only ever stops or deletes the exact VM it created:
 
-* Every clone gets a random **CTFd instance ID**, written into its Proxmox description
-  (`ctfd-instance: 3f9c...`) and stored in CTFd. Don't edit that line in Proxmox.
+* Every clone gets a random **CTFd instance ID**, written into its description on the hypervisor
+  (`ctfd-instance: 3f9c...`) and stored in CTFd. Don't edit that line in the hypervisor.
 * Before any stop or delete (student Stop, expiry, admin Delete, leftover cleanup, challenge deletion),
-  CTFd re-reads the VM from Proxmox and checks **all** of: VM ID, exact name, node, the configured pool,
+  CTFd re-reads the VM from the hypervisor and checks **all** of: VM ID, exact name, node, the configured pool,
   not a template, and the instance ID in the description. It checks again right before the delete call.
 * If anything differs (renamed, moved, VM ID reused by someone else, description edited), **nothing is
   touched**. The row turns red ("needs attention") with the exact reason, and it is never retried
   automatically. The student can start a fresh machine.
 * Leftover cleanup never lists a VM without a CTFd instance ID, so other VMs in the pool are invisible to it.
   It deletes only the rows you tick, re-checking each.
-* VM IDs are recorded only after Proxmox accepts the clone, so a failed start never points at someone else's VM.
+* VM IDs are recorded only after the hypervisor accepts the clone, so a failed start never points at someone else's VM.
 * Pool and name prefix cannot be changed while machines are running.
 * One live machine per account per challenge is enforced by the database. Per-account and global caps apply.
 * In team mode a machine belongs to the team. Any teammate sees it and can extend it, but only the
   teammate who started it, or an admin, can stop and delete it.
-* Students never see the VM ID, node or Proxmox error text.
+* Students never see the VM ID, node or hypervisor error text.
 
-The token still needs `VM.Audit` (to read the description) on the pool.
+The token still needs read access to the machines in the pool (to read that description).
 
 ## 6. Known limits
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real Proxmox server. It is tested against a mock (62 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (62 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

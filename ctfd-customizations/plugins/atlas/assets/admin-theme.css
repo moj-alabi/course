@@ -108,3 +108,5 @@ a:hover { color: var(--lab-orange-dark); }
 footer.footer { background: transparent; }
 .table .thead-dark th, .table-dark, .table-dark > th, .table-dark > td { background-color: var(--lab-navy) !important; border-color: #293a5b !important; color: #fff; }
 .bg-dark { background-color: var(--lab-navy) !important; }
+/* The brand text is replaced by /plugins/atlas/admin/brand.js; hide CTFd's default until then. */
+nav .navbar-brand:not(.lab-brand) { color: transparent !important; }

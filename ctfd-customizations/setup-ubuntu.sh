@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # One-time setup of CTFd + sambisa theme + ATLAS plugin (Automated Training Lab Allocation System)
-# on a fresh Ubuntu 22.04 / 24.04 server or Proxmox LXC container.
+# on a fresh Ubuntu 22.04 / 24.04 server or container.
 #
 #   curl -fsSL https://raw.githubusercontent.com/moj-alabi/course/main/ctfd-customizations/setup-ubuntu.sh -o setup-ubuntu.sh
 #   sudo bash setup-ubuntu.sh
@@ -11,7 +11,7 @@
 #
 # Optional settings (environment variables):
 #   CLOUDFLARE_TUNNEL_TOKEN  run a Cloudflare tunnel from this server (you are asked if unset)
-#   (secrets live in /etc/ctfd/secrets.env, root only; put the Proxmox CA in /etc/ctfd/ca/)
+#   (secrets live in /etc/ctfd/secrets.env, root only; put the hypervisor CA in /etc/ctfd/ca/)
 #   CTFD_BIND                address nginx listens on (default: 127.0.0.1 with a tunnel here,
 #                            0.0.0.0 without one, so a tunnel/proxy elsewhere can reach it)
 #   CTFD_PORT                port nginx listens on (default 80)
@@ -31,7 +31,7 @@ CUSTOM_SUBDIR="ctfd-customizations"
 CTFD_PORT="${CTFD_PORT:-80}"
 CONF_DIR="/etc/ctfd"
 SECRETS_FILE="$CONF_DIR/secrets.env"   # root only; never inside the CTFd folder
-CA_DIR="$CONF_DIR/ca"                  # the only folder CTFd can see; put pve-root-ca.pem here
+CA_DIR="$CONF_DIR/ca"                  # the only folder CTFd can see; put hypervisor-ca.pem here
 
 say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*"; }
@@ -74,10 +74,9 @@ systemctl enable --now docker >/dev/null 2>&1 || true
 say "Checking that Docker can run containers here"
 if ! docker run --rm hello-world >/dev/null 2>&1; then
   if [ "$(systemd-detect-virt -c 2>/dev/null || true)" = "lxc" ]; then
-    die "Docker cannot start containers inside this LXC container.
-    On the Proxmox host run (replace <CTID> with this container's ID), then reboot the container and re-run this script:
-        pct set <CTID> --features nesting=1,keyctl=1
-        pct reboot <CTID>"
+    die "Docker cannot start containers inside this container.
+    On the host that runs it, turn on the container features 'nesting' and 'keyctl',
+    reboot the container and re-run this script (exact commands: your private setup notes)."
   fi
   die "Docker cannot start containers. Check: systemctl status docker"
 fi
@@ -161,7 +160,7 @@ services:
       - WORKERS=${CTFD_WORKERS}   # needs SECRET_KEY + Redis, both set here
       - WORKER_CLASS=gevent     # required: pages hold a live connection open
     volumes:
-      - ${CA_DIR}:${CA_DIR}:ro  # put the Proxmox CA (pve-root-ca.pem) here
+      - ${CA_DIR}:${CA_DIR}:ro  # put the hypervisor CA (hypervisor-ca.pem) here
   nginx:
     ports: !override
       - "${CTFD_BIND}:${CTFD_PORT}:80"
@@ -241,10 +240,10 @@ cat <<EOF
    2. Admin > Config > Theme: choose "sambisa".
    3. Admin > Config > Accounts: turn on email verification / restrict
       registration to your students' email domain (the site is public).
-   4. Admin > Proxmox: enter the Proxmox URL and API token, press
+   4. Admin > ATLAS: enter the hypervisor URL and API token, press
       "Test connection and load pools", pick the pool, Save.
-      For TLS, copy /etc/pve/pve-root-ca.pem from Proxmox to
-      $CA_DIR/pve-root-ca.pem here and enter that path as the CA bundle.
+      For TLS, copy the hypervisor's CA certificate to
+      $CA_DIR/hypervisor-ca.pem here and enter that path as the CA bundle.
  Cloudflare: point the tunnel's public hostname at http://localhost:${CTFD_PORT}
              (on this server) or http://${IP}:${CTFD_PORT} (tunnel elsewhere).
 

@@ -2,7 +2,8 @@
 Plugin settings.
 
 Each setting is read from, in order:
-  1. the PROXMOX_* environment variable, if set (lets ops pin values; shown read-only in the panel)
+  1. the HYPERVISOR_* environment variable, if set (lets ops pin values; shown read-only in the panel).
+     The older PROXMOX_* names are still accepted.
   2. the value saved in Admin > ATLAS (CTFd's config table, keys "proxmox_<name>")
   3. the default below
 
@@ -43,7 +44,19 @@ ENCRYPTED_MARK = "fernet:"
 
 
 def env_name(field):
-    return "PROXMOX_" + field.upper()
+    return "HYPERVISOR_" + field.upper()
+
+
+LEGACY_ENV_PREFIX = "PROXMOX_"
+
+
+def env(name, default=None):
+    """Read HYPERVISOR_<name>, falling back to the older PROXMOX_<name>."""
+    for prefix in ("HYPERVISOR_", LEGACY_ENV_PREFIX):
+        value = os.environ.get(prefix + name)
+        if value not in (None, ""):
+            return value
+    return default
 
 
 def _fernet():
@@ -78,7 +91,7 @@ def _db_raw(field):
 
 def source(field):
     """Where a field's current value comes from: 'env', 'panel' or 'default'."""
-    if os.environ.get(env_name(field), "") != "":
+    if env(field.upper()) is not None:
         return "env"
     if _db_raw(field) is not None:
         return "panel"
@@ -86,8 +99,8 @@ def source(field):
 
 
 def _raw(field):
-    value = os.environ.get(env_name(field))
-    if value not in (None, ""):
+    value = env(field.upper())
+    if value is not None:
         return value
     value = _db_raw(field)
     if value is None:
@@ -196,7 +209,8 @@ class Settings:
     @property
     def provider(self):
         # "proxmox" (default) or "mock" (in-memory, for local testing only). Environment only.
-        return (os.environ.get("PROXMOX_PROVIDER") or "proxmox").strip().lower()
+        value = (env("PROVIDER") or "proxmox").strip().lower()
+        return "proxmox" if value in ("hypervisor", "real") else value
 
     @property
     def url(self):
@@ -277,13 +291,13 @@ class Settings:
     # Reaper knobs stay environment-only (read before an app context exists).
     @property
     def reaper_enabled(self):
-        return (os.environ.get("PROXMOX_DISABLE_REAPER") or "").strip().lower() not in (
+        return (env("DISABLE_REAPER") or "").strip().lower() not in (
             "1", "true", "yes", "on")
 
     @property
     def reaper_interval(self):
         try:
-            return max(5, int(os.environ.get("PROXMOX_REAPER_INTERVAL") or 30))
+            return max(5, int(env("REAPER_INTERVAL") or 30))
         except ValueError:
             return 30
 
@@ -293,12 +307,12 @@ class Settings:
             return [] if self.pool else ["Pick a pool in Admin > ATLAS."]
         out = []
         if self.provider != "proxmox":
-            out.append("PROXMOX_PROVIDER must be 'proxmox' or 'mock'.")
+            out.append("HYPERVISOR_PROVIDER must be unset or 'mock'.")
         for label, value in (("Hypervisor URL", self.url), ("API token ID", self.token_id),
                              ("API token secret", self.token_secret), ("Pool", self.pool)):
             if not value:
                 out.append("%s is not set." % label)
-        if _db_raw("token_secret") and not os.environ.get("PROXMOX_TOKEN_SECRET") \
+        if _db_raw("token_secret") and not env("TOKEN_SECRET") \
                 and self.token_secret is None:
             out.append("The saved API token secret can no longer be read (CTFd's SECRET_KEY "
                        "changed?). Enter it again.")

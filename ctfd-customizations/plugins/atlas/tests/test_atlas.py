@@ -1306,3 +1306,22 @@ def test_private_scores_and_no_hypervisor_details_for_players(app):
                  c.get("/challenges").get_data(as_text=True).lower()]
         for b in blobs:
             assert "proxmox" not in b and "pve" not in b and "qemu" not in b
+
+
+def test_hypervisor_env_names_and_admin_brand(app, monkeypatch):
+    from CTFd.plugins.atlas import config as cfg
+    from CTFd.utils import set_config
+    with app.app_context():
+        monkeypatch.setenv("HYPERVISOR_NAME_PREFIX", "lab")
+        assert cfg.settings.name_prefix == "lab" and cfg.source("name_prefix") == "env"
+        monkeypatch.delenv("HYPERVISOR_NAME_PREFIX")
+        monkeypatch.setenv("PROXMOX_NAME_PREFIX", "old")          # older name still works
+        assert cfg.settings.name_prefix == "old"
+        assert cfg.env_name("pool") == "HYPERVISOR_POOL"
+        set_config("ctf_name", "Shef Labs CTF")
+        admin = login_as_user(app, name="admin", password="password")
+        js = admin.get("/plugins/atlas/admin/brand.js").get_data(as_text=True)
+        assert '"Shef Labs CTF Admin"' in js
+        assert "/plugins/atlas/admin/brand.js" in admin.get("/admin/statistics").get_data(as_text=True)
+        register_user(app)
+        assert login_as_user(app).get("/plugins/atlas/admin/brand.js").status_code in (302, 403)

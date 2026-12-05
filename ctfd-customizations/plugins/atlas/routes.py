@@ -194,6 +194,22 @@ def admin_console():
         max_total=settings.max_active_total)
 
 
+@bp.route("/admin/brand.js", methods=["GET"])
+@admins_only
+def admin_brand_js():
+    """Replaces the hard-coded "CTFd" in the admin top bar with "<event name> Admin"."""
+    import json
+    from flask import Response
+    from CTFd.utils import get_config
+    name = (get_config("ctf_name") or "").strip()
+    label = "%s Admin" % name if name and name.lower() != "ctfd" else "CTF Admin"
+    js = ("(function(){function go(){var b=document.querySelector('nav .navbar-brand');"
+          "if(b){b.textContent=%s;b.title=%s;b.classList.add('lab-brand');}}"
+          "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();})();"
+          % (json.dumps(label), json.dumps("Back to the site")))
+    return Response(js, mimetype="application/javascript", headers={"Cache-Control": "private, max-age=300"})
+
+
 @bp.route("/admin/templates", methods=["GET"])
 @admins_only
 def admin_templates():
