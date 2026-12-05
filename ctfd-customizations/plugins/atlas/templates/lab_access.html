@@ -1,7 +1,7 @@
-{#- How students reach the machine: port, label, web link and instructions -#}
+{#- How users reach the machine: port, label, web link and instructions -#}
 <div class="form-row">
 	<div class="form-group col-md-6">
-		<label>Service port<br><small class="form-text text-muted">Port students connect to (22 for SSH, 80 for web, ...).</small></label>
+		<label>Service port<br><small class="form-text text-muted">Port users connect to (22 for SSH, 80 for web, ...).</small></label>
 		<input type="number" class="form-control" name="service_port" min="1" max="65535"
 			value="{{ challenge.service_port if challenge is defined and challenge.service_port else 22 }}" required>
 	</div>
@@ -13,7 +13,7 @@
 </div>
 <div class="form-row">
 	<div class="form-group col-md-4">
-		<label>Link type<br><small class="form-text text-muted">Show students a clickable web address.</small></label>
+		<label>Link type<br><small class="form-text text-muted">Show users a clickable web address.</small></label>
 		<select class="form-control" name="service_scheme">
 			{% set sch = challenge.service_scheme if challenge is defined and challenge.service_scheme else '' %}
 			<option value="" {% if sch == '' %}selected{% endif %}>None (show IP:port only)</option>
@@ -22,13 +22,13 @@
 		</select>
 	</div>
 	<div class="form-group col-md-8">
-		<label>Path on the machine (optional)<br><small class="form-text text-muted">Where the challenge starts, e.g. <code>/DVWA</code>. Students get <code>http://&lt;ip&gt;/DVWA</code>.</small></label>
+		<label>Path on the machine (optional)<br><small class="form-text text-muted">Where the challenge starts, e.g. <code>/DVWA</code>. Users get <code>http://&lt;ip&gt;/DVWA</code>.</small></label>
 		<input type="text" class="form-control" name="service_path" maxlength="255" placeholder="/DVWA"
 			value="{{ challenge.service_path if challenge is defined and challenge.service_path else '' }}">
 	</div>
 </div>
 <div class="form-group">
-	<label>Instructions shown to the student<br>
+	<label>Instructions shown to the user<br>
 		<small class="form-text text-muted">Optional. <code>{ip}</code>, <code>{port}</code>, <code>{path}</code> and <code>{url}</code> are replaced when the machine is running, e.g. <code>ssh student@{ip} -p {port}</code> or <code>Log in at {url} as admin / password</code>.</small>
 	</label>
 	<input type="text" class="form-control" name="connection_hint" maxlength="500"

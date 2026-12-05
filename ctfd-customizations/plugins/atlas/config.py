@@ -36,7 +36,7 @@ FIELDS = {
     "max_active_total": ("int", 50),
     "renew_minutes": ("int", 20),
     "cooldown_minutes": ("int", 30),
-    # How students reach their machine (shown on every lab challenge)
+    # How users reach their machine (shown on every lab challenge)
     "connect_box_name": ("str", "SLCA Connect"),
     "connect_box_url": ("str", "https://practice.sheflabs.com"),
     "connect_notes": ("str", ""),
@@ -309,7 +309,7 @@ class Settings:
 
     @property
     def cooldown_minutes(self):
-        """Wait after a machine ends (student stop or time up) before the same account can
+        """Wait after a machine ends (user stop or time up) before the same account can
         start that challenge's machine again. 0 turns it off. Admins are never held back."""
         return max(0, get("cooldown_minutes"))
 

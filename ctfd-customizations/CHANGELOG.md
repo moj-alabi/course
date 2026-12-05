@@ -3,11 +3,14 @@
 All changes to the ShefLabs CTF customizations (the **sambisa** theme and the **ATLAS** plugin) are listed here,
 newest first. The running version is shown at the top of **Admin > ATLAS**.
 
-Version numbers follow `MAJOR.MINOR.PATCH`:
+Version numbers follow `MAJOR.MINOR.PATCH`. From 1.2.1 on, every set of changes gets the next patch number
+(1.2.1, 1.2.2, 1.2.3, ...), so each round of work has its own version:
 
+* **PATCH** (the last number): goes up with every release, features and fixes alike.
+* **MINOR**: goes up only for a large step, chosen on purpose (the patch number then starts again at 0).
 * **MAJOR**: a change that needs action when upgrading (for example a setting that must be re-entered).
-* **MINOR**: new features. Upgrading is the usual `sudo bash setup-ubuntu.sh`.
-* **PATCH**: fixes and documentation only.
+
+Upgrading is always the usual `sudo bash setup-ubuntu.sh` unless an entry says otherwise.
 
 Versions before 1.0.0 were numbered afterwards from the git history. Each entry names its commit so you can
 see exactly what changed (`git show <commit>` in the `course` repository).
@@ -16,21 +19,50 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.0
+## What's new in 1.2.1
 
-* **Login calendars are fixed.** Players stay logged in for up to 7 days, so they could solve on days with no
-  login. Those days now count too: the first use of the site each day while still logged in is a **visit**, and
-  earlier days with activity but no record are filled in (dotted outline).
-* **Profile Timeline tab** now shows the score timeline and the calendars on one page (the separate Logins tab
-  is gone).
-* **Solves & timing** has a solves calendar (final flags, questions answered, or both).
-* **IP addresses** has a **By player** view, sortable columns, a country filter and "hide private addresses".
-* New **Player lookup** tab: search a name, email or IP address and see the account, its addresses (and who
-  else used them), its calendars and everything it did, with the IP and location of each action.
+* **Reports**: export any results as PDF or CSV, now or on a schedule (daily, weekly, monthly), sent to a
+  Discord channel and/or by email. Admin > Statistics > Reports.
+* **Export buttons everywhere in Statistics**: PDF / CSV / Print for the whole tab, and CSV on every table.
+* **New Overview charts**: roomy horizontal bars and a clear score histogram instead of the cramped pie charts
+  (the platform's original page is still there, closed, at the bottom).
+* **Geolocation and Map are one tab**: the map sits on top of the country and city tables.
+* **"Students" are now "users"** everywhere in ATLAS and its admin pages.
 
 ---
 
-## 1.2.0 (2026-12-05)
+## 1.2.1 (2026-12-05)
+
+* **Added** reports (Admin > Statistics > **Reports**):
+  * Choose any of: summary totals, rankings, institutions and countries, challenges (solves, solve rate, first
+    blood, times), flag submissions, question answers, users, geolocation, IP addresses, logins and failed
+    logins, lab machines, the ATLAS event log.
+  * Period for dated results: last 24 hours, 7 days, 30 days or all time.
+  * Formats: **PDF** (one document, A4 landscape, tables continue across pages) and/or **CSV** (one file per
+    table, zipped when there are several). PDFs are made by ATLAS itself, so nothing extra is installed.
+  * **Download now**, or save the report with a schedule: daily, weekly (day of week) or monthly (day 1-28) at an
+    hour (UTC). Saved reports can be sent to a **Discord** channel (file attached; over 9 MB a link note is sent
+    instead) and/or **emailed** to up to 20 addresses through the SMTP server in Admin > Config > Email.
+  * The last 10 files per report are kept for download, with what happened on each run. Only one server worker
+    runs each scheduled occurrence.
+* **Added** export buttons on Admin > Statistics: **PDF** and **CSV** for the whole tab (built from the same data
+  as reports), **Print** (prints the tab as shown, charts included, or saves it as PDF from the browser), and a
+  **CSV** button on every table (exports it in the order it is sorted on screen).
+* **Changed** the Overview tab: new charts (solves per challenge, solve rate per challenge, right and wrong flags,
+  points per category, score distribution, top 20) with full labels that never overlap. The platform's original
+  statistics page is kept in a closed box at the bottom.
+* **Changed** Geolocation: the world map and the country, city and "profile country differs" tables are on one
+  tab (the Map tab is gone; `#map` links open Geolocation). The tables sort on click.
+* **Changed** wording: "student" is now "user" in all ATLAS pages, messages, the admin pages and the documents.
+  The Statistics tabs say Users and User lookup. Event log entries made before this version still store
+  "student" as who did it; they are shown as "user".
+* **Changed** versioning: from now on every release gets the next patch number (1.2.1, 1.2.2, ...).
+* New tables `atlas_reports` and `atlas_report_runs` are created on start.
+
+Upgrade: nothing to do. To email reports, set up email in Admin > Config > Email (SMTP; the Mailgun option
+cannot send attachments).
+
+## 1.2.0 (2026-12-05), commit `eaa06fe`
 
 * **Fixed** login calendars showing days with activity but no login. Players stay logged in for up to 7 days
   (the platform's session lifetime), so a day without a password login was counted as nothing. Now:
@@ -194,7 +226,7 @@ No upgrade steps.
 ## 0.6.0 (2026-12-05), commit `ff3609c`
 
 * Extensions are **20 minutes, twice**; then a **30 minute wait** before the same challenge's machine can be
-  started again. Admins never wait and can lift the wait for a student (**Allow restart**).
+  started again. Admins never wait and can lift the wait for a user (**Allow restart**).
 * Clearer start view: booting spinner and timer, buttons on one line.
 
 ## 0.5.0 (2026-12-05), commit `cb6a5f0`
@@ -233,4 +265,4 @@ No upgrade steps.
 ## 0.1.0 (2026-12-05), commit `dfe3cb6`
 
 * First version: the sambisa theme fixed for CTFd 3.8, and the lab machine plugin (one machine or container per
-  student, cloned from a hypervisor template, with a monitor, an event log and exact-match deletes).
+  user, cloned from a hypervisor template, with a monitor, an event log and exact-match deletes).

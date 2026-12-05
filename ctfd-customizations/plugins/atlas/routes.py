@@ -50,7 +50,7 @@ def _challenge_for(user, challenge_id):
 
 
 def _can_stop(inst, user):
-    """Only the student who started a machine, or an admin, may stop it."""
+    """Only the user who started a machine, or an admin, may stop it."""
     return inst is not None and (is_admin() or inst.user_id == user.id)
 
 
@@ -73,7 +73,7 @@ def _challenge_id():
 
 
 # ----------------------------------------------------------------------------
-# Student API
+# User API
 # ----------------------------------------------------------------------------
 @bp.route("/api/status/<int:challenge_id>", methods=["GET"])
 @authed_only
@@ -83,7 +83,7 @@ def status(challenge_id):
     if err:
         return err
     inst = service.get_active(user.account_id, chal.id)
-    if inst is None:  # show the most recent failure so the student sees why
+    if inst is None:  # show the most recent failure so the user sees why
         inst = (ProxmoxInstance.query
                 .filter_by(account_id=user.account_id, challenge_id=chal.id,
                            status="failed")
@@ -507,10 +507,10 @@ def admin_stop(instance_id):
 @bp.route("/admin/instances/<int:instance_id>/clear-cooldown", methods=["POST"])
 @admins_only
 def admin_clear_cooldown(instance_id):
-    """Admin override: let this student/team start this challenge's machine again right away."""
+    """Admin override: let this user/team start this challenge's machine again right away."""
     inst = ProxmoxInstance.query.get_or_404(instance_id)
     n = service.clear_cooldown(inst.account_id, inst.challenge_id)
-    events.record("cooldown_cleared", "Admin lifted the waiting period; the student can start a new machine now",
+    events.record("cooldown_cleared", "Admin lifted the waiting period; the user can start a new machine now",
                   inst=inst)
     return _ok(cleared=n)
 
@@ -1435,3 +1435,104 @@ def admin_question_submissions_csv():
                                       r["prompt"], r["provided"], "yes" if r["correct"] else "no", r["points"], r["ip"])])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=question-submissions.csv"})
+
+
+# ----------------------------------------------------------------------------
+# Statistics overview and reports (PDF / CSV, scheduled, Discord / email)
+# ----------------------------------------------------------------------------
+@bp.route("/admin/stats/overview", methods=["GET"])
+@admins_only
+def admin_stats_overview():
+    from . import stats
+    return _ok(**stats.overview())
+
+
+def _file_response(filename, mime, data):
+    from flask import Response
+    return Response(data, mimetype=mime, headers={
+        "Content-Disposition": 'attachment; filename="%s"' % filename.replace('"', ""),
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
+@bp.route("/admin/reports", methods=["GET"])
+@admins_only
+def admin_reports():
+    from . import notify, reports
+    from .models import AtlasReport, AtlasReportRun
+    return _ok(reports=[reports.as_dict(r) for r in AtlasReport.query.order_by(AtlasReport.name).all()],
+               runs=[reports.run_dict(x) for x in AtlasReportRun.query.order_by(AtlasReportRun.created_at.desc()).limit(40).all()],
+               sections=[{"key": k, "label": label} for k, label, _ in reports.SECTIONS],
+               periods=[{"key": k, "label": v[0]} for k, v in reports.PERIODS.items()],
+               channels=[{"key": c, "set": notify.enabled(c)} for c in notify.CHANNELS])
+
+
+@bp.route("/admin/reports", methods=["POST"])
+@bp.route("/admin/reports/<int:report_id>", methods=["POST"])
+@admins_only
+def admin_report_save(report_id=None):
+    from . import reports
+    from .models import AtlasReport
+    values, errors = reports.clean(request.get_json(silent=True) or {})
+    if errors:
+        return jsonify({"success": False, "errors": errors}), 400
+    r = AtlasReport.query.get_or_404(report_id) if report_id else AtlasReport()
+    for k, v in values.items():
+        setattr(r, k, v)
+    if not report_id:
+        db.session.add(r)
+    db.session.commit()
+    events.record("report_saved", "Report '%s' %s" % (r.name, "changed" if report_id else "created"))
+    return _ok(report=reports.as_dict(r))
+
+
+@bp.route("/admin/reports/<int:report_id>/delete", methods=["POST"])
+@admins_only
+def admin_report_delete(report_id):
+    from .models import AtlasReport, AtlasReportRun
+    r = AtlasReport.query.get_or_404(report_id)
+    AtlasReportRun.query.filter_by(report_id=r.id).delete()
+    db.session.delete(r)
+    db.session.commit()
+    events.record("report_deleted", "Report '%s' deleted" % r.name, level="warning")
+    return _ok()
+
+
+@bp.route("/admin/reports/<int:report_id>/run", methods=["POST"])
+@admins_only
+@ratelimit(method="POST", limit=10, interval=60)
+def admin_report_run(report_id):
+    from . import reports
+    from .models import AtlasReport
+    r = AtlasReport.query.get_or_404(report_id)
+    row = reports.run(r, "manual")
+    if row is None:
+        return _error(r.last_status or "Report failed")
+    return _ok(run=reports.run_dict(row), report=reports.as_dict(r))
+
+
+@bp.route("/admin/reports/runs/<int:run_id>/file", methods=["GET"])
+@admins_only
+def admin_report_file(run_id):
+    from .models import AtlasReportRun
+    x = AtlasReportRun.query.get_or_404(run_id)
+    if x.data is None:
+        return _error("This file was too large to keep", 404)
+    return _file_response(x.filename, x.mime, x.data)
+
+
+@bp.route("/admin/reports/download", methods=["GET"])
+@admins_only
+@ratelimit(method="GET", limit=20, interval=60)
+def admin_report_download():
+    """One-off export: ?sections=a,b&period=7d&format=pdf|csv (several CSV tables come as a zip)."""
+    from . import reports
+    keys = [k for k in (request.args.get("sections") or "").split(",") if k in reports.SECTION_KEYS]
+    if not keys:
+        return _error("Choose at least one section")
+    period = request.args.get("period") if request.args.get("period") in reports.PERIODS else "all"
+    fmt = request.args.get("format", "pdf")
+    formats = [f for f in fmt.split(",") if f in reports.FORMATS] or ["pdf"]
+    name = (request.args.get("name") or "Export")[:80]
+    filename, mime, data = reports.build_file(name, keys, period, formats)
+    events.record("report_download", "Exported %s (%s)" % (", ".join(keys), ", ".join(formats)))
+    return _file_response(filename, mime, data)

@@ -424,6 +424,7 @@ def logins(user_id=None):
             "failed_24h": count("failed", 1), "failed_7d": count("failed", 7),
             "registrations_30d": count("register", 30), "visits_7d": count("visit", 7),
             "online_24h": db.session.query(db.func.count(db.distinct(AtlasLogin.user_id)))
+                          .join(Users, Users.id == AtlasLogin.user_id).filter(Users.type != "admin")
                           .filter(AtlasLogin.kind.in_(PRESENCE), AtlasLogin.date >= now - timedelta(days=1),
                                   *([AtlasLogin.user_id == user_id] if user_id is not None else [])).scalar() or 0,
             "users_7d": db.session.query(db.func.count(db.distinct(AtlasLogin.user_id)))
@@ -620,4 +621,64 @@ def player_detail(user_id):
         "activity": activity_calendar(user_id),
         "feed": feed[:1000], "feed_total": len(feed),
         "shared_with": sorted({o["name"] for a in addresses if not a["private"] for o in a["others"]}, key=str.lower),
+    }
+
+
+# --------------------------------------------------------------------------
+# Overview (replaces the platform's own charts on Admin > Statistics)
+# --------------------------------------------------------------------------
+def overview():
+    from CTFd.models import Unlocks
+    from . import insights
+    hidden = {u.id for u in Users.query.filter(db.or_(Users.hidden.is_(True), Users.banned.is_(True),
+                                                      Users.type == "admin")).all()}
+    users = [u for u in Users.query.filter(Users.type != "admin").all()]
+    chals = Challenges.query.all()
+    visible = [c for c in chals if c.state == "visible"]
+    qpoints = Counter()
+    for cid, pts in db.session.query(AtlasQuestion.challenge_id, AtlasQuestion.points).all():
+        qpoints[cid] += pts or 0
+    solves = Counter(cid for cid, uid in db.session.query(Solves.challenge_id, Solves.user_id).all() if uid not in hidden)
+    fails = Counter(cid for cid, uid in db.session.query(Fails.challenge_id, Fails.user_id).all() if uid not in hidden)
+    right = Counter(cid for cid, uid in db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.user_id)
+                    .filter(AtlasAnswer.solved_key.isnot(None)).all() if uid not in hidden)
+    wrong_ans = Counter(cid for cid, uid in db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.user_id)
+                        .filter(AtlasAnswer.correct.is_(False)).all() if uid not in hidden)
+    playing = len([u for u in users if u.id not in hidden]) or 1
+    per = [{"id": c.id, "name": c.name, "category": c.category or "Other", "state": c.state,
+            "value": int(c.value or 0) + qpoints.get(c.id, 0), "solves": solves.get(c.id, 0),
+            "wrong": fails.get(c.id, 0), "answers": right.get(c.id, 0), "wrong_answers": wrong_ans.get(c.id, 0),
+            "solve_pct": round(100.0 * solves.get(c.id, 0) / playing, 1)} for c in chals]
+    cats = {}
+    for p in per:
+        if p["state"] != "visible":
+            continue
+        c = cats.setdefault(p["category"], {"name": p["category"], "challenges": 0, "points": 0, "solves": 0})
+        c["challenges"] += 1; c["points"] += p["value"]; c["solves"] += p["solves"]
+    ranking = insights.rankings("players")
+    scores = [r["points"] for r in ranking]
+    bins = []
+    if scores:
+        top = max(scores) or 1
+        step = max(1, -(-top // 10))
+        edges = list(range(0, step * 10 + 1, step))
+        counts = Counter(min(9, s // step) if s >= 0 else 0 for s in scores)
+        bins = [{"from": edges[i], "to": edges[i + 1] - 1, "n": counts.get(i, 0)} for i in range(10)]
+    total_solves, total_fails = sum(solves.values()), sum(fails.values())
+    return {
+        "totals": {
+            "users": len(users), "teams": Teams.query.count() if teams_mode() else None,
+            "ips": db.session.query(db.func.count(db.distinct(Tracking.ip))).filter(Tracking.type.is_(None)).scalar() or 0,
+            "challenges": len(visible), "hidden_challenges": len(chals) - len(visible),
+            "points": sum(p["value"] for p in per if p["state"] == "visible"),
+            "solves": total_solves, "wrong": total_fails,
+            "accuracy": round(100.0 * total_solves / (total_solves + total_fails), 1) if (total_solves + total_fails) else None,
+            "answers": sum(right.values()), "wrong_answers": sum(wrong_ans.values()),
+            "hints": Unlocks.query.filter_by(type="hints").count(),
+            "scored": len([s for s in scores if s > 0]),
+        },
+        "challenges": sorted(per, key=lambda p: (-p["solves"], p["name"].lower())),
+        "categories": sorted(cats.values(), key=lambda c: (-c["points"], c["name"].lower())),
+        "score_bins": bins,
+        "top": ranking[:20],
     }

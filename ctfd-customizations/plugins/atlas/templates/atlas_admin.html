@@ -4,7 +4,7 @@
 	<div class="container">
 		<h1>ATLAS</h1>
 		<p class="text-muted mb-0">Automated Training Lab Allocation System &middot; version {{ version }}</p>
-		<p class="lead">Student machines on the hypervisor for CTF challenges</p>
+		<p class="lead">User machines on the hypervisor for CTF challenges</p>
 	</div>
 </div>
 <div class="container">
@@ -52,7 +52,7 @@
 				<button type="button" class="btn btn-outline-primary" id="lab-test">Test connection and load pools</button>
 				<span id="lab-test-msg" class="ml-2"></span>
 
-				<h5 class="mt-4">Where student machines go</h5>
+				<h5 class="mt-4">Where user machines go</h5>
 				<div class="form-row">
 					<div class="form-group col-md-6">
 						<label for="f-pool">Pool</label>
@@ -101,7 +101,7 @@
 					</div>
 				</div>
 
-				<h5 class="mt-4">How students connect</h5>
+				<h5 class="mt-4">How users connect</h5>
 				<p class="text-muted small mb-2">Shown on every lab challenge, under the machine's address.</p>
 				<div class="form-row">
 					<div class="form-group col-md-4">
@@ -134,7 +134,7 @@
 				<h5 class="mt-4">Limits</h5>
 				<div class="form-row">
 					<div class="form-group col-md-3">
-						<label for="f-max_active_per_account">Running per student/team</label>
+						<label for="f-max_active_per_account">Running per user/team</label>
 						<input class="form-control" type="number" id="f-max_active_per_account" data-field="max_active_per_account">
 						<small class="form-text text-muted lab-src" data-for="max_active_per_account"></small>
 					</div>
@@ -163,7 +163,7 @@
 					<div class="form-group col-md-5">
 						<label for="f-cooldown_minutes">Wait before starting again (minutes)</label>
 						<input class="form-control" type="number" id="f-cooldown_minutes" data-field="cooldown_minutes" min="0" max="1440">
-						<small class="form-text text-muted">After a student stops their machine or its time runs out, they wait this long before starting that challenge's machine again. 0 = no wait. Admins never wait; <strong>Allow restart</strong> below lifts it for one student.</small>
+						<small class="form-text text-muted">After a user stops their machine or its time runs out, they wait this long before starting that challenge's machine again. 0 = no wait. Admins never wait; <strong>Allow restart</strong> below lifts it for one user.</small>
 						<small class="form-text text-muted lab-src" data-for="cooldown_minutes"></small>
 					</div>
 				</div>
@@ -223,7 +223,7 @@
 
 	<div class="card mb-4">
 		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
-			<strong>Student machines</strong>
+			<strong>User machines</strong>
 			<span class="badge badge-success" id="c-running">0 running</span>
 			<span class="badge badge-info" id="c-starting">0 starting</span>
 			<span class="badge badge-secondary" id="c-stopping">0 stopping</span>
@@ -259,7 +259,7 @@
 	<div class="card mb-4" id="progress-card">
 		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
 			<strong>Question progress</strong>
-			<small class="text-muted">Questions answered correctly and final flags found, per student/team and challenge</small>
+			<small class="text-muted">Questions answered correctly and final flags found, per user/team and challenge</small>
 			<div class="ml-auto d-flex" style="gap:.5rem">
 				<select class="form-control form-control-sm" id="p-chal" style="width:auto"><option value="">All ATLAS challenges</option></select>
 				<button class="btn btn-sm btn-outline-secondary" id="p-refresh">Refresh</button>
@@ -269,7 +269,7 @@
 		<div class="card-body p-0" style="max-height:28rem;overflow:auto">
 			<table class="table table-sm table-striped mb-0">
 				<thead class="thead-light" style="position:sticky;top:0">
-					<tr><th>Student / team</th><th>Challenge</th><th>Questions</th><th>Final flag</th><th>Points</th><th style="min-width:9rem">Completion</th><th>Last activity</th></tr>
+					<tr><th>User / team</th><th>Challenge</th><th>Questions</th><th>Final flag</th><th>Points</th><th style="min-width:9rem">Completion</th><th>Last activity</th></tr>
 				</thead>
 				<tbody id="p-rows"><tr><td colspan="7" class="p-3">Loading...</td></tr></tbody>
 			</table>
@@ -297,7 +297,7 @@
 		</div>
 		<div class="table-responsive lab-log-scroll">
 			<table class="table table-sm mb-0">
-				<thead class="thead-light"><tr><th>Time</th><th>Level</th><th>Action</th><th>What happened</th><th>Student / team</th><th>Challenge</th><th>Machine</th><th>Triggered by</th></tr></thead>
+				<thead class="thead-light"><tr><th>Time</th><th>Level</th><th>Action</th><th>What happened</th><th>User / team</th><th>Challenge</th><th>Machine</th><th>Triggered by</th></tr></thead>
 				<tbody id="l-rows"><tr><td colspan="8" class="p-3">Loading...</td></tr></tbody>
 			</table>
 		</div>
@@ -366,7 +366,7 @@
 		if (provider === "mock") box.innerHTML = '<div class="alert alert-warning">Running with the in-memory <code>mock</code> provider (HYPERVISOR_PROVIDER=mock). No real machines are created.</div>';
 		else box.innerHTML = "";
 		if (problems && problems.length) box.innerHTML += '<div class="alert alert-danger"><strong>Not ready:</strong><ul class="mb-0">' + problems.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul></div>";
-		else box.innerHTML += '<div class="alert alert-success">Settings look complete. Students can start machines.</div>';
+		else box.innerHTML += '<div class="alert alert-success">Settings look complete. Users can start machines.</div>';
 	}
 	function fill(data) {
 		var s = data.settings;
@@ -533,7 +533,7 @@
 		}
 		if ((id = t.getAttribute("data-uncool"))) {
 			var k = byId(id);
-			if (!confirm("Let " + ((k && k.started_by) || "this student") + " start a new machine for " + ((k && k.challenge_name) || "this challenge") + " now?")) return;
+			if (!confirm("Let " + ((k && k.started_by) || "this user") + " start a new machine for " + ((k && k.challenge_name) || "this challenge") + " now?")) return;
 			call("POST", BASE + "instances/" + id + "/clear-cooldown").then(function (r) { if (!r.success) alert(r.error); load(); });
 			return;
 		}
@@ -593,7 +593,7 @@
 			tb.innerHTML = d.events.map(function (e) {
 				var who = e.user_name ? esc(e.user_name) + (e.team_name ? '<br><small class="text-muted">team ' + esc(e.team_name) + "</small>" : "") : "";
 				var mach = (e.instance_id ? "#" + e.instance_id : "") + (e.vmid ? ' <code>' + esc(e.vmid) + "</code>" : "") + (e.node ? '<br><small class="text-muted">' + esc(e.node) + "</small>" : "");
-				var by = esc(e.actor_kind || "") + (e.actor_name ? ": " + esc(e.actor_name) : "") + (e.actor_ip ? '<br><small class="text-muted">' + esc(e.actor_ip) + "</small>" : "");
+				var by = esc(e.actor_kind === "student" ? "user" : (e.actor_kind || "")) + (e.actor_name ? ": " + esc(e.actor_name) : "") + (e.actor_ip ? '<br><small class="text-muted">' + esc(e.actor_ip) + "</small>" : "");
 				var cls = e.level === "error" ? "table-danger" : e.level === "warning" ? "table-warning" : "";
 				var row = '<tr class="' + cls + '"' + (e.detail ? ' style="cursor:pointer" data-ev="' + e.id + '" title="Click for details"' : "") + ">" +
 					'<td class="text-nowrap"><small>' + esc(when(e.time)) + "</small></td><td>" + levelBadge(e.level) + "</td><td><code>" + esc(e.action) + "</code></td>" +

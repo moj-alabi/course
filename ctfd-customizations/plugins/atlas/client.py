@@ -21,7 +21,7 @@ class ProxmoxError(Exception):
 
 
 def pick_ipv4(addresses, allowlist=None):
-    """Choose the address students should use from a list of IP strings."""
+    """Choose the address users should use from a list of IP strings."""
     nets = []
     for cidr in allowlist or []:
         try:

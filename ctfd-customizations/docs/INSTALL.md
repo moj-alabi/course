@@ -8,18 +8,18 @@ Time needed: about 15 minutes, most of it waiting for the first build.
 ## 1. What you need
 
 * **A server** running Ubuntu **22.04** or **24.04** (64-bit), freshly installed, with internet access.
-  * For a class of up to about 30 students at once: 2 vCPU, 2 GB RAM, 20 GB disk.
-  * For 50 or more students at once: 4 vCPU, 4 GB RAM, 30 GB disk.
+  * For a class of up to about 30 users at once: 2 vCPU, 2 GB RAM, 20 GB disk.
+  * For 50 or more users at once: 4 vCPU, 4 GB RAM, 30 GB disk.
   * A virtual machine is the simplest choice. A container also works, but Docker inside a container needs the
     container features *nesting* and *keyctl* turned on (the script tells you if they are missing).
   * Give it a fixed address (static IP or a DHCP reservation).
-* **Network reach** from this server to the hypervisor's API, so ATLAS can create student machines.
-  Keep the CTF server off the student machines' network: students reach the CTF over the web and their lab
+* **Network reach** from this server to the hypervisor's API, so ATLAS can create user machines.
+  Keep the CTF server off the user machines' network: users reach the CTF over the web and their lab
   machines over the VPN (or the SLCA Connect attack box), and must not reach the hypervisor itself.
 * **A user with sudo** on the server, and SSH access to it.
 * Optional: a **Cloudflare tunnel token** if the CTF should be reachable on a public name through Cloudflare.
   Without one, the CTF listens on port 80 of the server and you put your own proxy or tunnel in front of it.
-* On the hypervisor, before students use ATLAS: a pool, an API token and machine templates. See section 2 of the
+* On the hypervisor, before users use ATLAS: a pool, an API token and machine templates. See section 2 of the
   [README](../README.md#2-prepare-the-hypervisor).
 
 ## 2. Create the server
@@ -79,7 +79,7 @@ Other options, all optional:
 3. **Admin > Config > Theme**: choose **sambisa**.
 4. **Admin > Config > Visibility**: set **Score Visibility** and **Account Visibility** to **Private**, so
    scores and accounts are only shown to logged-in users.
-5. **Admin > Config > Accounts**: turn on email verification and, if your students share an email domain,
+5. **Admin > Config > Accounts**: turn on email verification and, if your users share an email domain,
    restrict registration to it. The registration page is public.
 6. **Admin > ATLAS**: enter the hypervisor URL, API token ID and secret, press
    **Test connection and load pools**, pick the pool and press **Save settings**. For a hypervisor with its own
@@ -87,7 +87,9 @@ Other options, all optional:
    that path as the CA bundle.
 7. Still in Admin > ATLAS: upload the **VPN configuration file**, check the **SLCA Connect** address, and,
    if you want them, paste the **Discord** webhooks and press **Send test**.
-8. Create a test challenge of type **atlas**, log in as a test student and press **Start machine**.
+   To email scheduled reports, set up an SMTP server in **Admin > Config > Email**, then create the reports in
+   **Admin > Statistics > Reports**.
+8. Create a test challenge of type **atlas**, log in as a test user and press **Start machine**.
    See section 2.3 of the [README](../README.md#23-check-it-works-before-a-class).
 
 ## Updating

@@ -693,7 +693,7 @@ def test_lifecycle_events_are_tagged(app):
         for e in _events(instance_id=inst.id):
             assert e.user_name == "alice" and e.challenge_name == "Box" and e.challenge_id == cid
         start = _events(action="start_requested")[0]
-        assert start.actor_kind == "student" and start.actor_name == "alice" and start.actor_ip
+        assert start.actor_kind == "user" and start.actor_name == "alice" and start.actor_ip
         assert _events(action="running")[0].actor_kind == "system" and _events(action="running")[0].vmid == inst.vmid
 
 
@@ -1924,3 +1924,116 @@ def test_player_lookup_and_solves_calendar(app):
         s = admin.get("/plugins/atlas/admin/stats/solves").get_json()
         assert sum(x["n"] for x in s["calendar_flags"]) == 1 and sum(x["n"] for x in s["calendar_answers"]) == 1
         assert a.get("/plugins/atlas/admin/stats/player/%d" % alice_id).status_code in (302, 403)
+
+
+def _seed_activity(app):
+    cid, ids = _setup_questions(app)
+    register_user(app, name="alice", email="a@e.com", password="pw123456")
+    a = _client_from(app, LAGOS)
+    _login(a, "alice", "pw123456")
+    a.get("/api/v1/challenges/%d" % cid)
+    qapi(a, ids[0], 1)
+    a.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "nope"})
+    a.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+    return cid, ids, a
+
+
+def test_statistics_overview_data(app):
+    with app.app_context():
+        cid, ids, a = _seed_activity(app)
+        admin = login_as_user(app, name="admin", password="password")
+        d = admin.get("/plugins/atlas/admin/stats/overview").get_json()
+        t = d["totals"]
+        assert t["users"] == 1 and t["solves"] == 1 and t["wrong"] == 1 and t["accuracy"] == 50.0 and t["answers"] == 1
+        box = d["challenges"][0]
+        assert box["name"] == "Box" and box["solves"] == 1 and box["value"] == 145 and box["solve_pct"] == 100.0
+        assert d["categories"][0]["name"] == "Labs" and sum(b["n"] for b in d["score_bins"]) == 1
+        assert d["top"][0]["name"] == "alice"
+
+
+def test_reports_pdf_csv_download_schedule_and_delivery(app, monkeypatch):
+    import io
+    import json as _json
+    import zipfile
+    import requests
+    from datetime import timedelta
+    from CTFd.plugins.atlas import reports
+    from CTFd.plugins.atlas.models import AtlasReport, AtlasReportRun
+    with app.app_context():
+        _seed_activity(app)
+        admin = login_as_user(app, name="admin", password="password")
+        meta = admin.get("/plugins/atlas/admin/reports").get_json()
+        keys = [s["key"] for s in meta["sections"]]
+        assert "rankings" in keys and "answers" in keys and "logins" in keys
+        # one-off export of every section as PDF, and as CSV (a zip of tables)
+        pdf = admin.get("/plugins/atlas/admin/reports/download?sections=%s&format=pdf" % ",".join(keys))
+        assert pdf.status_code == 200 and pdf.mimetype == "application/pdf" and pdf.data[:5] == b"%PDF-"
+        try:
+            import subprocess
+            out = subprocess.run(["/tmp/pdfcheck/bin/python", "-c",
+                                  "import sys,pypdf;r=pypdf.PdfReader(sys.stdin.buffer);print(len(r.pages));print(r.pages[0].extract_text()[:3000])"],
+                                 input=pdf.data, capture_output=True, timeout=60)
+            if out.returncode == 0:
+                text = out.stdout.decode()
+                assert int(text.split("\n")[0]) >= 2 and "Rankings" in text and "alice" in text
+        except FileNotFoundError:
+            pass
+        z = admin.get("/plugins/atlas/admin/reports/download?sections=rankings,answers&format=csv")
+        assert z.mimetype == "application/zip"
+        names = zipfile.ZipFile(io.BytesIO(z.data)).namelist()
+        assert any("rankings" in n for n in names) and any("question-answers" in n for n in names)
+        one = admin.get("/plugins/atlas/admin/reports/download?sections=answers&format=csv")
+        assert one.mimetype == "text/csv" and b"Sup3rSecret" not in one.data and b"alice" in one.data
+        assert admin.get("/plugins/atlas/admin/reports/download?sections=nope").status_code == 400
+        # saved report, validated
+        bad = admin.post("/plugins/atlas/admin/reports", json={"name": "", "sections": [], "formats": [], "emails": "x"})
+        assert bad.status_code == 400 and set(bad.get_json()["errors"]) >= {"name", "sections", "formats", "emails"}
+        hook = HOOK.replace("1234567890", "5234567890")
+        assert admin.post("/plugins/atlas/admin/settings", json={"discord_leaderboard_url": hook}).get_json()["success"]
+        posted = []
+
+        class R:
+            status_code = 204
+        monkeypatch.setattr(requests, "post", lambda url, **kw: posted.append((url, kw)) or R())
+        r = admin.post("/plugins/atlas/admin/reports", json={"name": "Weekly", "sections": ["summary", "rankings"],
+                                                              "formats": ["pdf", "csv"], "period": "7d", "schedule": "daily",
+                                                              "hour": 6, "discord_channel": "leaderboard"}).get_json()
+        assert r["success"] and r["report"]["next_run_at"]
+        rid = r["report"]["id"]
+        run = admin.post("/plugins/atlas/admin/reports/%d/run" % rid, json={}).get_json()
+        assert run["success"] and "sent to Discord" in run["run"]["status"] and run["run"]["filename"].endswith(".zip")
+        url, kw = posted[-1]
+        assert url == hook and "files[0]" in kw["files"] and _json.loads(kw["data"]["payload_json"])["allowed_mentions"] == {"parse": []}
+        f = admin.get("/plugins/atlas/admin/reports/runs/%d/file" % run["run"]["id"])
+        assert f.status_code == 200 and f.mimetype == "application/zip"
+        # schedule: due once per occurrence, not again until the next one
+        rep = AtlasReport.query.get(rid)
+        rep.created_at = utcnow() - timedelta(days=3); rep.last_run_at = utcnow() - timedelta(days=2); db.session.commit()
+        now = utcnow().replace(hour=7, minute=0, second=0, microsecond=0)
+        assert reports.tick(now) == [rid]
+        assert reports.tick(now + timedelta(minutes=30)) == []
+        assert reports.tick(now + timedelta(days=1)) == [rid]
+        assert AtlasReportRun.query.filter_by(report_id=rid).count() == 3
+        # email: not set up -> a clear message, no crash
+        admin.post("/plugins/atlas/admin/reports/%d" % rid, json={"name": "Weekly", "sections": ["summary"], "formats": ["pdf"],
+                                                                  "emails": "boss@example.com", "discord_channel": ""})
+        run2 = admin.post("/plugins/atlas/admin/reports/%d/run" % rid, json={}).get_json()
+        assert "email is not set up" in run2["run"]["status"]
+        assert admin.post("/plugins/atlas/admin/reports/%d/delete" % rid, json={}).get_json()["success"]
+        assert AtlasReportRun.query.filter_by(report_id=rid).count() == 0
+        user = login_as_user(app, name="alice", password="pw123456")
+        assert user.get("/plugins/atlas/admin/reports").status_code in (302, 403)
+
+
+def test_schedule_times():
+    from datetime import datetime
+    from CTFd.plugins.atlas import reports
+    from CTFd.plugins.atlas.models import AtlasReport
+    now = datetime(2026, 3, 18, 10, 30)                         # a Wednesday
+    d = AtlasReport(schedule="daily", hour=8)
+    assert reports.last_due(d, now) == datetime(2026, 3, 18, 8) and reports.next_due(d, now) == datetime(2026, 3, 19, 8)
+    w = AtlasReport(schedule="weekly", hour=12, weekday=0)       # Mondays 12:00
+    assert reports.last_due(w, now) == datetime(2026, 3, 16, 12)
+    m = AtlasReport(schedule="monthly", hour=9, monthday=25)
+    assert reports.last_due(m, now) == datetime(2026, 2, 25, 9) and reports.next_due(m, now) == datetime(2026, 3, 25, 9)
+    assert reports.last_due(AtlasReport(schedule="manual"), now) is None

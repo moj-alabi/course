@@ -73,7 +73,7 @@ CTFd.plugin.run(function () {
     call("GET", BASE + cid).then(function (d) { QS = d.questions || []; HINTS = d.hints || []; render(); });
   }
   function render() {
-    if (!QS.length) { list.innerHTML = '<p class="text-muted mb-0">No questions yet. Students only see the flag box.</p>'; return; }
+    if (!QS.length) { list.innerHTML = '<p class="text-muted mb-0">No questions yet. Users only see the flag box.</p>'; return; }
     list.innerHTML = QS.map(function (q, i) {
       var detail = q.kind === "text" ? "Accepts: " + q.accepted.map(esc).join(", ") + (q.case_sensitive ? " (case-sensitive)" : "")
         : q.options.map(function (o, j) { return (q.correct.indexOf(j) >= 0 ? "<strong>&#10003; " : "") + esc(o) + (q.correct.indexOf(j) >= 0 ? "</strong>" : ""); }).join(" &middot; ");
@@ -171,7 +171,7 @@ CTFd.plugin.run(function () {
     if ((i = t.getAttribute("data-edit")) !== null) { open(QS[+i]); return; }
     if ((i = t.getAttribute("data-del")) !== null) {
       var q = QS[+i];
-      if (!confirm("Delete Q" + (+i + 1) + "?" + (q.solved_by ? "\n\nThe points " + q.solved_by + " student(s) earned for it are removed too." : ""))) return;
+      if (!confirm("Delete Q" + (+i + 1) + "?" + (q.solved_by ? "\n\nThe points " + q.solved_by + " user(s) earned for it are removed too." : ""))) return;
       call("POST", "/plugins/atlas/admin/questions/q/" + q.id + "/delete").then(load); return;
     }
     var up = t.getAttribute("data-up"), down = t.getAttribute("data-down");
@@ -200,7 +200,7 @@ CTFd.plugin.run(function () {
       .then(function (r) { return r.json(); }).then(function (r) {
         if (!r.success) { say(r.error || "Upload failed.", true); return; }
         prev.innerHTML = '<img src="/plugins/atlas/api/art/' + cid + "?v=" + r.version + '" alt="Challenge art">';
-        del.style.display = ""; say("Saved. Students see it now.");
+        del.style.display = ""; say("Saved. Users see it now.");
       }).catch(function () { say("Could not reach the server.", true); });
   };
   del.onclick = function () {

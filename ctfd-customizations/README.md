@@ -11,9 +11,9 @@ This folder holds everything added on top of stock CTFd 3.8.x:
 | Item | Path | What it does |
 |---|---|---|
 | Theme | `themes/sambisa` | The sambisa look. Template fixes are listed at the bottom. |
-| Plugin | `plugins/atlas` | **ATLAS**, an "atlas" challenge type. Students press **Start** and get their own virtual machine or container, cloned from a hypervisor template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
+| Plugin | `plugins/atlas` | **ATLAS**, an "atlas" challenge type. Users press **Start** and get their own virtual machine or container, cloned from a hypervisor template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
 
-No Docker images are used for student machines. Everything goes through the hypervisor's API.
+No Docker images are used for user machines. Everything goes through the hypervisor's API.
 
 ## Quick install on a new Ubuntu server or container
 
@@ -36,11 +36,11 @@ sudo bash setup-ubuntu.sh
 * Run the same two commands again later to update CTFd, the theme and the plugin. Data and secrets are kept.
 * **Workers:** CTFd runs one gunicorn worker per CPU core (at least 2, at most 4), fewer if RAM is short
   (about 250 MB per worker plus about 1 GB for MariaDB, Redis and nginx). Each gevent worker serves many
-  students at once; more workers let CTFd use more cores. Choose your own number with
+  users at once; more workers let CTFd use more cores. Choose your own number with
   `sudo CTFD_WORKERS=6 bash setup-ubuntu.sh`; it is saved and reused on later runs. Several workers are
   safe: they share the database, Redis and the fixed `SECRET_KEY`, and ATLAS's background jobs claim each
   machine in the database so two workers never act on the same one.
-* Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class (2 workers). For 50+ students at once,
+* Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class (2 workers). For 50+ users at once,
   4 vCPU and 4 GB (4 workers).
 
 After it finishes: complete the CTFd setup page with the default theme, then pick **sambisa** under
@@ -69,15 +69,15 @@ Exact commands for our hypervisor are in the **private setup notes** (not in thi
   ATLAS reads the VM's IP address through the agent.
 * **Container templates:** the container must get an IPv4 address by DHCP (or a static one baked in).
 * Convert each one to a template. Only templates show up in the challenge's template picker.
-* Put the student machines on an isolated network (own VLAN or virtual network) that your VPN can reach.
-  Students must not be able to reach CTFd, the hypervisor's management network, or each other.
+* Put the user machines on an isolated network (own VLAN or virtual network) that your VPN can reach.
+  Users must not be able to reach CTFd, the hypervisor's management network, or each other.
   Use the hypervisor's firewall or your switch for that. ATLAS does not do network isolation.
 
 ### 2.2 Pool, service account and API token
 
 Create on the hypervisor:
 
-1. A **pool** for student machines (for example `ctf-students`). Every clone goes in it.
+1. A **pool** for user machines (for example `ctf-students`). Every clone goes in it.
 2. A **service account** for CTFd and an **API token** for it. Save the token secret; it is shown once.
 3. **Permissions**, as narrow as possible, given to the account and to the token:
    * on the pool: create, clone, start/stop, delete, change hardware and options, read status;
@@ -98,8 +98,8 @@ ATLAS is tested against a built-in mock, so test once, by hand, against the real
 2. Save. The page should say the settings look complete.
 3. Create an "atlas" challenge. The **template** dropdown must list your templates. If it is
    empty, the token cannot read the templates.
-4. Log in as a test student, press **Start machine**. If it fails, the admin page shows the exact
-   hypervisor error in the *Detail* column (students only see a generic message).
+4. Log in as a test user, press **Start machine**. If it fails, the admin page shows the exact
+   hypervisor error in the *Detail* column (users only see a generic message).
 
 ## 3. Configure CTFd
 
@@ -109,7 +109,7 @@ Open **Admin > ATLAS** and fill in **Connection and settings**:
 2. Press **Test connection and load pools**. It shows the hypervisor version and fills the **Pool**
    dropdown with the pools the token can see. If the list is empty, the token cannot read pools.
 3. Pick the pool, adjust the limits if you like, and press **Save settings**.
-   The green "Settings look complete" banner means students can start machines.
+   The green "Settings look complete" banner means users can start machines.
 
 How settings are stored:
 
@@ -128,10 +128,10 @@ How settings are stored:
 | Verify TLS, CA bundle | Keep verification on. Point the CA bundle at your lab CA if the hypervisor uses one. |
 | Pool | Every clone goes in this pool. Only machines in it are ever deleted. |
 | Name prefix | Clone names start with this (default `ctfd`). Only machines with this prefix are ever deleted. |
-| VM ID from / to | Optional range of VM IDs for students. |
+| VM ID from / to | Optional range of VM IDs for users. |
 | Full clones, storage | Linked clones are the default (fast, small). They need storage that supports them, such as ZFS, LVM-thin or Ceph. |
 | Only hand out IPs in | Optional CIDRs. Addresses outside them are ignored. |
-| Running per student/team | Default 2. |
+| Running per user/team | Default 2. |
 | Running in total | Default 50. Sized to protect your hypervisor. |
 | Minutes per extension | Default 20. |
 | Start timeout | Seconds to wait for clone, boot and an IP (default 300). |
@@ -144,7 +144,7 @@ CTFd behind a Cloudflare tunnel:
   Rate limits and logs depend on it. Check Admin > Submissions or the logs show real IPs, not the tunnel's.
 * Set a fixed `SECRET_KEY` if you run more than one worker.
 * Run CTFd with gunicorn (the stock Docker setup does), not `python serve.py`.
-* The page `/register` is public. Turn on email verification and, if your students share an email
+* The page `/register` is public. Turn on email verification and, if your users share an email
   domain, restrict registration to it (Admin > Config > Accounts). The machines are only reachable
   over your VPN, but anyone who registers could otherwise start machines and use up capacity.
   The per-account and total limits are your safety net.
@@ -216,9 +216,14 @@ and not the proxy's. You can also set the webhooks as environment variables
 ### Submissions and statistics
 * **Admin > Submissions** has a **Question answers** tab next to the final flags (answers to questions inside
   ATLAS challenges: answer given, result, points, IP; All / Correct / Incorrect; search; Download CSV).
-* **Admin > Statistics** has tabs: Overview (the platform's own page), Players, Geolocation, Map, IP addresses
-  (by player or by address, sortable, filters), Player lookup (search a name, email or IP and see every action
-  with its IP and location), Solves & timing (with a solves calendar) and Logins. Locations come from IP addresses and the city database bundled with the platform
+* **Admin > Statistics** has tabs: Overview (new charts; the platform's own page is kept, closed, at the bottom),
+  Users, Geolocation (world map plus country and city tables), IP addresses (by user or by address, sortable,
+  filters), User lookup (search a name, email or IP and see every action with its IP and location), Solves &
+  timing (with a solves calendar), Logins and Reports.
+* **Exports:** every Statistics tab has PDF, CSV and Print buttons; every table has a CSV button.
+* **Reports** (Statistics > Reports): choose results, a period and PDF and/or CSV; download now, or save with a
+  daily, weekly or monthly schedule and send to a Discord channel and/or email (SMTP set in Admin > Config >
+  Email; Mailgun cannot send attachments). The last 10 files per report are kept. Locations come from IP addresses and the city database bundled with the platform
   (no outside service). Private addresses (VPN, LAN) cannot be located. Times are UTC.
 * Every login, failed login and registration is stored (table `atlas_logins`) with IP, country, city and browser,
   from the day version 1.1.0 is installed, plus one **visit** per player per day when they use the site while
@@ -240,14 +245,14 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
 1. **Admin > Challenges > Create > "atlas"**.
 2. Pick the **The hypervisor template** (listed live from the hypervisor). Set the service port, lifetime and how
    many extensions are allowed. For a web challenge, set **Link type** (`http` or `https`) and
-   **Path** (for example `/DVWA`): students then get a clickable `http://<ip>/DVWA` (the port is added
+   **Path** (for example `/DVWA`): users then get a clickable `http://<ip>/DVWA` (the port is added
    when it is not the default 80/443). Instructions can use `{ip}`, `{port}`, `{path}` and `{url}`,
    for example `ssh student@{ip} -p {port}` or `Log in at {url} as admin / password`.
 3. Add a flag the usual way, then set the challenge to visible.
-4. Students open the challenge and press **Start machine**. While it boots they see a spinner, a running
+4. Users open the challenge and press **Start machine**. While it boots they see a spinner, a running
    timer and "This can take a few minutes". When it is ready they get one line: the address, **Copy**, the
    time left, **Extend** and **Stop**. Machines are destroyed on stop or expiry.
-### What students see on a lab challenge
+### What users see on a lab challenge
 * A line with the **challenge art** (a small picture; upload it in the challenge's **Art** tab, PNG/JPEG/GIF/WebP
   up to 512 KB, square works best; without one a default tile is shown), the **challenge name**, its
   **difficulty** (the challenge tag that matches a difficulty, e.g. EASY, coloured green to purple) and the
@@ -257,14 +262,14 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
   Extend and Stop.
 * **How to connect** (click to show the steps):
   1. *Own computer over the VPN*: a **VPN config** download button. Upload the file in **Admin > ATLAS > How
-     students connect** (one shared `.ovpn`, WireGuard `.conf` or `.zip`, up to 256 KB; only logged-in players
+     users connect** (one shared `.ovpn`, WireGuard `.conf` or `.zip`, up to 256 KB; only logged-in players
      can download it, and each download is in the event log).
   2. *Or the attack box*: **Open SLCA Connect** goes to `https://practice.sheflabs.com` (name and address are
      settings; type `none` to hide it), a browser box with the tools installed, no VPN needed.
   Optional extra notes appear under the steps. The panel only shows the options you have set up.
 * Questions can be answered in any order, and the final flag can be submitted at any time, before or after
   the questions.
-* Planned: generate a browser connection (Guacamole) to the student's own attack machine automatically and
+* Planned: generate a browser connection (Guacamole) to the user's own attack machine automatically and
   show it on the challenge. Not built yet.
 
 ### Editing a lab challenge
@@ -277,13 +282,13 @@ required field in another tab is empty, that tab opens. The browser remembers th
 ### Time limits and the waiting period
 * **Extensions:** by default each extension adds **20 minutes** and a machine can be extended **2 times**.
   Minutes per extension is in Admin > ATLAS (Limits); the number of extensions is set per challenge.
-* **Waiting period:** when a student presses **Stop**, or the time runs out, that student (or team) waits
+* **Waiting period:** when a user presses **Stop**, or the time runs out, that user (or team) waits
   **30 minutes** before starting a new machine for the same challenge. Other challenges are not affected.
-  The widget shows a countdown and the Start button is disabled until then. This stops students from
+  The widget shows a countdown and the Start button is disabled until then. This stops users from
   getting unlimited time by stopping and restarting.
 * There is no wait when an admin deleted the machine, when it failed to start, or when the hypervisor did not match
   and nothing was deleted. Admin accounts never wait.
-* **Admin override:** Admin > ATLAS > Student machines lists students who are waiting ("N waiting"); press
+* **Admin override:** Admin > ATLAS > User machines lists users who are waiting ("N waiting"); press
   **Allow restart** on the row to let them start again now. Change the length under Limits
   (**Wait before starting again**), or set it to 0 to turn the wait off.
 * Upgrading: these defaults only apply where nothing was saved before. If Admin > ATLAS still shows 60 minutes
@@ -293,15 +298,15 @@ required field in another tab is empty, that tab opens. The browser remembers th
 Open an ATLAS challenge in **Admin > Challenges** and use the **Questions** box under the challenge form.
 **Add question** offers three types:
 * **Multiple choice**: one right option.
-* **Tick all that apply**: the student must tick exactly the right set. No partial credit.
+* **Tick all that apply**: the user must tick exactly the right set. No partial credit.
 * **Answer / flag**: typed answer. List every accepted answer, one per line. Matching ignores case unless
   you tick **Case-sensitive**.
 Each question has its own points. Use the arrows to reorder, **Edit** to change, **Delete** to remove
 (this also takes back the points already given for it). "solved by N" shows how many accounts got it.
-For students, the machine box stays at the top, then the description, then the questions, each with its own
+For users, the machine box stays at the top, then the description, then the questions, each with its own
 small **Submit** button. Attempts are unlimited and wrong answers cost nothing. A right answer gives the
 question's points straight away, as a CTFd award named `Q<n> · <challenge>`, so it counts on the scoreboard.
-The challenge only counts as solved, with its own points, when the student submits the final flag in the
+The challenge only counts as solved, with its own points, when the user submits the final flag in the
 normal flag box. Right answers are never sent to the browser. Every answer, right or wrong, is in the event log.
 ### Tracking progress
 * **"N solves"** (bottom of the challenge) still counts only players who found the **final flag**.
@@ -310,13 +315,13 @@ normal flag box. Right answers are never sent to the browser. Every answer, righ
 * **Your progress** in the challenge header shows the player's points out of the full total (flag + questions),
   how many questions they answered and whether they have the flag. It updates as they answer.
 * In the **challenge list**, each ATLAS challenge with questions has a small completion bar (0-100%).
-* **Admin > ATLAS > Question progress**: a table of every student/team per challenge (questions answered,
+* **Admin > ATLAS > Question progress**: a table of every user/team per challenge (questions answered,
   final flag, points, completion, last activity), filter by challenge, **Download CSV**.
 * The profile **Solves** list shows each question's points and each hint deduction with the time.
 * Hidden or banned accounts are left out of what players see (admins see everyone).
 ### Hints
 Hints are CTFd's normal hints: add them in the challenge's **Hints** tab. Unlocking a hint with a cost deducts
-those points from the student's (or team's) total; ATLAS logs each unlock ("Hint 2 unlocked (-5 points)") and
+those points from the user's (or team's) total; ATLAS logs each unlock ("Hint 2 unlocked (-5 points)") and
 names the deduction `Hint <n> · <challenge>`.
 * **Hints on a question:** in the question editor, tick the hints that belong to that question under
   **Hints shown with this question**. They then appear as a small hint button inside that question
@@ -327,7 +332,7 @@ The plugin had other names in earlier versions. On first start, ATLAS renames th
 old tables and turns existing challenges of the old type into "atlas" challenges, keeping machines, questions,
 settings and the event log. `install.sh` removes the old plugin folders so two versions do not load at once.
 The admin page is now `/plugins/atlas/admin` (Admin > ATLAS).
-### Monitoring (Admin > ATLAS > Student machines)
+### Monitoring (Admin > ATLAS > User machines)
 
 * Counts of running, starting, stopping and needs-attention machines, refreshed every 10 seconds.
 * One row per machine: who started it (and their team), challenge, VM ID, name, node, IP, CTFd's status,
@@ -350,9 +355,9 @@ Every step is recorded for troubleshooting:
 * **Changes:** extended, admin edit, admin delete, removed from CTFd, leftover deleted or refused,
   settings changed, connection test failed.
 
-Each row shows the time, the level (info, warning or error) and what happened. It also shows the **student
+Each row shows the time, the level (info, warning or error) and what happened. It also shows the **user
 and team** the machine belongs to, the **challenge**, the machine (instance #, VM ID, node), and **who
-triggered it**: the student, an admin, or the system (expiry, background start), with their IP. Names are copied into the log, so it
+triggered it**: the user, an admin, or the system (expiry, background start), with their IP. Names are copied into the log, so it
 still reads correctly after a user or challenge is deleted.
 
 * Errors carry the full detail. Click a row to expand it. The log scrolls inside its own box
@@ -371,12 +376,12 @@ Your pool can safely hold other VMs. CTFd only ever stops or deletes the exact V
 
 * Every clone gets a random **CTFd instance ID**, written into its description on the hypervisor
   (`ctfd-instance: 3f9c...`) and stored in CTFd. Don't edit that line in the hypervisor.
-* Before any stop or delete (student Stop, expiry, admin Delete, leftover cleanup, challenge deletion),
+* Before any stop or delete (user Stop, expiry, admin Delete, leftover cleanup, challenge deletion),
   CTFd re-reads the VM from the hypervisor and checks **all** of: VM ID, exact name, node, the configured pool,
   not a template, and the instance ID in the description. It checks again right before the delete call.
 * If anything differs (renamed, moved, VM ID reused by someone else, description edited), **nothing is
   touched**. The row turns red ("needs attention") with the exact reason, and it is never retried
-  automatically. The student can start a fresh machine.
+  automatically. The user can start a fresh machine.
 * Leftover cleanup never lists a VM without a CTFd instance ID, so other VMs in the pool are invisible to it.
   It deletes only the rows you tick, re-checking each.
 * VM IDs are recorded only after the hypervisor accepts the clone, so a failed start never points at someone else's VM.
@@ -384,19 +389,19 @@ Your pool can safely hold other VMs. CTFd only ever stops or deletes the exact V
 * One live machine per account per challenge is enforced by the database. Per-account and global caps apply.
 * In team mode a machine belongs to the team. Any teammate sees it and can extend it, but only the
   teammate who started it, or an admin, can stop and delete it.
-* Students never see the VM ID, node or hypervisor error text.
+* Users never see the VM ID, node or hypervisor error text.
 
 The token still needs read access to the machines in the pool (to read that description).
 
 ## 6. Known limits
 
-* **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
+* **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (83 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (86 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
-* The theme loads avatar images from `api.dicebear.com`. Students' browsers need internet access for those.
+* The theme loads avatar images from `api.dicebear.com`. Users' browsers need internet access for those.
 * Run the tests: `PYTHONPATH=. pytest CTFd/plugins/atlas/tests -q` from the CTFd folder
   (needs `pip install pytest`).
 
@@ -449,7 +454,7 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
    worker through its live connection, and pages took up to 28 s in testing (0.2 s with gevent). CTFd's
    Docker setup already uses gevent. If you start gunicorn yourself, add `--worker-class gevent`.
 14. **Admin accounts don't count.** Admins are hidden by default, so an admin's solves are stored and show on
-   the admin's own profile, but not in public solve counts or on the scoreboard. Test with a student account.
+   the admin's own profile, but not in public solve counts or on the scoreboard. Test with a user account.
 15. **Smaller sizing.** The base font size is 14px instead of 16px (set in `base.html`), so everything is a
    little smaller and more of a challenge fits on screen. The challenge list is narrower, so the challenge pane is wider.
 16. **Collapsible challenge list.** On the challenges page a small tab on the edge of the list (« / ») hides the
@@ -478,4 +483,4 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
 
    The key lives in the profile templates and `templates/macros/profile_extras.html`, not in the built JS.
    Theme JS is cached by browsers for an hour, so changed built files get new names in `static/manifest.json`.
-   If you edit a built file by hand, rename it too, or students' browsers keep the old copy.
+   If you edit a built file by hand, rename it too, or users' browsers keep the old copy.

@@ -2,10 +2,10 @@
 Questions inside an ATLAS challenge.
 
 * Each question has its own points, given (as a CTF award, so the scoreboard counts it)
-  the first time a student / team answers it correctly. Unlimited attempts, no penalty.
+  the first time a user / team answers it correctly. Unlimited attempts, no penalty.
 * The challenge's own flag still completes the challenge. Without it the challenge is not
-  solved and the student keeps only the question points.
-* Right answers never leave the server; students only see "correct" / "wrong".
+  solved and the user keeps only the question points.
+* Right answers never leave the server; users only see "correct" / "wrong".
 """
 import json
 
@@ -178,7 +178,7 @@ def _solved_ids(challenge_id, account_id):
 
 
 def student_view(challenge_id, account_id, user=None):
-    """What a student may see: never the answers."""
+    """What a user may see: never the answers."""
     hints = hints_for_player(challenge_id, user)
     solved = _solved_ids(challenge_id, account_id)
     tries = dict(db.session.query(AtlasAnswer.question_id, db.func.count(AtlasAnswer.id))

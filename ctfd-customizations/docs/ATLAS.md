@@ -1,9 +1,9 @@
 # ShefLabs CTF and ATLAS: the complete guide
 
 **ATLAS** (Automated Training Lab Allocation System) turns a CTF platform into a hands-on training lab. Each
-student presses **Start machine** on a challenge and gets their own virtual machine or container, cloned from a
+user presses **Start machine** on a challenge and gets their own virtual machine or container, cloned from a
 template on the academy's own hypervisor, for a limited time. Challenges can hold several questions as well as
-the final flag, so a lab can walk a student through an investigation step by step. Together with the
+the final flag, so a lab can walk a user through an investigation step by step. Together with the
 **sambisa** theme it runs as **ShefLabs CTF**.
 
 It is built on CTFd 3.8 without changing any CTFd files: the theme and the plugin are added on top, so CTFd can
@@ -35,8 +35,8 @@ Every module ends with something to do on a real machine.
 A standard CTF platform is good at handing out a challenge, checking a flag and keeping score, but every player
 gets the same static challenge. A lab course needs more:
 
-* **A machine of your own.** A student investigating a web server or running an attack must not trip over
-  another student's changes, and a broken machine must be replaceable in seconds.
+* **A machine of your own.** A user investigating a web server or running an attack must not trip over
+  another user's changes, and a broken machine must be replaceable in seconds.
 * **The academy's own hardware.** The labs run on SLCA's hypervisor, not on a cloud service and not in Docker
   containers, so the lab machines are real VMs and containers built from the academy's templates.
 * **Guided learning, not only a final flag.** A lab is a sequence of findings ("which port does SSH use?",
@@ -44,7 +44,7 @@ gets the same static challenge. A lab course needs more:
 * **Fair use of limited capacity.** A class shares one hypervisor, so machines must expire, extensions must be
   limited, and nobody may hold a machine forever by restarting it.
 * **Something the academy can put its name on.** The platform should look like ShefLabs, not like a third-party
-  product, and should never expose the infrastructure behind it to students.
+  product, and should never expose the infrastructure behind it to users.
 
 ### How it was built
 
@@ -55,7 +55,7 @@ round. The main steps:
 
 1. **A theme that works.** The sambisa theme did not work with CTFd 3.8 as delivered. It was repaired first,
    then extended (rankings, insights, timelines, home page with the showcase video).
-2. **One machine per student.** A plugin that clones a template on the hypervisor when a student presses Start,
+2. **One machine per user.** A plugin that clones a template on the hypervisor when a user presses Start,
    shows the address, and deletes the machine when it is stopped or expires. From the start it was designed to
    be safe on a shared hypervisor: it only ever deletes the exact machine it created (section 6).
 3. **One-command install**, so a fresh Ubuntu server becomes a production CTF in minutes.
@@ -64,12 +64,14 @@ round. The main steps:
    Automated Training Lab Allocation System, which says what it does.
 6. **Fair time limits**: extensions of 20 minutes, at most twice, then a 30 minute wait before restarting the
    same lab; organisers can override.
-7. **White label and no infrastructure on show**: students see "hypervisor" nowhere, never a product name, VM ID
+7. **White label and no infrastructure on show**: users see "hypervisor" nowhere, never a product name, VM ID
    or node, and the pages say "Powered by ShefLabs CTF".
 8. **Teaching feedback**: progress bars, question tracking for teachers, rankings by player, institution and
-   country, a radar of strengths, and per-student insights.
+   country, a radar of strengths, and per-user insights.
 9. **Reaching people**: share pages for social media and Discord channels for the leaderboard, activity and
    security events.
+11. **Reporting**: every result exportable as PDF or CSV, and scheduled reports sent to Discord or by email;
+   clearer Overview charts.
 10. **Seeing the whole event**: question answers next to final flags in Submissions, and statistics tabs for
    players, geolocation, a world map, IP addresses, solve timings and logins, with a login calendar for every
    player.
@@ -79,7 +81,7 @@ round. The main steps:
 ## 2. How it fits together
 
 ```
- Students' browsers                         Organisers
+ Users' browsers                         Organisers
         |                                       |
         v                                       v
   Cloudflare tunnel or your proxy  --->  nginx (port 80)
@@ -93,15 +95,15 @@ round. The main steps:
                                  |
                                  |  hypervisor API (token, one pool only)
                                  v
-                          Hypervisor: templates --clone--> student machines
+                          Hypervisor: templates --clone--> user machines
                                                      (isolated lab network)
                                                               ^
-                    Students reach their machine over the VPN, |
+                    Users reach their machine over the VPN, |
                     or from the SLCA Connect attack box -------+
 ```
 
 * Everything runs in Docker on one Ubuntu server: CTFd, MariaDB, Redis and nginx (set up by `setup-ubuntu.sh`).
-  Student machines are never Docker containers; they are VMs or containers on the hypervisor.
+  User machines are never Docker containers; they are VMs or containers on the hypervisor.
 * ATLAS talks to the hypervisor through its API with a token that can only touch one pool, the listed
   templates and their storage.
 * Several CTFd worker processes share the database and Redis. ATLAS's background jobs (starting machines,
@@ -130,7 +132,7 @@ round. The main steps:
 ### Time limits
 
 A machine lasts the challenge's lifetime (for example 60 minutes), can be extended by 20 minutes twice, and is
-deleted when stopped or expired. After that, the student waits 30 minutes before starting the same challenge's
+deleted when stopped or expired. After that, the user waits 30 minutes before starting the same challenge's
 machine again. Other challenges are not affected. All of these are settings.
 
 ### Rankings and profiles
@@ -157,13 +159,13 @@ machine again. Other challenges are not affected. All of these are settings.
 ### 4.1 Admin > ATLAS
 
 * **Connection and settings**: hypervisor URL and token, pool, name prefix, VM ID range, clone type, storage,
-  allowed IP ranges, limits (machines per student and in total, minutes per extension, start timeout, waiting
-  period, log retention), how students connect (attack box name and address, VPN file, notes), sharing and
+  allowed IP ranges, limits (machines per user and in total, minutes per extension, start timeout, waiting
+  period, log retention), how users connect (attack box name and address, VPN file, notes), sharing and
   Discord. Secrets are stored encrypted and never shown again.
-* **Student machines**: every machine with its owner, challenge, address, what the hypervisor currently reports,
-  time left and extensions. Edit the time left, give back extensions, delete one or many, lift a student's
+* **User machines**: every machine with its owner, challenge, address, what the hypervisor currently reports,
+  time left and extensions. Edit the time left, give back extensions, delete one or many, lift a user's
   waiting period (**Allow restart**), and clean up leftovers after a crash.
-* **Question progress**: per student and challenge, with CSV export.
+* **Question progress**: per user and challenge, with CSV export.
 * **Event log**: every start, stop, extension, answer, hint, setting change and error, with who did it and
   their IP, filterable and exportable.
 
@@ -175,16 +177,17 @@ machine again. Other challenges are not affected. All of these are settings.
 
 | Tab | Shows |
 |---|---|
-| Overview | CTF's own statistics |
-| Players | Totals (active today / week / 30 days, never played, verified, banned), registrations per day, players by country and institution, newest players |
-| Geolocation | Countries and cities players connect from (from IP addresses, using the city database bundled with CTF), compared with their profile country |
-| Map | World map shaded by players or logins, with city dots |
+| Overview | Totals, solves per challenge, solve rate per challenge, right and wrong flags, points per category, score distribution, top 20 (the platform's original page is kept, closed, at the bottom) |
+| Users | Totals (active today / week / 30 days, never played, verified, banned), registrations per day, users by country and institution, newest users |
+| Geolocation | World map shaded by users or logins with city dots, then countries and cities users connect from (from IP addresses, using the city database bundled with CTF), compared with their profile country |
 | IP addresses | By player (each player's addresses, countries, who they share a public address with) or by address (location, accounts, logins, failed logins); sortable columns, country / shared / private filters |
-| Player lookup | Search a name, email or IP: the account, its addresses and who else used them, its calendars, and every action (logins, visits, flags, wrong flags, answers, hints, challenges opened, lab machines) with IP and location |
+| User lookup | Search a name, email or IP: the account, its addresses and who else used them, its calendars, and every action (logins, visits, flags, wrong flags, answers, hints, challenges opened, lab machines) with IP and location |
 | Solves & timing | Solves calendar (flags, answers or both); solves per day and hour; per challenge: solves, solve rate, first blood, average/median/fastest time to solve, wrong flags, answers |
+| Reports | Export results as PDF or CSV now, or save reports that run daily, weekly or monthly and go to Discord and/or email (see 4.7) |
 | Logins | Online today, login totals, visits, a calendar of logins and visits (GitHub-style heatmap), day-and-hour grid, failed logins by address and name, latest logins; one player at a time if you type a name |
 
-Addresses on private networks (VPN, LAN) cannot be located and are not flagged as shared. All times are UTC.
+Every tab has **PDF**, **CSV** and **Print** buttons at the top right, and every table has its own **CSV**
+button. Addresses on private networks (VPN, LAN) cannot be located and are not flagged as shared. All times are UTC.
 
 **How logins are counted.** Players stay logged in for up to 7 days, so many days have no password login.
 ATLAS stores each login, registration and failed login, and one **visit** for the first time each day a player
@@ -233,6 +236,16 @@ Three optional channels, each with its own webhook:
 Messages are sent in the background and can never ping anyone. Admin and hidden accounts are left out of the
 activity channel.
 
+### 4.7 Reports
+
+Admin > Statistics > Reports. Pick the results (summary, rankings, institutions and countries, challenges, flag
+submissions, question answers, users, geolocation, IP addresses, logins, lab machines, event log), a period for
+dated results and the formats (PDF and/or CSV). Then either **Download now**, or save the report with a
+schedule (daily, weekly or monthly at an hour, UTC) and where to send it: a Discord channel (the file is
+attached) and/or email addresses (through the SMTP server in Admin > Config > Email). Each run is kept for
+download (the last 10 per report) with its result. PDFs are produced by ATLAS itself (`pdf.py`), with no extra
+software on the server.
+
 ---
 
 ## 5. Data ATLAS keeps
@@ -248,6 +261,7 @@ All in CTFd's database, in tables starting with `atlas_`:
 | `atlas_art` | Challenge pictures |
 | `atlas_kv` | Small shared state between workers (leaderboard schedule) |
 | `atlas_logins` | Every login, failed login, registration and daily visit: account, name used, IP address, country, city, browser, time |
+| `atlas_reports`, `atlas_report_runs` | Saved reports (results, period, formats, schedule, where to send) and the files they produced |
 
 Settings are in CTFd's `config` table with keys starting `proxmox_` (kept from the first version so upgrades
 need no migration). Points are CTFd's own solves and awards.
@@ -261,9 +275,9 @@ The pool may hold other machines; ATLAS only ever stops or deletes the exact mac
 * Each clone carries a random instance ID in its description. Before any delete, ATLAS re-reads the machine and
   checks the VM ID, exact name, node, pool, that it is not a template, and the instance ID. If anything differs,
   nothing is touched and the row is flagged for an admin.
-* VM IDs are recorded only after the hypervisor accepts the clone. One live machine per student per challenge is
-  enforced by the database, plus per-student and total caps.
-* Students never see VM IDs, nodes, templates or hypervisor errors. Right answers are never sent to the browser.
+* VM IDs are recorded only after the hypervisor accepts the clone. One live machine per user per challenge is
+  enforced by the database, plus per-user and total caps.
+* Users never see VM IDs, nodes, templates or hypervisor errors. Right answers are never sent to the browser.
 * Secrets (hypervisor token, Discord webhooks) are encrypted with a key derived from `SECRET_KEY` and never
   sent back to the browser; the token is scrubbed from logs.
 * Share pages and Discord messages contain nothing that helps solve a challenge.
@@ -290,6 +304,8 @@ ctfd-customizations/
     notify.py            Discord messages
     stats.py             Admin > Statistics tabs, player lookup, calendars, visits, question submissions
     geo.py               IP address -> country, city, coordinates (bundled city database)
+    reports.py           report sections, PDF/CSV files, schedule, Discord and email delivery
+    pdf.py               small PDF writer for reports (no extra software)
     branding.py          white label
     config.py            settings (environment > admin page > default), secret encryption
     events.py            event log
@@ -309,11 +325,11 @@ Run the tests from the CTFd folder: `PYTHONPATH=. pytest CTFd/plugins/atlas/test
 
 ## 8. Known limits and plans
 
-* Flags are the same for every student. Per-student flags would need ATLAS to write a flag into each clone.
+* Flags are the same for every user. Per-user flags would need ATLAS to write a flag into each clone.
 * ATLAS is tested against a built-in mock hypervisor and in the browser; check it once against the real
   hypervisor before a class (README section 2.3).
-* Network isolation of student machines is the hypervisor's and the network's job, not ATLAS's.
-* Planned: a browser connection (Guacamole) to each student's own attack machine, created automatically.
+* Network isolation of user machines is the hypervisor's and the network's job, not ATLAS's.
+* Planned: a browser connection (Guacamole) to each user's own attack machine, created automatically.
 
 ---
 

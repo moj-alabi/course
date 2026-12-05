@@ -1,7 +1,7 @@
 """
 Event log for troubleshooting. Every lifecycle step, failure and admin action is stored with:
   who the machine belongs to (user, team/account), the challenge, the instance / VM,
-  and who triggered the event (student, admin or the system) with their IP.
+  and who triggered the event (user, admin or the system) with their IP.
 Names are copied into the row so the log still reads correctly after a user or challenge is deleted.
 """
 import logging
@@ -43,7 +43,7 @@ def _actor():
         return "system", None, None, None
     if user is None:
         return "anonymous", None, None, ip
-    return ("admin" if is_admin() else "student"), user.id, user.name, ip
+    return ("admin" if is_admin() else "user"), user.id, user.name, ip
 
 
 def record(action, message, level="info", inst=None, challenge=None, user=None, detail=None,

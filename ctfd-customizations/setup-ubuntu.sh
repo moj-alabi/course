@@ -121,7 +121,7 @@ add_secret DB_ROOT_PASSWORD
 get_secret() { grep -m1 "^$1=" "$SECRETS_FILE" | cut -d= -f2-; }
 
 # ---------------------------------------------------------------- workers
-# Each gevent worker serves many students at once; more workers use more CPU cores.
+# Each gevent worker serves many users at once; more workers use more CPU cores.
 # About 250 MB RAM per worker, plus about 1 GB for MariaDB, Redis and nginx.
 MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
 if [ -n "${CTFD_WORKERS:-}" ]; then
@@ -239,7 +239,7 @@ cat <<EOF
    1. Finish the CTFd setup page. Leave the theme as "core" during setup.
    2. Admin > Config > Theme: choose "sambisa".
    3. Admin > Config > Accounts: turn on email verification / restrict
-      registration to your students' email domain (the site is public).
+      registration to your users' email domain (the site is public).
    4. Admin > ATLAS: enter the hypervisor URL and API token, press
       "Test connection and load pools", pick the pool, Save.
       For TLS, copy the hypervisor's CA certificate to

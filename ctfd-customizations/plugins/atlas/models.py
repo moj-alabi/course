@@ -19,21 +19,21 @@ class ProxmoxChallenge(Challenges):
         db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"),
         primary_key=True)
 
-    # Which Hypervisor template to clone for each student
+    # Which Hypervisor template to clone for each user
     guest_type = db.Column(db.String(8), default="qemu")   # qemu | lxc
     template_node = db.Column(db.String(64))
     template_vmid = db.Column(db.Integer)
     template_name = db.Column(db.String(128))
 
-    # What the student connects to
+    # What the user connects to
     service_port = db.Column(db.Integer, default=22)
     service_label = db.Column(db.String(64), default="SSH")
-    # Optional web address shown to students, e.g. scheme "http" + path "/DVWA"
+    # Optional web address shown to users, e.g. scheme "http" + path "/DVWA"
     # gives http://<ip>/DVWA. Empty scheme = show ip:port only.
     service_scheme = db.Column(db.String(8), default="")
     service_path = db.Column(db.String(255), default="")
     connection_hint = db.Column(db.Text)  # e.g. "ssh student@<ip>, password: ..."
-    os_label = db.Column(db.String(64), default="")   # shown to students, e.g. "Ubuntu Linux 22.04"
+    os_label = db.Column(db.String(64), default="")   # shown to users, e.g. "Ubuntu Linux 22.04"
 
     ttl_minutes = db.Column(db.Integer, default=120)
     max_renewals = db.Column(db.Integer, default=2)
@@ -71,7 +71,7 @@ class ProxmoxInstance(db.Model):
     running_at = db.Column(db.DateTime)   # when it first became reachable
     ended_at = db.Column(db.DateTime)     # when CTF stopped tracking it (stopped, expired, failed, ...)
     renewals = db.Column(db.Integer, default=0)
-    # Set when the machine ends by the student's Stop or by running out of time: the same
+    # Set when the machine ends by the user's Stop or by running out of time: the same
     # account cannot start this challenge's machine again before then. An admin can clear it.
     cooldown_until = db.Column(db.DateTime, nullable=True)
 
@@ -98,7 +98,7 @@ class ProxmoxEvent(db.Model):
     detail = db.Column(db.Text)
 
     # who triggered it
-    actor_kind = db.Column(db.String(10))      # student | admin | system | anonymous
+    actor_kind = db.Column(db.String(10))      # user | admin | system | anonymous
     actor_id = db.Column(db.Integer)
     actor_name = db.Column(db.String(128))
     actor_ip = db.Column(db.String(46))
@@ -121,7 +121,7 @@ class AtlasQuestion(db.Model):
     kind:    "choice" (pick one), "multi" (tick all that apply) or "text" (type an answer/flag)
     options: JSON list of option texts (choice / multi)
     answer:  JSON. choice: index of the right option; multi: list of right indices;
-             text: list of accepted answers. Never sent to students.
+             text: list of accepted answers. Never sent to users.
     """
     __tablename__ = "atlas_questions"
 
@@ -138,7 +138,7 @@ class AtlasQuestion(db.Model):
 
 
 class AtlasAnswer(db.Model):
-    """Every answer a student submits to a question (right or wrong)."""
+    """Every answer a user submits to a question (right or wrong)."""
     __tablename__ = "atlas_answers"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -197,3 +197,38 @@ class AtlasLogin(db.Model):
     city = db.Column(db.String(128))
     user_agent = db.Column(db.String(256))
     date = db.Column(db.DateTime, default=utcnow, index=True)
+
+
+class AtlasReport(db.Model):
+    """A saved report: which results to include, in which formats, when to run it and where to send it."""
+    __tablename__ = "atlas_reports"
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    sections = db.Column(db.Text, nullable=False, default="[]")      # JSON list of section keys
+    period = db.Column(db.String(8), nullable=False, default="7d")    # 1d | 7d | 30d | all
+    formats = db.Column(db.String(16), nullable=False, default="pdf")  # "pdf", "csv" or "pdf,csv"
+    schedule = db.Column(db.String(8), nullable=False, default="manual")  # manual | daily | weekly | monthly
+    hour = db.Column(db.Integer, nullable=False, default=8)           # UTC
+    weekday = db.Column(db.Integer, nullable=False, default=0)        # 0 = Monday
+    monthday = db.Column(db.Integer, nullable=False, default=1)       # 1-28
+    discord_channel = db.Column(db.String(16), default="")            # "" | leaderboard | activity | security
+    emails = db.Column(db.Text, default="")                           # comma separated
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    last_run_at = db.Column(db.DateTime)
+    last_status = db.Column(db.String(300))
+
+
+class AtlasReportRun(db.Model):
+    """One generated report file (kept for download; the oldest are removed)."""
+    __tablename__ = "atlas_report_runs"
+    id = db.Column(db.Integer, primary_key=True)
+    report_id = db.Column(db.Integer, index=True)                     # NULL for a one-off download
+    name = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime, default=utcnow, index=True)
+    trigger = db.Column(db.String(16))                                # manual | schedule | download
+    status = db.Column(db.String(300))
+    filename = db.Column(db.String(160))
+    mime = db.Column(db.String(64))
+    size = db.Column(db.Integer)
+    data = db.Column(db.LargeBinary(length=2 ** 24))

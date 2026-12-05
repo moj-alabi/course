@@ -1,8 +1,8 @@
 """
-ATLAS (Automated Training Lab Allocation System): give each student their own LXC container or QEMU VM,
+ATLAS (Automated Training Lab Allocation System): give each user their own LXC container or QEMU VM,
 cloned from a hypervisor template chosen on the challenge.
 """
-__version__ = "1.2.0"   # see ctfd-customizations/CHANGELOG.md
+__version__ = "1.2.1"   # see ctfd-customizations/CHANGELOG.md
 
 import contextlib
 import hashlib
@@ -69,7 +69,7 @@ def _store_clean(challenge, data):
 
 
 def clean_path(value, exc):
-    """A path on the student's machine, like /DVWA or /app/login.php?x=1. Never another host."""
+    """A path on the user's machine, like /DVWA or /app/login.php?x=1. Never another host."""
     p = str(value).strip()
     if not p.startswith("/"):
         p = "/" + p
@@ -267,3 +267,5 @@ def load(app):
     service.start_reaper(app)
     from . import notify
     notify.start_leaderboard_thread(app)
+    from . import reports
+    reports.start_thread(app)

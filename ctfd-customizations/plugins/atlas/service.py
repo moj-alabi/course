@@ -70,7 +70,7 @@ def cooldown_left(account_id, challenge_id):
 
 
 def set_cooldown(instance_id):
-    """Start the wait after a machine ends by the student's Stop or by expiry."""
+    """Start the wait after a machine ends by the user's Stop or by expiry."""
     minutes = settings.cooldown_minutes
     if minutes <= 0:
         return
@@ -426,7 +426,7 @@ def destroy_instance(instance_id, final_status="stopped"):
         inst.status = "attention"
         inst.active_key = None
         inst.ended_at = inst.ended_at or utcnow()
-        inst.cooldown_until = None   # not the student's doing: they may start a new machine now
+        inst.cooldown_until = None   # not the user's doing: they may start a new machine now
         inst.error = str(exc)[:900]
         db.session.commit()
         events.record("delete_refused", "Did not delete VM %s: the hypervisor no longer matches what CTF created" % inst.vmid,

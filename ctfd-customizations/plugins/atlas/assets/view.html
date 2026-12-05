@@ -56,7 +56,7 @@
     {%- set lf_level.rank = (lf_levels.index(tl) + 1) if tl in lf_levels else ((lf_common.index(tl) // 2) + 1) -%}
   {%- endif -%}
 {%- endfor -%}
-{#- Only the family is shown to students: Linux or Windows -#}
+{#- Only the family is shown to users: Linux or Windows -#}
 {%- set lf_os = 'Windows' if 'windows' in (challenge.os_label or '') | lower else 'Linux' -%}
 {%- set lf_art = atlas_art_version(challenge.id) if atlas_art_version is defined else 0 -%}
 {%- set lf_conn = atlas_connect() if atlas_connect is defined else {} -%}
