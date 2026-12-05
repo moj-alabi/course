@@ -11,9 +11,9 @@
 	<label>Value:<br><small class="form-text text-muted">Points for solving this challenge.</small></label>
 	<input type="number" class="form-control" name="value" placeholder="Enter value" required>
 </div>
-{% include "plugins/labforge/templates/pve_fields.html" %}
+{% include "plugins/atlas/templates/pve_fields.html" %}
 <div class="alert alert-info">Questions (multiple choice, tick all that apply, typed answers) are added on the challenge's edit page after you create it.</div>
 {% endblock %}
 {% block type %}
-<input type="hidden" value="labforge" name="type" id="chaltype">
+<input type="hidden" value="atlas" name="type" id="chaltype">
 {% endblock %}

@@ -1,6 +1,6 @@
 // Player widget for Proxmox challenges. Works with any CTFd theme that uses Alpine.
 (function () {
-  var base = (window.init && window.init.urlRoot || "") + "/plugins/labforge/api/";
+  var base = (window.init && window.init.urlRoot || "") + "/plugins/atlas/api/";
   function csrf() { return (window.init && window.init.csrfNonce) || (window.CTFd && CTFd.config && CTFd.config.csrfNonce) || ""; }
 
   function api(method, path, body) {
@@ -113,7 +113,7 @@
 
   function register() {
     Alpine.data("proxmoxInstance", component);
-    Alpine.data("labforgeQuestions", questionsComponent);
+    Alpine.data("atlasQuestions", questionsComponent);
   }
   if (window.Alpine) register(); else document.addEventListener("alpine:init", register);
 })();

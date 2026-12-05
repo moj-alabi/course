@@ -1,11 +1,13 @@
-# CTFd customizations: sambisa theme + LabForge (Proxmox lab machines)
+# CTFd customizations: sambisa theme + ATLAS
+
+ATLAS = **Automated Training Lab Allocation System**: Proxmox lab machines for CTFd challenges.
 
 This folder holds everything added on top of stock CTFd 3.8.x:
 
 | Item | Path | What it does |
 |---|---|---|
 | Theme | `themes/sambisa` | The sambisa look. Template fixes are listed at the bottom. |
-| Plugin | `plugins/labforge` | **LabForge**, a "labforge" challenge type. Students press **Start** and get their own QEMU VM or LXC container, cloned from a Proxmox template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
+| Plugin | `plugins/atlas` | **ATLAS**, an "atlas" challenge type. Students press **Start** and get their own QEMU VM or LXC container, cloned from a Proxmox template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
 
 No Docker images are used for student machines. Everything goes through the Proxmox API.
 
@@ -26,9 +28,16 @@ sudo bash setup-ubuntu.sh
   because Flask loads any `.env` there) and data in `/opt/ctfd/.data` (back it up).
 * nginx listens on `127.0.0.1:80` when the tunnel runs on this server, otherwise on `0.0.0.0:80`.
   Override with `CTFD_BIND` and `CTFD_PORT`. CTFd's port 8000 is not published.
-* Put the Proxmox CA at `/etc/ctfd/ca/pve-root-ca.pem` and enter that path in Admin > LabForge.
+* Put the Proxmox CA at `/etc/ctfd/ca/pve-root-ca.pem` and enter that path in Admin > ATLAS.
 * Run the same two commands again later to update CTFd, the theme and the plugin. Data and secrets are kept.
-* Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class.
+* **Workers:** CTFd runs one gunicorn worker per CPU core (at least 2, at most 4), fewer if RAM is short
+  (about 250 MB per worker plus about 1 GB for MariaDB, Redis and nginx). Each gevent worker serves many
+  students at once; more workers let CTFd use more cores. Choose your own number with
+  `sudo CTFD_WORKERS=6 bash setup-ubuntu.sh`; it is saved and reused on later runs. Several workers are
+  safe: they share the database, Redis and the fixed `SECRET_KEY`, and ATLAS's background jobs claim each
+  machine in the database so two workers never act on the same one.
+* Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class (2 workers). For 50+ students at once,
+  4 vCPU and 4 GB (4 workers).
 
 After it finishes: complete the CTFd setup page with the default theme, then pick **sambisa** under
 Admin > Config > Theme, and continue with section 3 below.
@@ -100,16 +109,16 @@ If the token leaks, delete it: `pveum user token remove ctfd@pve students`.
 Proxmox privilege names differ a little between versions, and I could only test the plugin against a
 built-in mock, not a real Proxmox. So test once, by hand:
 
-1. Fill in Admin > LabForge (section 3) and press **Test connection and load pools**.
+1. Fill in Admin > ATLAS (section 3) and press **Test connection and load pools**.
 2. Save. The page should say the settings look complete.
-3. Create a "labforge" challenge. The **Proxmox template** dropdown must list your templates. If it is
+3. Create an "atlas" challenge. The **Proxmox template** dropdown must list your templates. If it is
    empty, the token lacks `VM.Audit` on the templates.
 4. Log in as a test student, press **Start machine**. If it fails, the admin page shows the exact
    Proxmox error in the *Detail* column (students only see a generic message).
 
 ## 3. Configure CTFd
 
-Open **Admin > LabForge** and fill in **Connection and settings**:
+Open **Admin > ATLAS** and fill in **Connection and settings**:
 
 1. Proxmox URL, API token ID and API token secret.
 2. Press **Test connection and load pools**. It shows the Proxmox version and fills the **Pool**
@@ -157,7 +166,7 @@ CTFd behind a Cloudflare tunnel:
 
 ## 4. Use it
 
-1. **Admin > Challenges > Create > "labforge"**.
+1. **Admin > Challenges > Create > "atlas"**.
 2. Pick the **Proxmox template** (listed live from Proxmox). Set the service port, lifetime and how
    many extensions are allowed. For a web challenge, set **Link type** (`http` or `https`) and
    **Path** (for example `/DVWA`): students then get a clickable `http://<ip>/DVWA` (the port is added
@@ -168,7 +177,7 @@ CTFd behind a Cloudflare tunnel:
    **Extend** and **Stop**. Machines are destroyed on stop or expiry.
 
 ### Questions inside a challenge
-Open a LabForge challenge in **Admin > Challenges** and use the **Questions** box under the challenge form.
+Open an ATLAS challenge in **Admin > Challenges** and use the **Questions** box under the challenge form.
 **Add question** offers three types:
 * **Multiple choice**: one right option.
 * **Tick all that apply**: the student must tick exactly the right set. No partial credit.
@@ -183,14 +192,14 @@ The challenge only counts as solved, with its own points, when the student submi
 normal flag box. Right answers are never sent to the browser. Every answer, right or wrong, is in the event log.
 ### Hints
 Hints are CTFd's normal hints (add them on the challenge). Unlocking a hint with a cost deducts those points
-from the student's (or team's) total. LabForge records each unlock in the event log ("Hint 2 unlocked (-5 points)")
+from the student's (or team's) total. ATLAS records each unlock in the event log ("Hint 2 unlocked (-5 points)")
 and names the deduction `Hint <n> · <challenge>`, so students see it in their Solves list.
-### Upgrading from the old `proxmox_instances` plugin
-The plugin used to be called `proxmox_instances`. On first start, LabForge renames its old tables and turns
-existing "proxmox" challenges into "labforge" challenges, keeping machines, settings and the event log.
-`install.sh` removes the old `CTFd/plugins/proxmox_instances` folder so the two do not both load.
-The admin page moved to `/plugins/labforge/admin`.
-### Monitoring (Admin > LabForge > Student machines)
+### Upgrading from an older version
+The plugin used to be called `proxmox_instances` (and briefly `labforge`). On first start, ATLAS renames the
+old tables and turns existing "proxmox" challenges into "atlas" challenges, keeping machines, questions,
+settings and the event log. `install.sh` removes the old plugin folders so two versions do not load at once.
+The admin page is now `/plugins/atlas/admin` (Admin > ATLAS).
+### Monitoring (Admin > ATLAS > Student machines)
 
 * Counts of running, starting, stopping and needs-attention machines, refreshed every 10 seconds.
 * One row per machine: who started it (and their team), challenge, VM ID, name, node, IP, CTFd's status,
@@ -204,7 +213,7 @@ The admin page moved to `/plugins/labforge/admin`.
 * **Leftover CTFd machines**: **Scan** lists machines that carry a CTFd instance ID but that CTFd no longer
   tracks (for example after a crash). Tick the ones to delete, then **Delete selected leftovers**.
 
-### Event log (Admin > LabForge > Event log)
+### Event log (Admin > ATLAS > Event log)
 
 Every step is recorded for troubleshooting:
 
@@ -255,12 +264,12 @@ The token still needs `VM.Audit` (to read the description) on the pool.
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real Proxmox server. It is tested against a mock (53 automated tests, plus a
+* Not tested against a real Proxmox server. It is tested against a mock (54 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
 * The theme loads avatar images from `api.dicebear.com`. Students' browsers need internet access for those.
-* Run the tests: `PYTHONPATH=. pytest CTFd/plugins/labforge/tests -q` from the CTFd folder
+* Run the tests: `PYTHONPATH=. pytest CTFd/plugins/atlas/tests -q` from the CTFd folder
   (needs `pip install pytest`).
 
 ## 7. What was changed in the sambisa theme

@@ -11,7 +11,7 @@ CTFd.plugin.run(function () {
     document.getElementById("pve-template-name").value = t ? t.name : "";
   }
   function label(t) { return (t.type === "lxc" ? "LXC" : "VM") + " | " + t.name + " (id " + t.vmid + ", " + t.node + ")"; }
-  fetch("/plugins/labforge/admin/templates", { credentials: "same-origin" })
+  fetch("/plugins/atlas/admin/templates", { credentials: "same-origin" })
     .then(function (r) { return r.json(); })
     .then(function (data) {
       var list = data.templates || [];

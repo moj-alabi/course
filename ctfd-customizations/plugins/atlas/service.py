@@ -32,7 +32,7 @@ from .client import ProxmoxError, get_client, pick_ipv4, random_suffix
 from .config import settings
 from .models import ACTIVE_STATUSES, ProxmoxChallenge, ProxmoxInstance, utcnow
 
-log = logging.getLogger("CTFd.plugins.labforge")
+log = logging.getLogger("CTFd.plugins.atlas")
 
 GENERIC_FAILURE = (
     "The machine could not be started. Try again in a minute, and tell an "
@@ -468,6 +468,14 @@ def reap_once():
     for inst in ProxmoxInstance.query.filter(
             ProxmoxInstance.status == "stopping",
             ProxmoxInstance.updated_at < retry_before).all():
+        # Claim the retry by bumping updated_at, so with several workers only one retries it.
+        n = ProxmoxInstance.query.filter(
+            ProxmoxInstance.id == inst.id, ProxmoxInstance.status == "stopping",
+            ProxmoxInstance.updated_at < retry_before,
+        ).update({"updated_at": now}, synchronize_session=False)
+        db.session.commit()
+        if n != 1:
+            continue
         destroy_instance(inst.id, "stopped")
         done["retried"] += 1
 

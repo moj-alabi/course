@@ -2,7 +2,8 @@
 {% block content %}
 <div class="jumbotron">
 	<div class="container">
-		<h1>LabForge</h1>
+		<h1>ATLAS</h1>
+		<p class="text-muted mb-0">Automated Training Lab Allocation System</p>
 		<p class="lead">Student machines on Proxmox for CTFd challenges</p>
 	</div>
 </div>
@@ -227,7 +228,7 @@
 </style>
 <script>
 	var NONCE = {{ nonce | tojson }};
-	var BASE = "/plugins/labforge/admin/";
+	var BASE = "/plugins/atlas/admin/";
 	var SECRET_SET = false;
 	function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
 	function call(method, url, body) {

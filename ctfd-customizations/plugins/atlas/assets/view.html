@@ -63,7 +63,7 @@
 <div class="lf-desc">{{ super() }}</div>
 
 {# 3. Questions, each with its own submit #}
-<div class="lf-questions" x-data="labforgeQuestions({{ challenge.id }})" x-cloak x-show="questions.length">
+<div class="lf-questions" x-data="atlasQuestions({{ challenge.id }})" x-cloak x-show="questions.length">
   <div class="lf-qhead">
     <strong>Questions</strong>
     <small class="pve-muted" x-text="earned + ' / ' + available + ' points from questions'"></small>

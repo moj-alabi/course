@@ -1,5 +1,5 @@
 """
-Questions inside a LabForge challenge.
+Questions inside an ATLAS challenge.
 
 * Each question has its own points, given (as a CTFd award, so the scoreboard counts it)
   the first time a student / team answers it correctly. Unlimited attempts, no penalty.
@@ -15,7 +15,7 @@ from CTFd.models import Awards, db
 from CTFd.utils.user import get_ip
 
 from . import events
-from .models import LabForgeAnswer, LabForgeQuestion, utcnow
+from .models import AtlasAnswer, AtlasQuestion, utcnow
 
 KINDS = ("choice", "multi", "text")
 KIND_LABELS = {"choice": "Multiple choice", "multi": "Tick all that apply", "text": "Answer / flag"}
@@ -83,23 +83,23 @@ def clean(data):
 # Reading
 # --------------------------------------------------------------------------
 def for_challenge(challenge_id):
-    return (LabForgeQuestion.query.filter_by(challenge_id=challenge_id)
-            .order_by(LabForgeQuestion.position, LabForgeQuestion.id).all())
+    return (AtlasQuestion.query.filter_by(challenge_id=challenge_id)
+            .order_by(AtlasQuestion.position, AtlasQuestion.id).all())
 
 
 def _solved_ids(challenge_id, account_id):
-    rows = LabForgeAnswer.query.filter(
-        LabForgeAnswer.challenge_id == challenge_id, LabForgeAnswer.account_id == account_id,
-        LabForgeAnswer.solved_key.isnot(None)).all()
+    rows = AtlasAnswer.query.filter(
+        AtlasAnswer.challenge_id == challenge_id, AtlasAnswer.account_id == account_id,
+        AtlasAnswer.solved_key.isnot(None)).all()
     return {r.question_id for r in rows}
 
 
 def student_view(challenge_id, account_id):
     """What a student may see: never the answers."""
     solved = _solved_ids(challenge_id, account_id)
-    tries = dict(db.session.query(LabForgeAnswer.question_id, db.func.count(LabForgeAnswer.id))
+    tries = dict(db.session.query(AtlasAnswer.question_id, db.func.count(AtlasAnswer.id))
                  .filter_by(challenge_id=challenge_id, account_id=account_id)
-                 .group_by(LabForgeAnswer.question_id).all())
+                 .group_by(AtlasAnswer.question_id).all())
     out = []
     for n, q in enumerate(for_challenge(challenge_id), start=1):
         out.append({
@@ -121,8 +121,8 @@ def admin_view(q):
         data["correct"] = ans
     else:
         data["accepted"] = ans
-    data["solved_by"] = LabForgeAnswer.query.filter(
-        LabForgeAnswer.question_id == q.id, LabForgeAnswer.solved_key.isnot(None)).count()
+    data["solved_by"] = AtlasAnswer.query.filter(
+        AtlasAnswer.question_id == q.id, AtlasAnswer.solved_key.isnot(None)).count()
     return data
 
 
@@ -167,11 +167,11 @@ def answer(q, challenge, user, team, submitted):
     """Record one attempt. Returns {"correct", "already", "points"}."""
     account_id = team.id if team is not None else user.id
     key = "%s:%s" % (q.id, account_id)
-    if LabForgeAnswer.query.filter_by(solved_key=key).first():
+    if AtlasAnswer.query.filter_by(solved_key=key).first():
         return {"correct": True, "already": True, "points": 0}
     ok, shown = check(q, submitted)
     number = [x.id for x in for_challenge(challenge.id)].index(q.id) + 1
-    row = LabForgeAnswer(question_id=q.id, challenge_id=challenge.id, account_id=account_id,
+    row = AtlasAnswer(question_id=q.id, challenge_id=challenge.id, account_id=account_id,
                          user_id=user.id, correct=ok, provided=shown, ip=get_ip(), date=utcnow())
     if not ok:
         db.session.add(row)
@@ -190,7 +190,7 @@ def answer(q, challenge, user, team, submitted):
     if q.points:
         award = Awards(user_id=user.id, team_id=team.id if team is not None else None,
                        name=("Q%d · %s" % (number, challenge.name))[:80],
-                       description="LabForge question %d of \"%s\"" % (number, challenge.name),
+                       description="ATLAS question %d of \"%s\"" % (number, challenge.name),
                        value=q.points, category=challenge.category, icon="shield")
         db.session.add(award)
         db.session.flush()
@@ -204,11 +204,11 @@ def answer(q, challenge, user, team, submitted):
 
 def delete_question(q):
     """Remove a question and the points it gave (they would otherwise point at nothing)."""
-    award_ids = [r.award_id for r in LabForgeAnswer.query.filter(
-        LabForgeAnswer.question_id == q.id, LabForgeAnswer.award_id.isnot(None)).all()]
+    award_ids = [r.award_id for r in AtlasAnswer.query.filter(
+        AtlasAnswer.question_id == q.id, AtlasAnswer.award_id.isnot(None)).all()]
     if award_ids:
         Awards.query.filter(Awards.id.in_(award_ids)).delete(synchronize_session=False)
-    LabForgeAnswer.query.filter_by(question_id=q.id).delete(synchronize_session=False)
+    AtlasAnswer.query.filter_by(question_id=q.id).delete(synchronize_session=False)
     db.session.delete(q)
     db.session.commit()
     _clear_standings()

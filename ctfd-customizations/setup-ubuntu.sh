@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# One-time setup of CTFd + sambisa theme + Proxmox instances plugin
+# One-time setup of CTFd + sambisa theme + ATLAS plugin (Automated Training Lab Allocation System)
 # on a fresh Ubuntu 22.04 / 24.04 server or Proxmox LXC container.
 #
 #   curl -fsSL https://raw.githubusercontent.com/moj-alabi/course/main/ctfd-customizations/setup-ubuntu.sh -o setup-ubuntu.sh
@@ -16,6 +16,8 @@
 #                            0.0.0.0 without one, so a tunnel/proxy elsewhere can reach it)
 #   CTFD_PORT                port nginx listens on (default 80)
 #   CTFD_DIR                 install folder (default /opt/ctfd)
+#   CTFD_WORKERS             CTFd (gunicorn) worker processes. Default: one per CPU core, 2 to 4,
+#                            fewer if RAM is short. A value you set is saved and reused on re-runs.
 #   CTFD_REF                 CTFd git commit/tag (default: the version these customizations were tested on)
 #   CUSTOM_REPO              repo holding ctfd-customizations/ (default github.com/moj-alabi/course)
 # =============================================================================
@@ -93,7 +95,7 @@ else
 fi
 git -C "$CTFD_DIR" -c advice.detachedHead=false checkout -q "$CTFD_REF"
 
-say "Installing the sambisa theme and Proxmox plugin"
+say "Installing the sambisa theme and the ATLAS plugin"
 SRC="$(mktemp -d)"; trap 'rm -rf "$SRC"' EXIT
 git clone -q --depth 1 "$CUSTOM_REPO" "$SRC/repo"
 [ -x "$SRC/repo/$CUSTOM_SUBDIR/install.sh" ] || die "$CUSTOM_SUBDIR/install.sh not found in $CUSTOM_REPO (has it been pushed?)"
@@ -118,6 +120,29 @@ add_secret CTFD_SECRET_KEY
 add_secret DB_PASSWORD
 add_secret DB_ROOT_PASSWORD
 get_secret() { grep -m1 "^$1=" "$SECRETS_FILE" | cut -d= -f2-; }
+
+# ---------------------------------------------------------------- workers
+# Each gevent worker serves many students at once; more workers use more CPU cores.
+# About 250 MB RAM per worker, plus about 1 GB for MariaDB, Redis and nginx.
+MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
+if [ -n "${CTFD_WORKERS:-}" ]; then
+  [[ "$CTFD_WORKERS" =~ ^[0-9]+$ ]] && [ "$CTFD_WORKERS" -ge 1 ] && [ "$CTFD_WORKERS" -le 32 ] \
+    || die "CTFD_WORKERS must be a number from 1 to 32 (got '$CTFD_WORKERS')."
+  sed -i '/^CTFD_WORKERS=/d' "$SECRETS_FILE"; echo "CTFD_WORKERS=$CTFD_WORKERS" >> "$SECRETS_FILE"
+  WORKERS_WHY="set by you (saved in $SECRETS_FILE)"
+elif [ -n "$(get_secret CTFD_WORKERS)" ]; then
+  CTFD_WORKERS="$(get_secret CTFD_WORKERS)"; WORKERS_WHY="saved in $SECRETS_FILE"
+else
+  CPUS="$(nproc 2>/dev/null || echo 1)"
+  CTFD_WORKERS=$CPUS
+  [ "$CTFD_WORKERS" -lt 2 ] && CTFD_WORKERS=2
+  [ "$CTFD_WORKERS" -gt 4 ] && CTFD_WORKERS=4
+  BY_MEM=$(( (${MEM_MB:-0} - 1000) / 250 ))
+  [ "$BY_MEM" -lt "$CTFD_WORKERS" ] && CTFD_WORKERS=$BY_MEM
+  [ "$CTFD_WORKERS" -lt 1 ] && CTFD_WORKERS=1
+  WORKERS_WHY="automatic: ${CPUS} CPU cores, ${MEM_MB} MB RAM"
+fi
+echo "CTFd workers: ${CTFD_WORKERS} (${WORKERS_WHY}). Change with: sudo CTFD_WORKERS=<n> bash setup-ubuntu.sh"
 CTFD_SECRET_KEY="$(get_secret CTFD_SECRET_KEY)"; DB_PASSWORD="$(get_secret DB_PASSWORD)"; DB_ROOT_PASSWORD="$(get_secret DB_ROOT_PASSWORD)"
 
 # Production settings layered over CTFd's own docker-compose.yml (which stays untouched).
@@ -133,7 +158,7 @@ services:
       - SECRET_KEY=${CTFD_SECRET_KEY}
       - DATABASE_URL=mysql+pymysql://ctfd:${DB_PASSWORD}@db/ctfd
       - REVERSE_PROXY=true      # real client IPs behind nginx / Cloudflare
-      - WORKERS=1
+      - WORKERS=${CTFD_WORKERS}   # needs SECRET_KEY + Redis, both set here
       - WORKER_CLASS=gevent     # required: pages hold a live connection open
     volumes:
       - ${CA_DIR}:${CA_DIR}:ro  # put the Proxmox CA (pve-root-ca.pem) here
@@ -149,7 +174,6 @@ umask 022
 chmod 600 "$OVERRIDE"; chown root:root "$OVERRIDE"
 
 # ---------------------------------------------------------------- pre-flight
-MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
 [ "${MEM_MB:-0}" -lt 1500 ] && warn "Only ${MEM_MB} MB RAM. MariaDB + CTFd need about 1.5 GB; give the container more memory if it fails to start."
 PORT_USER="$(ss -ltnpH "sport = :${CTFD_PORT}" 2>/dev/null | grep -v docker-proxy | head -n1 || true)"
 if [ -n "$PORT_USER" ]; then

@@ -1,7 +1,8 @@
 """
-Proxmox instances: give each student their own LXC container or QEMU VM,
+ATLAS (Automated Training Lab Allocation System): give each student their own LXC container or QEMU VM,
 cloned from a Proxmox template chosen on the challenge.
 """
+import contextlib
 import hashlib
 import os
 
@@ -76,21 +77,21 @@ def clean_path(value, exc):
 
 
 class ProxmoxChallengeType(BaseChallenge):
-    id = "labforge"
-    name = "labforge"
+    id = "atlas"
+    name = "atlas"
     templates = {
-        "create": "/plugins/labforge/assets/create.html",
-        "update": "/plugins/labforge/assets/update.html",
-        "view": "/plugins/labforge/assets/view.html",
+        "create": "/plugins/atlas/assets/create.html",
+        "update": "/plugins/atlas/assets/update.html",
+        "view": "/plugins/atlas/assets/view.html",
     }
     scripts = {
-        "create": "/plugins/labforge/assets/create.js",
-        "update": "/plugins/labforge/assets/update.js",
-        "view": "/plugins/labforge/assets/view.js",
+        "create": "/plugins/atlas/assets/create.js",
+        "update": "/plugins/atlas/assets/update.js",
+        "view": "/plugins/atlas/assets/view.js",
     }
-    route = "/plugins/labforge/assets/"
+    route = "/plugins/atlas/assets/"
     blueprint = Blueprint(
-        "labforge_assets", __name__,
+        "atlas_assets", __name__,
         template_folder="templates", static_folder="assets")
     challenge_model = ProxmoxChallenge
 
@@ -135,36 +136,69 @@ class ProxmoxChallengeType(BaseChallenge):
         return super().delete(challenge)
 
 
-RENAMED_TABLES = (("proxmox_challenge", "labforge_challenge"),
-                  ("proxmox_instances", "labforge_instances"),
-                  ("proxmox_events", "labforge_events"))
+# Earlier names of this plugin: "proxmox_instances" (deployed), then "labforge" (dev only).
+OLD_NAMES = ("proxmox", "labforge")
+TABLES = ("challenge", "instances", "events", "questions", "answers")
+RENAMED_TABLES = tuple(("%s_%s" % (old, t), "atlas_%s" % t) for old in OLD_NAMES for t in TABLES)
+
+
+@contextlib.contextmanager
+def _schema_lock():
+    """Let only one gunicorn worker at a time change the plugin's tables.
+
+    Every worker loads the plugin, so with WORKERS > 1 they would otherwise race to rename
+    tables or add columns. MySQL/MariaDB and PostgreSQL get a named database lock. SQLite
+    (local testing, one process) needs none.
+    """
+    from sqlalchemy import text
+    dialect = db.engine.dialect.name
+    if dialect not in ("mysql", "mariadb", "postgresql"):
+        yield
+        return
+    with db.engine.connect() as conn:
+        if dialect == "postgresql":
+            conn.execute(text("SELECT pg_advisory_lock(727274)"))
+        else:
+            got = conn.execute(text("SELECT GET_LOCK('ctfd_atlas_schema', 120)")).scalar()
+            if got != 1:
+                raise RuntimeError("ATLAS: timed out waiting for another worker to finish the schema update")
+        try:
+            yield
+        finally:
+            if dialect == "postgresql":
+                conn.execute(text("SELECT pg_advisory_unlock(727274)"))
+            else:
+                conn.execute(text("SELECT RELEASE_LOCK('ctfd_atlas_schema')"))
 
 
 def _migrate_from_old_name():
-    """One-time move from the plugin's old name ("proxmox_instances") to LabForge.
+    """One-time move from the plugin's old names to ATLAS.
 
     Renames the tables (keeping all data) and switches existing challenges of type
-    "proxmox" to "labforge". Runs only while an old table exists and its new one does not,
-    so it is safe on every start. Must run before db.create_all().
+    "proxmox" or "labforge" to "atlas". A table is renamed only while the old one exists
+    and the new one does not, so this is safe on every start. Must run before db.create_all().
     """
     from sqlalchemy import inspect, text
     insp = inspect(db.engine)
-    todo = [(o, n) for o, n in RENAMED_TABLES if insp.has_table(o) and not insp.has_table(n)]
+    todo = []
+    for old, new in RENAMED_TABLES:
+        if insp.has_table(old) and not insp.has_table(new) and new not in [n for _, n in todo]:
+            todo.append((old, new))
     if not todo and not insp.has_table("challenges"):
         return
     with db.engine.begin() as conn:
         for old, new in todo:
             conn.execute(text("ALTER TABLE %s RENAME TO %s" % (old, new)))
         if insp.has_table("challenges"):
-            conn.execute(text("UPDATE challenges SET type = 'labforge' WHERE type = 'proxmox'"))
+            conn.execute(text("UPDATE challenges SET type = 'atlas' WHERE type IN ('proxmox', 'labforge')"))
 
 
 def _add_missing_columns():
     """Tiny forward-only migration for tables created by an earlier version of this plugin."""
     from sqlalchemy import inspect, text
     wanted = {
-        "labforge_instances": {"marker": "VARCHAR(64)"},
-        "labforge_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
+        "atlas_instances": {"marker": "VARCHAR(64)"},
+        "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
     }
     insp = inspect(db.engine)
     for table, cols in wanted.items():
@@ -179,17 +213,18 @@ def _add_missing_columns():
 
 def load(app):
     with app.app_context():
-        _migrate_from_old_name()
-        db.create_all()
-        _add_missing_columns()
-    CHALLENGE_CLASSES["labforge"] = ProxmoxChallengeType
-    register_plugin_assets_directory(app, base_path="/plugins/labforge/assets/")
+        with _schema_lock():
+            _migrate_from_old_name()
+            db.create_all()
+            _add_missing_columns()
+    CHALLENGE_CLASSES["atlas"] = ProxmoxChallengeType
+    register_plugin_assets_directory(app, base_path="/plugins/atlas/assets/")
     from .routes import bp
     app.register_blueprint(bp)
     # Registers the Alpine component used by the player view (works in any theme).
     # ?v=<hash of the file> so browsers fetch the new copy after an update (assets are cached)
     with open(os.path.join(os.path.dirname(__file__), "assets", "instance.js"), "rb") as fh:
         version = hashlib.sha1(fh.read()).hexdigest()[:8]
-    register_plugin_script("/plugins/labforge/assets/instance.js?v=" + version)
-    register_admin_plugin_menu_bar("LabForge", "/plugins/labforge/admin")
+    register_plugin_script("/plugins/atlas/assets/instance.js?v=" + version)
+    register_admin_plugin_menu_bar("ATLAS", "/plugins/atlas/admin")  # Automated Training Lab Allocation System
     service.start_reaper(app)

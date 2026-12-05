@@ -13,8 +13,8 @@ def utcnow():
 
 
 class ProxmoxChallenge(Challenges):
-    __tablename__ = "labforge_challenge"
-    __mapper_args__ = {"polymorphic_identity": "labforge"}
+    __tablename__ = "atlas_challenge"
+    __mapper_args__ = {"polymorphic_identity": "atlas"}
     id = db.Column(
         db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"),
         primary_key=True)
@@ -42,7 +42,7 @@ class ProxmoxChallenge(Challenges):
 
 
 class ProxmoxInstance(db.Model):
-    __tablename__ = "labforge_instances"
+    __tablename__ = "atlas_instances"
 
     id = db.Column(db.Integer, primary_key=True)
     account_id = db.Column(db.Integer, nullable=False, index=True)  # user or team id
@@ -82,7 +82,7 @@ class ProxmoxInstance(db.Model):
 
 class ProxmoxEvent(db.Model):
     """Troubleshooting log. See events.py."""
-    __tablename__ = "labforge_events"
+    __tablename__ = "atlas_events"
 
     id = db.Column(db.Integer, primary_key=True)
     created_at = db.Column(db.DateTime, default=utcnow, index=True)
@@ -109,15 +109,15 @@ class ProxmoxEvent(db.Model):
     node = db.Column(db.String(64))
 
 
-class LabForgeQuestion(db.Model):
-    """One question inside a LabForge challenge.
+class AtlasQuestion(db.Model):
+    """One question inside an ATLAS challenge.
 
     kind:    "choice" (pick one), "multi" (tick all that apply) or "text" (type an answer/flag)
     options: JSON list of option texts (choice / multi)
     answer:  JSON. choice: index of the right option; multi: list of right indices;
              text: list of accepted answers. Never sent to students.
     """
-    __tablename__ = "labforge_questions"
+    __tablename__ = "atlas_questions"
 
     id = db.Column(db.Integer, primary_key=True)
     challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"),
@@ -131,12 +131,12 @@ class LabForgeQuestion(db.Model):
     points = db.Column(db.Integer, nullable=False, default=0)
 
 
-class LabForgeAnswer(db.Model):
+class AtlasAnswer(db.Model):
     """Every answer a student submits to a question (right or wrong)."""
-    __tablename__ = "labforge_answers"
+    __tablename__ = "atlas_answers"
 
     id = db.Column(db.Integer, primary_key=True)
-    question_id = db.Column(db.Integer, db.ForeignKey("labforge_questions.id", ondelete="CASCADE"),
+    question_id = db.Column(db.Integer, db.ForeignKey("atlas_questions.id", ondelete="CASCADE"),
                             nullable=False, index=True)
     challenge_id = db.Column(db.Integer, nullable=False, index=True)
     account_id = db.Column(db.Integer, nullable=False, index=True)   # user or team id

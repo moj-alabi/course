@@ -11,7 +11,7 @@ CTFd.plugin.run(function () {
     document.getElementById("pve-template-name").value = t ? t.name : "";
   }
   function label(t) { return (t.type === "lxc" ? "LXC" : "VM") + " | " + t.name + " (id " + t.vmid + ", " + t.node + ")"; }
-  fetch("/plugins/labforge/admin/templates", { credentials: "same-origin" })
+  fetch("/plugins/atlas/admin/templates", { credentials: "same-origin" })
     .then(function (r) { return r.json(); })
     .then(function (data) {
       var list = data.templates || [];
@@ -49,7 +49,7 @@ CTFd.plugin.run(function () {
 CTFd.plugin.run(function () {
   var root = document.getElementById("lf-questions");
   if (!root) return;
-  var cid = root.dataset.challengeId, BASE = "/plugins/labforge/admin/questions/";
+  var cid = root.dataset.challengeId, BASE = "/plugins/atlas/admin/questions/";
   var nonce = (window.init && window.init.csrfNonce) || (CTFd.config && CTFd.config.csrfNonce);
   var list = document.getElementById("lf-list"), form = document.getElementById("lf-form");
   var QS = [], editing = null;
@@ -135,7 +135,7 @@ CTFd.plugin.run(function () {
       body.options = rows.map(function (r) { return r.querySelector('input[type="text"]').value; });
       body.correct = rows.map(function (r, j) { return r.querySelector('input[name="lf-right"]').checked ? j : -1; }).filter(function (j) { return j >= 0; });
     }
-    var url = editing ? "/plugins/labforge/admin/questions/q/" + editing.id : BASE + cid;
+    var url = editing ? "/plugins/atlas/admin/questions/q/" + editing.id : BASE + cid;
     call("POST", url, body).then(function (r) {
       if (!r.success) { document.getElementById("lf-err").textContent = r.error || "Could not save."; return; }
       form.style.display = "none"; editing = null; load();
@@ -147,7 +147,7 @@ CTFd.plugin.run(function () {
     if ((i = t.getAttribute("data-del")) !== null) {
       var q = QS[+i];
       if (!confirm("Delete Q" + (+i + 1) + "?" + (q.solved_by ? "\n\nThe points " + q.solved_by + " student(s) earned for it are removed too." : ""))) return;
-      call("POST", "/plugins/labforge/admin/questions/q/" + q.id + "/delete").then(load); return;
+      call("POST", "/plugins/atlas/admin/questions/q/" + q.id + "/delete").then(load); return;
     }
     var up = t.getAttribute("data-up"), down = t.getAttribute("data-down");
     if (up !== null || down !== null) {

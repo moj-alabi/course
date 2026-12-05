@@ -1,5 +1,5 @@
 """
-Run from the CTFd root:  PYTHONPATH=. pytest CTFd/plugins/labforge/tests -q
+Run from the CTFd root:  PYTHONPATH=. pytest CTFd/plugins/atlas/tests -q
 Uses the in-memory mock provider, so no Proxmox server is needed.
 """
 import os
@@ -18,9 +18,9 @@ os.environ["PROXMOX_MAX_ACTIVE_PER_ACCOUNT"] = "2"
 os.environ["TESTING_DATABASE_URL"] = "sqlite:////tmp/ctfd-proxmox-plugin-test.db"
 
 from CTFd.models import db  # noqa: E402
-from CTFd.plugins.labforge import service  # noqa: E402
-from CTFd.plugins.labforge.client import ProxmoxError, get_client, reset_mock  # noqa: E402
-from CTFd.plugins.labforge.models import ProxmoxChallenge, ProxmoxInstance, utcnow  # noqa: E402
+from CTFd.plugins.atlas import service  # noqa: E402
+from CTFd.plugins.atlas.client import ProxmoxError, get_client, reset_mock  # noqa: E402
+from CTFd.plugins.atlas.models import ProxmoxChallenge, ProxmoxInstance, utcnow  # noqa: E402
 from tests.helpers import (  # noqa: E402
     create_ctfd, destroy_ctfd, gen_flag, gen_team, login_as_user, register_user,
 )
@@ -38,7 +38,7 @@ def app():
 def make_challenge(name="Box", guest_type="qemu", vmid=9001, **kw):
     chal = ProxmoxChallenge(
         name=name, category="Labs", description="d", value=100, state="visible",
-        type="labforge", guest_type=guest_type, template_node="pve1",
+        type="atlas", guest_type=guest_type, template_node="pve1",
         template_vmid=vmid, template_name="tmpl", service_port=kw.pop("service_port", 22),
         service_label="SSH", ttl_minutes=kw.pop("ttl", 60),
         max_renewals=kw.pop("renewals", 2), **kw)
@@ -51,14 +51,14 @@ def api(client, method, path, body=None):
     # The CTFd test client adds the CSRF header itself whenever json= is passed.
     fn = getattr(client, method)
     kwargs = {"json": body} if body is not None else {}
-    return fn("/plugins/labforge/api/" + path, **kwargs)
+    return fn("/plugins/atlas/api/" + path, **kwargs)
 
 
 def wait_for(client, cid, status, timeout=10):
     end = time.time() + timeout
     last = None
     while time.time() < end:
-        last = client.get("/plugins/labforge/api/status/%d" % cid).get_json()
+        last = client.get("/plugins/atlas/api/status/%d" % cid).get_json()
         inst = last.get("instance")
         if (inst and inst["status"] == status) or (status is None and not inst):
             return last
@@ -68,16 +68,16 @@ def wait_for(client, cid, status, timeout=10):
 
 def test_challenge_type_registered_and_templates_listed(app):
     from CTFd.plugins.challenges import CHALLENGE_CLASSES
-    assert "labforge" in CHALLENGE_CLASSES
+    assert "atlas" in CHALLENGE_CLASSES
     with app.app_context():
         admin = login_as_user(app, name="admin", password="password")
-        data = admin.get("/plugins/labforge/admin/templates").get_json()
+        data = admin.get("/plugins/atlas/admin/templates").get_json()
         assert data["success"]
         assert {(t["type"], t["vmid"]) for t in data["templates"]} == {("qemu", 9001), ("lxc", 9002)}
         # students must not see it
         register_user(app)
         student = login_as_user(app)
-        assert student.get("/plugins/labforge/admin/templates").status_code in (302, 403)
+        assert student.get("/plugins/atlas/admin/templates").status_code in (302, 403)
 
 
 def test_start_boots_a_clone_and_reports_ip(app):
@@ -160,7 +160,7 @@ def test_other_students_cannot_see_or_stop_my_machine(app):
         bob = login_as_user(app, name="bob", password="pw123456")
         api(alice, "post", "start", {"challenge_id": cid})
         wait_for(alice, cid, "running")
-        assert bob.get("/plugins/labforge/api/status/%d" % cid).get_json()["instance"] is None
+        assert bob.get("/plugins/atlas/api/status/%d" % cid).get_json()["instance"] is None
         assert api(bob, "post", "stop", {"challenge_id": cid}).status_code == 404
         assert api(bob, "post", "renew", {"challenge_id": cid}).status_code == 404
         assert ProxmoxInstance.query.one().status == "running"
@@ -222,7 +222,7 @@ def test_missing_ip_fails_and_destroys(app):
             c = login_as_user(app)
             get_client().no_ip = True
             # shorten the IP wait so the test is quick
-            from CTFd.plugins.labforge import config
+            from CTFd.plugins.atlas import config
             orig = config.Settings.provision_timeout
             config.Settings.provision_timeout = property(lambda self: 1)
             try:
@@ -381,7 +381,7 @@ def test_hidden_challenge_and_logged_out_access(app):
         c = login_as_user(app)
         assert api(c, "post", "start", {"challenge_id": cid}).status_code == 404
         anon = app.test_client()
-        assert anon.get("/plugins/labforge/api/status/%d" % cid).status_code in (302, 403)
+        assert anon.get("/plugins/atlas/api/status/%d" % cid).status_code in (302, 403)
 
 
 def test_teams_mode_shares_one_machine_per_team_and_requires_a_team():
@@ -421,7 +421,7 @@ def admin_api(app, method, path, body=None):
     admin = login_as_user(app, name="admin", password="password")
     fn = getattr(admin, method)
     # JSON body (even empty) so the test client sends the CSRF header, like the admin page does
-    return fn("/plugins/labforge/admin/" + path, **({"json": body if body is not None else {}} if method != "get" else {}))
+    return fn("/plugins/atlas/admin/" + path, **({"json": body if body is not None else {}} if method != "get" else {}))
 
 
 @pytest.fixture()
@@ -434,7 +434,7 @@ def panel_env(monkeypatch):
 
 def test_settings_saved_and_secret_never_leaves_the_server(app, panel_env):
     from CTFd.utils import get_config
-    from CTFd.plugins.labforge import config as cfg
+    from CTFd.plugins.atlas import config as cfg
     with app.app_context():
         r = admin_api(app, "post", "settings", {
             "url": "https://pve.lab.local:8006/", "token_id": "ctfd@pve!students",
@@ -453,12 +453,12 @@ def test_settings_saved_and_secret_never_leaves_the_server(app, panel_env):
         stored = get_config("proxmox_token_secret")
         assert stored.startswith("fernet:") and SECRET not in stored  # encrypted at rest
         assert cfg.get("token_secret") == SECRET
-        from CTFd.plugins.labforge.config import settings
+        from CTFd.plugins.atlas.config import settings
         assert settings.ip_allowlist == ["10.50.0.0/24", "10.51.0.0/24"]
 
 
 def test_blank_secret_keeps_it_and_clear_removes_it(app, panel_env):
-    from CTFd.plugins.labforge import config as cfg
+    from CTFd.plugins.atlas import config as cfg
     with app.app_context():
         admin_api(app, "post", "settings", {"token_secret": SECRET, "pool": "ctf-students"})
         admin_api(app, "post", "settings", {"token_secret": "", "url": "https://pve2.lab:8006"})
@@ -524,7 +524,7 @@ def test_students_cannot_read_or_change_settings(app):
         for method, path, body in (("get", "settings", None), ("post", "settings", {"pool": "x"}),
                                    ("post", "test-connection", {})):
             fn = getattr(c, method)
-            r = fn("/plugins/labforge/admin/" + path, **({"json": body} if body is not None else {}))
+            r = fn("/plugins/atlas/admin/" + path, **({"json": body} if body is not None else {}))
             assert r.status_code in (302, 403), (path, r.status_code)
 
 
@@ -650,27 +650,27 @@ def test_admin_monitor_is_admin_only(app):
                              ("post", "instances/1/forget"), ("post", "instances/bulk-stop"),
                              ("post", "orphans/scan"), ("post", "orphans/delete")):
             fn = getattr(c, method)
-            r = fn("/plugins/labforge/admin/" + path, **({"json": {}} if method == "post" else {}))
+            r = fn("/plugins/atlas/admin/" + path, **({"json": {}} if method == "post" else {}))
             assert r.status_code in (302, 403), (path, r.status_code)
 
 
 def test_old_table_gets_the_new_column(app):
     from sqlalchemy import inspect, text
-    from CTFd.plugins.labforge import _add_missing_columns
+    from CTFd.plugins.atlas import _add_missing_columns
     with app.app_context():
         with db.engine.begin() as conn:
-            conn.execute(text("DROP INDEX IF EXISTS ix_labforge_instances_marker"))
-            conn.execute(text("ALTER TABLE labforge_instances DROP COLUMN marker"))
-        assert "marker" not in {c["name"] for c in inspect(db.engine).get_columns("labforge_instances")}
+            conn.execute(text("DROP INDEX IF EXISTS ix_atlas_instances_marker"))
+            conn.execute(text("ALTER TABLE atlas_instances DROP COLUMN marker"))
+        assert "marker" not in {c["name"] for c in inspect(db.engine).get_columns("atlas_instances")}
         _add_missing_columns()
-        assert "marker" in {c["name"] for c in inspect(db.engine).get_columns("labforge_instances")}
+        assert "marker" in {c["name"] for c in inspect(db.engine).get_columns("atlas_instances")}
 
 
 # ---------------------------------------------------------------------------
 # Event log
 # ---------------------------------------------------------------------------
-from CTFd.plugins.labforge.models import ProxmoxEvent  # noqa: E402
-from CTFd.plugins.labforge import events as ev_mod  # noqa: E402
+from CTFd.plugins.atlas.models import ProxmoxEvent  # noqa: E402
+from CTFd.plugins.atlas import events as ev_mod  # noqa: E402
 
 
 def _events(**kw):
@@ -782,7 +782,7 @@ def test_event_api_filters_csv_and_access(app):
         register_user(app, name="eve", email="eve@e.com", password="password")
         eve = login_as_user(app, name="eve", password="password")
         for path in ("events", "events.csv"):
-            assert eve.get("/plugins/labforge/admin/" + path).status_code in (302, 403)
+            assert eve.get("/plugins/atlas/admin/" + path).status_code in (302, 403)
 
 
 def test_old_events_are_pruned(app):
@@ -817,8 +817,8 @@ def test_link_uses_scheme_path_and_hides_default_port(app):
 
 
 def test_link_variants(app):
-    from CTFd.plugins.labforge import service as svc
-    from CTFd.plugins.labforge.models import ProxmoxInstance as PI
+    from CTFd.plugins.atlas import service as svc
+    from CTFd.plugins.atlas.models import ProxmoxInstance as PI
     with app.app_context():
         inst = PI(status="running", ip="10.0.10.161", renewals=0, expires_at=utcnow())
         def url(scheme, port, path):
@@ -836,7 +836,7 @@ def test_link_variants(app):
 def test_path_is_checked_and_normalised(app):
     with app.app_context():
         base = {"name": "Web", "category": "Labs", "description": "d", "value": 100, "state": "visible",
-                "type": "labforge", "guest_type": "lxc", "template_vmid": 9002, "template_node": "pve1",
+                "type": "atlas", "guest_type": "lxc", "template_vmid": 9002, "template_node": "pve1",
                 "template_name": "t", "service_port": 80, "ttl_minutes": 60, "max_renewals": 1,
                 "service_scheme": "http"}
         for bad in ("//evil.example/x", "javascript:alert(1)", "/a b", "/x\\y", "http://evil/"):
@@ -855,13 +855,13 @@ def admin_api_raw(app, method, path, body):
 
 def test_old_challenge_table_gets_link_columns(app):
     from sqlalchemy import inspect, text
-    from CTFd.plugins.labforge import _add_missing_columns
+    from CTFd.plugins.atlas import _add_missing_columns
     with app.app_context():
         with db.engine.begin() as conn:
             for col in ("service_scheme", "service_path"):
-                conn.execute(text("ALTER TABLE labforge_challenge DROP COLUMN %s" % col))
+                conn.execute(text("ALTER TABLE atlas_challenge DROP COLUMN %s" % col))
         _add_missing_columns()
-        cols = {c["name"] for c in inspect(db.engine).get_columns("labforge_challenge")}
+        cols = {c["name"] for c in inspect(db.engine).get_columns("atlas_challenge")}
         assert {"service_scheme", "service_path"} <= cols
 
 
@@ -876,36 +876,42 @@ def test_event_log_page_sizes(app):
         assert admin_api(app, "get", "events?per_page=9999").get_json()["per_page"] == 25
 
 
-def test_migration_from_the_old_plugin_name(app):
-    """A database from before the rename keeps its challenges, machines and events."""
+@pytest.mark.parametrize("old,tables", [
+    ("proxmox", ("challenge", "instances", "events")),                         # deployed name
+    ("labforge", ("challenge", "instances", "events", "questions", "answers")),  # dev-only name
+])
+def test_migration_from_an_old_plugin_name(app, old, tables):
+    """A database from before a rename keeps its challenges, machines and events."""
     from sqlalchemy import inspect, text
-    from CTFd.plugins.labforge import RENAMED_TABLES, _migrate_from_old_name
+    from CTFd.plugins.atlas import _migrate_from_old_name, _schema_lock
     with app.app_context():
         cid = make_challenge(name="Old box")
         ev_mod.record("test", "old event")
         # turn this database into an old-style one
         with db.engine.begin() as conn:
-            for old, new in RENAMED_TABLES:
-                conn.execute(text("ALTER TABLE %s RENAME TO %s" % (new, old)))
-            conn.execute(text("UPDATE challenges SET type = 'proxmox' WHERE id = %d" % cid))
+            for t in tables:
+                conn.execute(text("ALTER TABLE atlas_%s RENAME TO %s_%s" % (t, old, t)))
+            conn.execute(text("UPDATE challenges SET type = '%s' WHERE id = %d" % (old, cid)))
         db.session.remove()
-        _migrate_from_old_name()
+        with _schema_lock():
+            _migrate_from_old_name()
+            db.create_all()
         insp = inspect(db.engine)
-        for old, new in RENAMED_TABLES:
-            assert insp.has_table(new) and not insp.has_table(old), new
+        for t in tables:
+            assert insp.has_table("atlas_" + t) and not insp.has_table("%s_%s" % (old, t)), t
         db.session.expire_all()
         chal = ProxmoxChallenge.query.get(cid)
-        assert chal is not None and chal.type == "labforge" and chal.name == "Old box"
+        assert chal is not None and chal.type == "atlas" and chal.name == "Old box"
         assert ProxmoxEvent.query.filter_by(message="old event").count() == 1
         _migrate_from_old_name()   # second run changes nothing
-        assert ProxmoxChallenge.query.get(cid).type == "labforge"
+        assert ProxmoxChallenge.query.get(cid).type == "atlas"
 
 
 # ---------------------------------------------------------------------------
 # Questions
 # ---------------------------------------------------------------------------
 from CTFd.models import Awards, Solves  # noqa: E402
-from CTFd.plugins.labforge.models import LabForgeAnswer, LabForgeQuestion  # noqa: E402
+from CTFd.plugins.atlas.models import AtlasAnswer, AtlasQuestion  # noqa: E402
 
 Q_CHOICE = {"kind": "choice", "prompt": "Which port does SSH use?", "options": ["21", "22", "80", "443"], "correct": [1], "points": 10}
 Q_TEXT = {"kind": "text", "prompt": "What is the admin password?", "accepted": ["Sup3rSecret"], "points": 20}
@@ -924,7 +930,7 @@ def _setup_questions(app):
 
 
 def qapi(client, qid, answer):
-    return client.post("/plugins/labforge/api/questions/%d/answer" % qid, json={"answer": answer})
+    return client.post("/plugins/atlas/api/questions/%d/answer" % qid, json={"answer": answer})
 
 
 def test_admin_question_validation(app):
@@ -943,7 +949,7 @@ def test_admin_question_validation(app):
         ]
         for b in bad:
             assert admin_api(app, "post", "questions/%d" % cid, b).status_code == 400, b
-        assert LabForgeQuestion.query.count() == 0
+        assert AtlasQuestion.query.count() == 0
 
 
 def test_students_never_see_answers(app):
@@ -951,7 +957,7 @@ def test_students_never_see_answers(app):
         cid, ids = _setup_questions(app)
         register_user(app)
         c = login_as_user(app)
-        r = c.get("/plugins/labforge/api/questions/%d" % cid)
+        r = c.get("/plugins/atlas/api/questions/%d" % cid)
         body = r.get_data(as_text=True); data = r.get_json()
         assert [q["kind"] for q in data["questions"]] == ["choice", "text", "multi"]
         assert data["available"] == 45 and data["earned"] == 0
@@ -972,14 +978,14 @@ def test_answering_gives_points_once_and_allows_unlimited_attempts(app):
         assert qapi(c, qc, 1).get_json() == {"correct": True, "already": True, "points": 0, "success": True}
         award = Awards.query.one()
         assert award.value == 10 and award.category == "Labs" and award.name.startswith("Q1 · Box")
-        assert LabForgeAnswer.query.filter_by(question_id=qc).count() == 6   # 5 wrong + 1 right recorded
+        assert AtlasAnswer.query.filter_by(question_id=qc).count() == 6   # 5 wrong + 1 right recorded
         # text: case-insensitive by default
         assert qapi(c, qt, "  sup3rsecret ").get_json()["correct"] is True
         # multi: exact set only
         assert qapi(c, qm, [0]).get_json()["correct"] is False
         assert qapi(c, qm, [0, 1, 2]).get_json()["correct"] is False
         assert qapi(c, qm, [1, 0]).get_json()["correct"] is True
-        data = c.get("/plugins/labforge/api/questions/%d" % cid).get_json()
+        data = c.get("/plugins/atlas/api/questions/%d" % cid).get_json()
         assert data["earned"] == 45 and all(q["solved"] for q in data["questions"])
         # questions alone do not complete the challenge
         assert Solves.query.count() == 0
@@ -1016,7 +1022,7 @@ def test_teams_share_question_points():
             assert qapi(ca, qc, 1).get_json()["points"] == 10
             assert qapi(cb, qc, 1).get_json()["already"] is True            # teammate: no second award
             assert Awards.query.count() == 1 and Awards.query.one().team_id == team.id
-            assert cb.get("/plugins/labforge/api/questions/%d" % cid).get_json()["questions"][0]["solved"]
+            assert cb.get("/plugins/atlas/api/questions/%d" % cid).get_json()["questions"][0]["solved"]
     finally:
         destroy_ctfd(app2)
         reset_mock()
@@ -1030,11 +1036,11 @@ def test_deleting_question_or_challenge_removes_points(app):
         qapi(c, qc, 1); qapi(c, qt, "Sup3rSecret")
         assert Awards.query.count() == 2
         assert admin_api(app, "post", "questions/q/%d/delete" % qc).get_json()["removed_awards"] == 1
-        assert Awards.query.count() == 1 and LabForgeQuestion.query.count() == 2
+        assert Awards.query.count() == 1 and AtlasQuestion.query.count() == 2
         admin_api(app, "delete", None) if False else None
         admin = login_as_user(app, name="admin", password="password")
         assert admin.delete("/api/v1/challenges/%d" % cid, json="").status_code == 200
-        assert Awards.query.count() == 0 and LabForgeQuestion.query.count() == 0 and LabForgeAnswer.query.count() == 0
+        assert Awards.query.count() == 0 and AtlasQuestion.query.count() == 0 and AtlasAnswer.query.count() == 0
 
 
 def test_question_access_and_order(app):
@@ -1042,17 +1048,17 @@ def test_question_access_and_order(app):
         cid, ids = _setup_questions(app)
         register_user(app)
         c = login_as_user(app)
-        for path, method, body in (("/plugins/labforge/admin/questions/%d" % cid, "get", None),
-                                   ("/plugins/labforge/admin/questions/%d" % cid, "post", Q_TEXT),
-                                   ("/plugins/labforge/admin/questions/q/%d/delete" % ids[0], "post", {})):
+        for path, method, body in (("/plugins/atlas/admin/questions/%d" % cid, "get", None),
+                                   ("/plugins/atlas/admin/questions/%d" % cid, "post", Q_TEXT),
+                                   ("/plugins/atlas/admin/questions/q/%d/delete" % ids[0], "post", {})):
             r = getattr(c, method)(path, **({"json": body} if method == "post" else {}))
             assert r.status_code in (302, 403), path
         ProxmoxChallenge.query.get(cid).state = "hidden"; db.session.commit()
-        assert c.get("/plugins/labforge/api/questions/%d" % cid).status_code == 404
+        assert c.get("/plugins/atlas/api/questions/%d" % cid).status_code == 404
         assert qapi(c, ids[0], 1).status_code == 404
         ProxmoxChallenge.query.get(cid).state = "visible"; db.session.commit()
         assert admin_api(app, "post", "questions/%d/order" % cid, {"ids": [ids[2], ids[0], ids[1]]}).status_code == 200
-        assert [q["id"] for q in c.get("/plugins/labforge/api/questions/%d" % cid).get_json()["questions"]] == [ids[2], ids[0], ids[1]]
+        assert [q["id"] for q in c.get("/plugins/atlas/api/questions/%d" % cid).get_json()["questions"]] == [ids[2], ids[0], ids[1]]
         assert admin_api(app, "post", "questions/%d/order" % cid, {"ids": [ids[0]]}).status_code == 400
 
 

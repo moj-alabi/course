@@ -13,7 +13,7 @@ from CTFd.models import Challenges, Teams, Users, db
 from .config import settings
 from .models import ProxmoxEvent, utcnow
 
-log = logging.getLogger("CTFd.plugins.labforge")
+log = logging.getLogger("CTFd.plugins.atlas")
 
 LEVELS = ("info", "warning", "error")
 

@@ -23,8 +23,8 @@ from .config import settings
 from .models import ACTIVE_STATUSES, ProxmoxChallenge, ProxmoxEvent, ProxmoxInstance
 
 bp = Blueprint(
-    "labforge", __name__,
-    url_prefix="/plugins/labforge", template_folder="templates")
+    "atlas", __name__,
+    url_prefix="/plugins/atlas", template_folder="templates")
 
 
 def _error(message, code=400):
@@ -171,7 +171,7 @@ def renew():
 @admins_only
 def admin_console():
     return render_template(
-        "plugins/labforge/templates/labforge_admin.html", nonce=session.get("nonce"),
+        "plugins/atlas/templates/atlas_admin.html", nonce=session.get("nonce"),
         problems=settings.problems(), provider=settings.provider,
         pool=settings.pool, prefix=settings.name_prefix,
         max_per_account=settings.max_active_per_account,
@@ -548,7 +548,7 @@ from CTFd.models import Hints, Unlocks  # noqa: E402
 from CTFd.utils.user import get_current_team  # noqa: E402
 
 from . import questions as qmod  # noqa: E402
-from .models import LabForgeQuestion  # noqa: E402
+from .models import AtlasQuestion  # noqa: E402
 
 
 @bp.route("/api/questions/<int:challenge_id>", methods=["GET"])
@@ -570,7 +570,7 @@ def student_questions(challenge_id):
 @ratelimit(method="POST", limit=30, interval=60)
 def student_answer(question_id):
     user = get_current_user()
-    q = LabForgeQuestion.query.get(question_id)
+    q = AtlasQuestion.query.get(question_id)
     if q is None:
         return _error("Question not found", 404)
     chal, err = _challenge_for(user, q.challenge_id)
@@ -599,8 +599,8 @@ def admin_question_create(challenge_id):
         values = qmod.clean(request.get_json(silent=True) or {})
     except qmod.QuestionError as exc:
         return _error(str(exc), 400)
-    last = db.session.query(db.func.max(LabForgeQuestion.position)).filter_by(challenge_id=chal.id).scalar()
-    q = LabForgeQuestion(challenge_id=chal.id, position=(last or 0) + 1, **values)
+    last = db.session.query(db.func.max(AtlasQuestion.position)).filter_by(challenge_id=chal.id).scalar()
+    q = AtlasQuestion(challenge_id=chal.id, position=(last or 0) + 1, **values)
     db.session.add(q)
     db.session.commit()
     events.record("question_added", "Question added: %s" % q.prompt[:100], challenge=chal)
@@ -610,7 +610,7 @@ def admin_question_create(challenge_id):
 @bp.route("/admin/questions/q/<int:question_id>", methods=["POST"])
 @admins_only
 def admin_question_update(question_id):
-    q = LabForgeQuestion.query.get_or_404(question_id)
+    q = AtlasQuestion.query.get_or_404(question_id)
     try:
         values = qmod.clean(request.get_json(silent=True) or {})
     except qmod.QuestionError as exc:
@@ -626,7 +626,7 @@ def admin_question_update(question_id):
 @bp.route("/admin/questions/q/<int:question_id>/delete", methods=["POST"])
 @admins_only
 def admin_question_delete(question_id):
-    q = LabForgeQuestion.query.get_or_404(question_id)
+    q = AtlasQuestion.query.get_or_404(question_id)
     chal = ProxmoxChallenge.query.get(q.challenge_id)
     prompt = q.prompt[:100]
     removed = qmod.delete_question(q)
