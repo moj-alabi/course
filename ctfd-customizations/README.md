@@ -232,7 +232,8 @@ and not the proxy's. You can also set the webhooks as environment variables
 * **Filters:** date range (From / To), user, challenge and IP filters on the event log, user machines, question
   progress, question answers, logins, solves, IP addresses and user lookup.
 * **Reports** (Statistics > Reports): choose results, a period and PDF and/or CSV; download now, or save with a
-  daily, weekly or monthly schedule and send to a Discord channel and/or email (SMTP set in Admin > Config >
+  daily, weekly or monthly schedule and send to a Discord channel and/or email. **Preview** shows the tables
+  (first 25 rows each) or the PDF in the page first (SMTP set in Admin > Config >
   Email; Mailgun cannot send attachments). The last 10 files per report are kept. Locations come from IP addresses and the city database bundled with the platform
   (no outside service). Private addresses (VPN, LAN) cannot be located. Times are UTC.
 * Every login, failed login and registration is stored (table `atlas_logins`) with IP, country, city and browser,
@@ -407,7 +408,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (91 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (92 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

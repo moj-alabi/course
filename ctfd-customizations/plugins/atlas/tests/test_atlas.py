@@ -2186,3 +2186,27 @@ def test_admin_filters_by_date_user_ip_and_challenge(app):
         assert none.data.count(b"\n") == 1
         mach = admin.get("/plugins/atlas/admin/instances?scope=all&to=2000-01-01").get_json()
         assert mach["success"] and mach["instances"] == []
+
+
+def test_report_preview_tables_and_inline_pdf(app):
+    from CTFd.plugins.atlas.models import ProxmoxEvent
+    with app.app_context():
+        _seed_activity(app)
+        admin = login_as_user(app, name="admin", password="password")
+        d = admin.get("/plugins/atlas/admin/reports/preview?sections=summary,rankings,answers&period=all&rows=1").get_json()
+        titles = [t["title"] for t in d["tables"]]
+        assert d["success"] and titles[:2] == ["Summary", "Rankings"] and "Question answers" in titles
+        summ = d["tables"][0]
+        assert len(summ["rows"]) == 1 and summ["total"] > 1 and summ["headers"] == ["Measure", "Value"]
+        assert d["period"] == "all time" and d["total_rows"] >= summ["total"]
+        dated = admin.get("/plugins/atlas/admin/reports/preview?sections=answers&to=2000-01-01").get_json()
+        assert dated["tables"][0]["total"] == 0 and dated["period"] == "the start to 2000-01-01"
+        assert admin.get("/plugins/atlas/admin/reports/preview?sections=").status_code == 400
+        before = ProxmoxEvent.query.filter_by(action="report_download").count()
+        pdf = admin.get("/plugins/atlas/admin/reports/download?sections=summary&format=pdf&inline=1")
+        assert pdf.headers["Content-Disposition"].startswith("inline;") and pdf.data[:5] == b"%PDF-"
+        assert ProxmoxEvent.query.filter_by(action="report_download").count() == before      # a preview is not logged as an export
+        csv = admin.get("/plugins/atlas/admin/reports/download?sections=summary&format=csv&inline=1")
+        assert csv.headers["Content-Disposition"].startswith("attachment;")                   # only PDFs open inline
+        user = login_as_user(app, name="alice", password="pw123456")
+        assert user.get("/plugins/atlas/admin/reports/preview?sections=summary").status_code in (302, 403)

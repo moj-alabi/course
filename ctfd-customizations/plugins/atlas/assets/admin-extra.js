@@ -777,7 +777,10 @@
           '<div class="form-row"><div class="form-group col-md-5"><label>Name</label><input class="form-control" name="name" value="' + esc(r.name) + '" placeholder="e.g. Weekly class report"><small class="text-danger" data-err="name"></small></div>' +
           '<div class="form-group col-md-3"><label>Period for dated results</label><select class="form-control" name="period">' +
           meta.periods.map(function (p) { return '<option value="' + p.key + '"' + (p.key === r.period ? " selected" : "") + ">" + esc(p.label) + "</option>"; }).join("") + "</select>" +
-          '<small class="text-muted">applies to submissions, answers, logins, machines, events</small></div>' +
+          '<small class="text-muted">applies to submissions, answers, logins, machines, events</small>' +
+          '<div class="d-flex mt-1" style="gap:.3rem"><input type="date" class="form-control form-control-sm" name="from" title="From (Preview and Download now)">' +
+          '<input type="date" class="form-control form-control-sm" name="to" title="To (Preview and Download now)"></div>' +
+          '<small class="text-muted">optional dates for Preview and Download now; they replace the period</small></div>' +
           '<div class="form-group col-md-4"><label>Formats</label><div>' +
           ["pdf", "csv"].map(function (f) { return '<label class="mr-3"><input type="checkbox" name="formats" value="' + f + '"' + (r.formats.indexOf(f) >= 0 ? " checked" : "") + "> " + f.toUpperCase() + "</label>"; }).join("") +
           '</div><small class="text-muted">PDF: one document. CSV: one file per table (zipped if several).</small><small class="text-danger d-block" data-err="formats"></small></div></div>' +
@@ -798,22 +801,64 @@
           '<div class="form-group col-md-8"><label>Email to (comma separated)</label><input class="form-control" name="emails" value="' + esc(r.emails) + '" placeholder="teacher@example.com, head@example.com">' +
           '<small class="text-muted">Uses the email server in Admin &gt; Config &gt; Email (SMTP).</small><small class="text-danger d-block" data-err="emails"></small></div></div>' +
           '<button class="btn btn-primary" id="atlasRepSave">' + (r.id ? "Save changes" : "Save report") + '</button> ' +
+          '<button class="btn btn-outline-primary" id="atlasRepPreview" title="See the results on this page before downloading or saving">Preview</button> ' +
           '<button class="btn btn-outline-primary" id="atlasRepNow" title="Build these results now and download them, without saving">Download now</button> ' +
           (r.id ? '<button class="btn btn-outline-secondary" id="atlasRepCancel">Cancel</button>' : "") + '<span class="ml-2" id="atlasRepMsg"></span></form></div></div>';
       }
       function values() {
         var f = pane.querySelector("#atlasRepForm"), v = {};
-        ["name", "period", "schedule", "hour", "weekday", "monthday", "discord_channel", "emails"].forEach(function (k) { v[k] = f.elements[k].value; });
+        ["name", "period", "schedule", "hour", "weekday", "monthday", "discord_channel", "emails", "from", "to"].forEach(function (k) { v[k] = f.elements[k].value; });
         v.sections = [].filter.call(f.querySelectorAll('[name=sections]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
         v.formats = [].filter.call(f.querySelectorAll('[name=formats]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
         v.enabled = f.elements.enabled.checked;
         return v;
       }
+      function qsFor(v, fmt) {
+        return "sections=" + v.sections.join(",") + "&period=" + v.period + (v.from ? "&from=" + v.from : "") + (v.to ? "&to=" + v.to : "") +
+          "&format=" + (fmt || v.formats.join(",") || "pdf") + "&name=" + encodeURIComponent(v.name || "Export");
+      }
+      var preview = null;     // {v, fromForm}
+      function showPreview(v, fromForm, mode) {
+        preview = { v: v, fromForm: fromForm };
+        var box = pane.querySelector("#atlasRepPreviewBox");
+        box.innerHTML = '<div class="card mb-3 atlasPreviewCard"><div class="card-header d-flex align-items-center flex-wrap" style="gap:.5rem">' +
+          '<strong>Preview: ' + esc(v.name || "Export") + "</strong>" +
+          '<div class="btn-group btn-group-sm ml-2"><button class="btn btn-outline-primary' + (mode !== "pdf" ? " active" : "") + '" data-pv="tables">Tables</button>' +
+          '<button class="btn btn-outline-primary' + (mode === "pdf" ? " active" : "") + '" data-pv="pdf">PDF</button></div>' +
+          '<div class="ml-auto d-flex" style="gap:.4rem"><a class="btn btn-sm btn-primary" href="' + API + "reports/download?" + qsFor(v, "pdf") + '">Download PDF</a>' +
+          '<a class="btn btn-sm btn-outline-primary" href="' + API + "reports/download?" + qsFor(v, "csv") + '">Download CSV</a>' +
+          (fromForm ? '<button class="btn btn-sm btn-outline-success" data-pv="save">Save report</button>' : "") +
+          '<button class="btn btn-sm btn-outline-secondary" data-pv="close">Close</button></div></div>' +
+          '<div class="card-body" id="atlasPvBody"><p class="text-muted">Building the preview...</p></div></div>';
+        var body = box.querySelector("#atlasPvBody");
+        if (mode === "pdf") {
+          body.innerHTML = '<iframe class="atlasPdfFrame" title="Report preview" src="' + API + "reports/download?" + qsFor(v, "pdf") + '&inline=1"></iframe>' +
+            '<small class="text-muted">This is the PDF exactly as it will be downloaded or sent.</small>';
+        } else {
+          get(API + "reports/preview?" + qsFor(v) + "&rows=25").then(function (d) {
+            if (!d.success) { body.innerHTML = '<p class="text-danger">' + esc(d.error || "Could not build the preview.") + "</p>"; return; }
+            body.innerHTML = '<p class="small text-muted mb-2">' + d.tables.length + (d.tables.length === 1 ? " table, " : " tables, ") + d.total_rows + " rows in total. Period for dated results: " + esc(d.period) +
+              ". Each table shows its first 25 rows; the files contain all of them.</p>" +
+              '<div class="atlasPvToc">' + d.tables.map(function (t, i) { return '<a href="#" data-pv-jump="' + i + '">' + esc(t.title) + " <small>(" + t.total + ")</small></a>"; }).join("") + "</div>" +
+              d.tables.map(function (t, i) {
+                var num = {}; (t.numeric || []).forEach(function (n) { num[n] = true; });
+                return '<div class="atlasPvTable" id="atlasPv' + i + '"><h5>' + esc(t.title) + ' <small class="text-muted">' + t.total + (t.total === 1 ? " row" : " rows") + "</small></h5>" +
+                  (t.note ? '<p class="small text-muted mb-1">' + esc(t.note) + "</p>" : "") +
+                  (t.rows.length ? '<div class="table-responsive"><table class="table table-sm table-striped atlasTable"><thead><tr>' +
+                    t.headers.map(function (h, k) { return "<th" + (num[k] ? ' class="text-right"' : "") + ">" + esc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+                    t.rows.map(function (r) { return "<tr>" + r.map(function (c, k) { return "<td" + (num[k] ? ' class="text-right"' : "") + ">" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") +
+                    "</tbody></table></div>" + (t.total > t.rows.length ? '<small class="text-muted">... and ' + (t.total - t.rows.length) + " more rows in the file.</small>" : "")
+                    : '<p class="text-muted">No data for this period.</p>') + "</div>";
+              }).join("");
+          });
+        }
+        box.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
       function render() {
         var rows = meta.reports;
         pane.innerHTML = '<p class="small text-muted">Choose the results you want, then download them now or save a report that runs on a schedule and is sent to a Discord channel and/or by email. ' +
           "Every run is kept here for download (the last 10 per report). Single tables can also be downloaded with the CSV button on each table.</p>" +
-          form(editing) +
+          form(editing) + '<div id="atlasRepPreviewBox"></div>' +
           section("Saved reports", rows.length ? table(["Name", "Results", "Formats", "When", "Sends to", "Last run", "Next run", ""], rows.map(function (r) {
             return ["<strong>" + esc(r.name) + "</strong>" + (r.enabled || r.schedule === "manual" ? "" : ' <span class="badge badge-secondary">off</span>'),
               '<small>' + r.sections.map(function (k) { var s = meta.sections.filter(function (x) { return x.key === k; })[0]; return esc(s ? s.label.split(" (")[0].split(":")[0] : k); }).join(", ") + "</small>",
@@ -821,7 +866,8 @@
               [r.discord_channel ? "Discord (" + esc(r.discord_channel) + ")" : "", r.emails ? esc(r.emails) : ""].filter(Boolean).join("<br>") || '<span class="text-muted">download only</span>',
               r.last_run_at ? esc(when(r.last_run_at)) + '<br><small class="text-muted">' + esc(r.last_status || "") + "</small>" : "-",
               r.next_run_at && r.schedule !== "manual" ? esc(when(r.next_run_at)) : "-",
-              '<button class="btn btn-sm btn-primary" data-run="' + r.id + '">Run</button> <button class="btn btn-sm btn-outline-primary" data-edit="' + r.id + '">Edit</button> ' +
+              '<button class="btn btn-sm btn-primary" data-run="' + r.id + '">Run</button> <button class="btn btn-sm btn-outline-primary" data-prev="' + r.id + '">Preview</button> ' +
+              '<button class="btn btn-sm btn-outline-primary" data-edit="' + r.id + '">Edit</button> ' +
               '<button class="btn btn-sm btn-outline-danger" data-del="' + r.id + '">Delete</button>'];
           })) : '<p class="text-muted">No saved reports yet.</p>') +
           section("Generated files", meta.runs.length ? table(["When", "Report", "How", "File", "#Size", "Result"], meta.runs.map(function (x) {
@@ -840,11 +886,33 @@
         pane.querySelector("#atlasRepNow").onclick = function () {
           var v = values();
           if (!v.sections.length) { pane.querySelector("#atlasRepMsg").innerHTML = '<span class="text-danger">Choose at least one kind of result.</span>'; return; }
-          location.href = API + "reports/download?sections=" + v.sections.join(",") + "&period=" + v.period + "&format=" + (v.formats.join(",") || "pdf") + "&name=" + encodeURIComponent(v.name || "Export");
+          location.href = API + "reports/download?" + qsFor(v);
+        };
+        pane.querySelector("#atlasRepPreview").onclick = function () {
+          var v = values();
+          if (!v.sections.length) { pane.querySelector("#atlasRepMsg").innerHTML = '<span class="text-danger">Choose at least one kind of result.</span>'; return; }
+          pane.querySelector("#atlasRepMsg").innerHTML = "";
+          showPreview(v, true, "tables");
         };
         var cancel = pane.querySelector("#atlasRepCancel"); if (cancel) cancel.onclick = function () { editing = null; render(); };
       }
       pane.addEventListener("click", function (e) {
+        var pv = e.target.closest("[data-pv],[data-pv-jump]");
+        if (pv) {
+          e.preventDefault();
+          if (pv.hasAttribute("data-pv-jump")) { var t = pane.querySelector("#atlasPv" + pv.getAttribute("data-pv-jump")); if (t) t.scrollIntoView({ behavior: "smooth" }); return; }
+          var what = pv.getAttribute("data-pv");
+          if (what === "close") { pane.querySelector("#atlasRepPreviewBox").innerHTML = ""; preview = null; return; }
+          if (what === "save") { pane.querySelector("#atlasRepSave").click(); return; }
+          showPreview(preview.v, preview.fromForm, what);
+          return;
+        }
+        var pr = e.target.closest("[data-prev]");
+        if (pr) {
+          var rep = meta.reports.filter(function (x) { return x.id === +pr.getAttribute("data-prev"); })[0];
+          showPreview({ name: rep.name, sections: rep.sections, period: rep.period, formats: rep.formats, from: "", to: "" }, false, "tables");
+          return;
+        }
         var b = e.target.closest("[data-run],[data-edit],[data-del]"); if (!b) return;
         var id = +(b.getAttribute("data-run") || b.getAttribute("data-edit") || b.getAttribute("data-del"));
         var r = meta.reports.filter(function (x) { return x.id === id; })[0];
@@ -919,7 +987,9 @@
       ".atlasFilters{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;margin:.2rem 0 .7rem;padding:.5rem .6rem;background:#fff8f4;border:1px solid #f0dcd0;border-radius:.5rem}" +
       ".atlasFilters label{display:flex;flex-direction:column;margin:0;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#6c757d}" +
       ".atlasFilters label input,.atlasFilters label select{min-width:9.5rem;font-weight:400;text-transform:none;letter-spacing:0}" +
-      ".atlasSuggest{position:absolute;top:100%;left:7rem;z-index:20;min-width:260px;box-shadow:0 6px 18px rgba(0,0,0,.12)}";
+      ".atlasPdfFrame{width:100%;height:78vh;border:1px solid #f0dcd0;border-radius:.4rem;background:#525659}" +
+      ".atlasPvToc{display:flex;flex-wrap:wrap;gap:.3rem .8rem;margin-bottom:.8rem;font-size:.85rem}.atlasPvTable{margin-bottom:1.2rem}.atlasPvTable h5{color:#001253;margin-bottom:.3rem}" +
+      ".atlasPreviewCard{border-color:#ec672c}.atlasSuggest{position:absolute;top:100%;left:7rem;z-index:20;min-width:260px;box-shadow:0 6px 18px rgba(0,0,0,.12)}";
     document.head.appendChild(st);
   }
 

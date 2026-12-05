@@ -19,18 +19,28 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.2
+## What's new in 1.2.3
 
-* **Challenge tabs**: under the machine box every challenge now has **Play** (the challenge and its questions),
-  **Reviews** (ratings and reviews, after solving), **Writeups** (users' walkthroughs and official ones) and
-  **Activity** (everything you did on it, and everyone's solves).
-* **Favorites**: a heart on every challenge; your favorites are listed on your profile.
-* **Filters on the admin pages**: date pickers (from / to), user, challenge and IP filters on the event log,
-  machines, question answers, logins, solves, IP addresses and user lookup; exports follow the chosen dates.
+* **Preview reports** before downloading or saving: see every table on the page (first 25 rows each), or the PDF
+  exactly as it will be downloaded or sent. Works from the report form and for saved reports.
 
 ---
 
-## 1.2.2 (2026-12-05)
+## 1.2.3 (2026-12-05)
+
+* **Added** report preview in Admin > Statistics > Reports:
+  * **Preview** on the report form and on each saved report opens a preview panel.
+  * **Tables** view: the number of tables and rows, links to each table, and each table with its first 25 rows
+    (the files contain all rows).
+  * **PDF** view: the PDF shown in the page exactly as it will be downloaded or sent.
+  * From the panel: **Download PDF**, **Download CSV**, **Save report** (when previewing the form) and Close.
+* **Added** optional **From / To** dates on the report form for Preview and Download now (they replace the
+  period; saved schedules keep using the period).
+* Previews are not written to the event log as exports.
+
+Upgrade: nothing to do.
+
+## 1.2.2 (2026-12-05), commit `94e50a3`
 
 * **Added** tabs on the challenge page, under the machine box (lab challenges) or the title (other challenges):
   * **Play**: the challenge as before (description, questions, files); the flag box stays at the bottom.

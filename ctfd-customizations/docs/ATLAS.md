@@ -266,7 +266,9 @@ submissions, question answers, users, geolocation, IP addresses, logins, lab mac
 dated results and the formats (PDF and/or CSV). Then either **Download now**, or save the report with a
 schedule (daily, weekly or monthly at an hour, UTC) and where to send it: a Discord channel (the file is
 attached) and/or email addresses (through the SMTP server in Admin > Config > Email). Each run is kept for
-download (the last 10 per report) with its result. PDFs are produced by ATLAS itself (`pdf.py`), with no extra
+download (the last 10 per report) with its result. **Preview** (on the form or on a saved report) shows the
+tables on the page, first 25 rows each, or the PDF exactly as it will be produced, before you download or save.
+Optional From / To dates on the form apply to Preview and Download now. PDFs are produced by ATLAS itself (`pdf.py`), with no extra
 software on the server.
 
 ---

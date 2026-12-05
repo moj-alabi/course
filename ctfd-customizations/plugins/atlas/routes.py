@@ -1484,10 +1484,10 @@ def admin_stats_overview():
     return _ok(**stats.overview())
 
 
-def _file_response(filename, mime, data):
+def _file_response(filename, mime, data, inline=False):
     from flask import Response
     return Response(data, mimetype=mime, headers={
-        "Content-Disposition": 'attachment; filename="%s"' % filename.replace('"', ""),
+        "Content-Disposition": '%s; filename="%s"' % ("inline" if inline else "attachment", filename.replace('"', "")),
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
 
@@ -1572,8 +1572,29 @@ def admin_report_download():
     name = (request.args.get("name") or "Export")[:80]
     since, until = _date_range(request.args)
     filename, mime, data = reports.build_file(name, keys, period, formats, since, until)
-    events.record("report_download", "Exported %s (%s)" % (", ".join(keys), ", ".join(formats)))
-    return _file_response(filename, mime, data)
+    inline = request.args.get("inline") == "1" and mime == "application/pdf"
+    if not inline:
+        events.record("report_download", "Exported %s (%s)" % (", ".join(keys), ", ".join(formats)))
+    return _file_response(filename, mime, data, inline=inline)
+
+
+@bp.route("/admin/reports/preview", methods=["GET"])
+@admins_only
+@ratelimit(method="GET", limit=30, interval=60)
+def admin_report_preview():
+    """The tables a report would contain, first rows of each, without making a file."""
+    from . import reports
+    keys = [k for k in (request.args.get("sections") or "").split(",") if k in reports.SECTION_KEYS]
+    if not keys:
+        return _error("Choose at least one kind of result")
+    period = request.args.get("period") if request.args.get("period") in reports.PERIODS else "all"
+    since, until = _date_range(request.args)
+    limit = min(max(request.args.get("rows", 25, type=int), 1), 200)
+    tables = reports.build_tables(keys, period, since, until)
+    return _ok(period=reports._period_text(period, since, until), total_rows=sum(len(t["rows"]) for t in tables),
+               tables=[{"title": t["title"], "section": t.get("section"), "note": t.get("note"), "headers": t["headers"],
+                        "rows": [[("" if v is None else v) for v in r] for r in t["rows"][:limit]],
+                        "total": len(t["rows"]), "numeric": t.get("numeric") or []} for t in tables])
 
 
 # ----------------------------------------------------------------------------
