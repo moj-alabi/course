@@ -218,7 +218,7 @@ def admin_brand_js():
     from CTFd.utils import get_config
     name = (get_config("ctf_name") or "").strip()
     label = "%s Admin" % name if name and name.lower() != "ctfd" else "CTF Admin"
-    js = ("(function(){function go(){var b=document.querySelector('nav .navbar-brand');"
+    js = ("window.ATLAS_TZ=%s;" % json.dumps(cfg.get("display_timezone") or "UTC")) + ("(function(){function go(){var b=document.querySelector('nav .navbar-brand');"
           "if(b){b.textContent=%s;b.title=%s;b.classList.add('lab-brand');}}"
           "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go();})();"
           % (json.dumps(label), json.dumps("Back to the site")))
@@ -732,8 +732,11 @@ def _date_range(args):
 
 def _filters(args):
     since, until = _date_range(args)
-    return {"since": since, "until": until, "user": args.get("user"), "challenge": args.get("challenge"),
-            "ip": args.get("ip"), "kind": args.get("kind")}
+    seen, _ = _date_range({"from": args.get("seen_from")})
+    out = {"since": since, "until": until, "seen_since": seen}
+    for k in ("user", "challenge", "ip", "kind", "country", "institution", "status", "type", "q", "category"):
+        out[k] = (args.get(k) or "").strip()[:100] or None
+    return out
 
 
 def _event_query():
@@ -1279,6 +1282,7 @@ def _discord_hooks(state):
     app.jinja_env.globals["atlas_can_see_logins"] = can_see_logins
     app.jinja_env.globals["atlas_asset_url"] = asset_url
     app.jinja_env.globals["atlas_writeups_enabled"] = lambda: bool(cfg.get("writeups_enabled"))
+    app.jinja_env.globals["atlas_timezone"] = lambda: cfg.get("display_timezone") or "UTC"
 
     static_prefixes = ("/themes/", "/plugins/atlas/assets/", "/files/", "/static/", "/plugins/atlas/v/")
 
@@ -1371,12 +1375,15 @@ def can_see_logins(user_id):
 @admins_only
 def admin_stats(section):
     from . import stats
+    f = _filters(request.args)
+    if section == "overview":
+        return _ok(**stats.overview(f["since"], f["until"]))
     if section == "players":
-        return _ok(**stats.players())
+        return _ok(**stats.players(f))
     if section == "geo":
-        return _ok(**stats.geography())
+        return _ok(**stats.geography(f["since"], f["until"]))
     if section == "ips":
-        return _ok(**stats.ips(request.args.get("q", ""), request.args.get("shared") == "1"))
+        return _ok(**stats.ips(request.args.get("q", ""), request.args.get("shared") == "1", since=f["since"], until=f["until"]))
     if section == "solves":
         f = _filters(request.args)
         return _ok(**stats.solves(f["since"], f["until"], (f["challenge"] or "").strip() or None))
@@ -1481,7 +1488,60 @@ def admin_question_submissions_csv():
 @admins_only
 def admin_stats_overview():
     from . import stats
-    return _ok(**stats.overview())
+    f = _filters(request.args)
+    return _ok(**stats.overview(f["since"], f["until"]))
+
+
+def _csv_response(name, headers, rows):
+    import csv
+    import io
+    from flask import Response
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(headers)
+
+    def safe(v):
+        v = "" if v is None else str(v)
+        return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+    for r in rows:
+        w.writerow([safe(x) for x in r])
+    return Response(buf.getvalue().encode("utf-8-sig"), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=%s" % name, "Cache-Control": "no-store"})
+
+
+@bp.route("/admin/flag-submissions", methods=["GET"])
+@admins_only
+def admin_flag_submissions():
+    from . import stats
+    return _ok(**stats.flag_submissions(_filters(request.args), request.args.get("page", 1, type=int)))
+
+
+@bp.route("/admin/flag-submissions.csv", methods=["GET"])
+@admins_only
+def admin_flag_submissions_csv():
+    from . import stats
+    d = stats.flag_submissions(_filters(request.args), 1, per_page=200000)
+    return _csv_response("flag-submissions.csv", ["id", "date_utc", "user", "team", "challenge", "category", "result", "submitted", "ip"],
+                         [[r["id"], r["date"], r["user"], r["team"], r["challenge"], r["category"], r["type"], r["provided"], r["ip"]]
+                          for r in d["rows"]])
+
+
+@bp.route("/admin/user-list", methods=["GET"])
+@admins_only
+def admin_user_list():
+    from . import stats
+    return _ok(**stats.user_list(_filters(request.args), request.args.get("page", 1, type=int)))
+
+
+@bp.route("/admin/user-list.csv", methods=["GET"])
+@admins_only
+def admin_user_list_csv():
+    from . import stats
+    d = stats.user_list(_filters(request.args), 1, per_page=200000)
+    return _csv_response("users.csv", ["id", "name", "email", "type", "team", "country", "institution", "registered_utc",
+                                       "last_seen_utc", "verified", "banned", "hidden"],
+                         [[r["id"], r["name"], r["email"], r["type"], r["team"], r["country"], r["institution"], r["created"],
+                           r["last_seen"], r["verified"], r["banned"], r["hidden"]] for r in d["rows"]])
 
 
 def _file_response(filename, mime, data, inline=False):

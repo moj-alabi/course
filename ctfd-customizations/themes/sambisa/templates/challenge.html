@@ -43,7 +43,7 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
     </div>
     {%- set share = atlas_share_url(challenge) if atlas_share_url is defined else None -%}
     {% if atlas_share_url is defined %}
-    <button type="button" class="atlasFav" x-data="atlasFavorite({{ challenge.id }})" @click="toggle()" :disabled="busy" :class="{ 'on': on }"
+    <button type="button" class="atlasFav" x-data="atlasFavorite({{ challenge.id }})" @click="toggle($event)" :disabled="busy" :class="{ 'on': on }"
             :title="on ? 'Remove from your favorites' : 'Add to your favorites (listed on your profile)'" :aria-pressed="on" aria-label="Favorite">
       <iconify-icon :icon="on ? 'mdi:heart' : 'mdi:heart-outline'" inline></iconify-icon>
     </button>

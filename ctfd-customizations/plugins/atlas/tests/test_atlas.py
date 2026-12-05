@@ -2210,3 +2210,88 @@ def test_report_preview_tables_and_inline_pdf(app):
         assert csv.headers["Content-Disposition"].startswith("attachment;")                   # only PDFs open inline
         user = login_as_user(app, name="alice", password="pw123456")
         assert user.get("/plugins/atlas/admin/reports/preview?sections=summary").status_code in (302, 403)
+
+
+def test_activity_privacy_in_team_mode():
+    from CTFd.models import Users
+    from tests.helpers import gen_team
+    reset_mock()
+    app = create_ctfd(user_mode="teams", enable_plugins=True)
+    try:
+        with app.app_context():
+            cid = make_challenge()
+            gen_flag(app.db, challenge_id=cid, content="flag{final}")
+            team = gen_team(app.db, name="Red", email="red@e.com", member_count=2)
+            a, b = Users.query.filter_by(team_id=team.id).order_by(Users.id).all()[:2]
+            an, bn = a.name, b.name
+            ca = login_as_user(app, name=an, password="password")
+            cb = login_as_user(app, name=bn, password="password")
+            api(ca, "post", "start", {"challenge_id": cid}); wait_for(ca, cid, "running")
+            ca.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{secret-guess}"})
+            ca.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+            own = ca.get("/plugins/atlas/api/challenge/%d/activity" % cid).get_json()
+            assert any(e["kind"] == "machine" for e in own["mine"])
+            assert [e for e in own["mine"] if e["kind"] == "wrong flag"][0]["extra"] == "flag{secret-guess}"
+            mate = cb.get("/plugins/atlas/api/challenge/%d/activity" % cid).get_json()
+            kinds = {e["kind"] for e in mate["mine"]}
+            assert "final flag" in kinds and "machine" not in kinds                  # teammate: progress, not the machine
+            assert "flag{secret-guess}" not in str(mate)                              # nor what was typed
+            assert [e for e in mate["mine"] if e["kind"] == "final flag"][0]["who"] == an
+            assert {e["kind"] for e in mate["everyone"]} <= {"first blood", "final flag", "answer"}
+            api(ca, "post", "stop", {"challenge_id": cid}); wait_for(ca, cid, None)
+    finally:
+        destroy_ctfd(app)
+        reset_mock()
+
+
+def test_time_zone_setting(app):
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        admin = login_as_user(app, name="admin", password="password")
+        bad = admin.post("/plugins/atlas/admin/settings", json={"display_timezone": "Mars/Olympus"})
+        assert bad.status_code == 400 and "display_timezone" in bad.get_json()["errors"]
+        assert admin.post("/plugins/atlas/admin/settings", json={"display_timezone": "Africa/Lagos"}).get_json()["success"]
+        assert 'window.ATLAS_TZ="Africa/Lagos"' in admin.get("/plugins/atlas/admin/brand.js").get_data(as_text=True)
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        assert 'data-atlas-tz="Africa/Lagos"' in c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+
+
+def test_filtered_lists_for_platform_pages(app):
+    from CTFd.models import Users
+    from tests.helpers import gen_challenge
+    with app.app_context():
+        cid, ids, a = _seed_activity(app)
+        register_user(app, name="bob", email="bob@uni.edu", password="pw123456")
+        u = Users.query.filter_by(name="bob").first(); u.country = "GB"; u.affiliation = "Sheffield Hallam"; db.session.commit()
+        b = _client_from(app, MTV); _login(b, "bob", "pw123456")
+        b.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{bobs-try}"})
+        admin = login_as_user(app, name="admin", password="password")
+        today = utcnow().date().isoformat()
+        fs = admin.get("/plugins/atlas/admin/flag-submissions?user=bob").get_json()
+        assert fs["total"] == 1 and fs["rows"][0]["provided"] == "flag{bobs-try}" and fs["rows"][0]["ip"] == MTV
+        assert admin.get("/plugins/atlas/admin/flag-submissions?type=correct").get_json()["total"] == 1
+        assert admin.get("/plugins/atlas/admin/flag-submissions?ip=102.89&from=%s&to=%s" % (today, today)).get_json()["total"] == 2
+        assert admin.get("/plugins/atlas/admin/flag-submissions?q=bobs").get_json()["total"] == 1
+        assert admin.get("/plugins/atlas/admin/flag-submissions?to=2000-01-01").get_json()["total"] == 0
+        assert b"flag{bobs-try}" in admin.get("/plugins/atlas/admin/flag-submissions.csv?user=bob").data
+        ul = admin.get("/plugins/atlas/admin/user-list?country=GB").get_json()
+        assert [r["name"] for r in ul["rows"]] == ["bob"] and "GB" in ul["countries"]
+        assert [r["name"] for r in admin.get("/plugins/atlas/admin/user-list?institution=hallam").get_json()["rows"]] == ["bob"]
+        assert {r["name"] for r in admin.get("/plugins/atlas/admin/user-list?kind=admin").get_json()["rows"]} == {"admin"}
+        assert admin.get("/plugins/atlas/admin/user-list?from=2000-01-01&to=2000-01-02").get_json()["total"] == 0
+        assert b"bob@uni.edu" in admin.get("/plugins/atlas/admin/user-list.csv?user=bob").data
+        p = admin.get("/plugins/atlas/admin/stats/players?country=GB").get_json()
+        assert p["filtered"] and [r["name"] for r in p["recent"]] == ["bob"] and p["totals"]["players"] == 2
+        assert admin.get("/plugins/atlas/admin/stats/overview?to=2000-01-01").get_json()["totals"]["solves"] == 0
+        assert admin.get("/plugins/atlas/admin/stats/overview?from=%s" % today).get_json()["totals"]["solves"] == 1
+        assert admin.get("/plugins/atlas/admin/stats/geo?to=2000-01-01").get_json()["countries"] == [] or \
+            all(c["ip_players"] == 0 for c in admin.get("/plugins/atlas/admin/stats/geo?to=2000-01-01").get_json()["countries"])
+        assert alice_cannot(app, "/plugins/atlas/admin/flag-submissions")
+
+
+def alice_cannot(app, url):
+    c = login_as_user(app, name="alice", password="pw123456")
+    return c.get(url).status_code in (302, 403)

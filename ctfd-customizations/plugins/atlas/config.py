@@ -40,6 +40,8 @@ FIELDS = {
     "connect_box_name": ("str", "SLCA Connect"),
     "connect_box_url": ("str", "https://practice.sheflabs.com"),
     "connect_notes": ("str", ""),
+    # Time zone used to show exact times (challenge activity, reviews, writeups, admin pages)
+    "display_timezone": ("str", "UTC"),
     # Writeups: who may read them, and whether an admin approves each one first
     "writeups_enabled": ("bool", True),
     "writeups_need_approval": ("bool", True),
@@ -193,6 +195,13 @@ def validate(field, value):
     if field == "token_secret":
         if len(value) > 200 or any(c.isspace() for c in value):
             return None, "does not look like a hypervisor token secret"
+        return value, None
+    if field == "display_timezone":
+        try:
+            from zoneinfo import ZoneInfo
+            ZoneInfo(value)
+        except Exception:  # noqa: BLE001
+            return None, "must be a time zone name like UTC, Africa/Lagos or Europe/London"
         return value, None
     if field == "writeups_visibility":
         if value not in ("solvers", "everyone"):

@@ -33,7 +33,8 @@ def _players():
 # --------------------------------------------------------------------------
 # Players
 # --------------------------------------------------------------------------
-def players():
+def players(filters=None):
+    f = filters or {}
     now = utcnow()
     users = _players()
     ids = [u.id for u in users]
@@ -65,18 +66,48 @@ def players():
         "registrations": registrations,
         "countries": [{"code": c, "name": _cname(c), "n": n} for c, n in countries.most_common()],
         "institutions": [{"name": k, "n": n} for k, n in inst.most_common(30)],
-        "recent": [{"id": u.id, "name": u.name, "country": u.country, "institution": u.affiliation,
+        "recent": [{"id": u.id, "name": u.name, "email": u.email, "country": u.country, "institution": u.affiliation,
                     "created": _iso(u.created), "last_seen": _iso(last_seen.get(u.id)),
-                    "verified": bool(u.verified), "banned": bool(u.banned), "hidden": bool(u.hidden)}
-                   for u in sorted(users, key=lambda u: u.created or now, reverse=True)[:50]],
+                    "verified": bool(u.verified), "banned": bool(u.banned), "hidden": bool(u.hidden),
+                    "solved": u.id in solvers}
+                   for u in sorted(_filter_users(users, f, last_seen), key=lambda u: u.created or now, reverse=True)[:500]],
+        "filtered": any(f.get(k) for k in ("since", "until", "user", "country", "institution", "status")),
     }
+
+
+def _filter_users(users, f, last_seen=None):
+    out = []
+    q = (f.get("user") or "").strip().lower()
+    inst = (f.get("institution") or "").strip().lower()
+    for u in users:
+        if f.get("since") and (not u.created or u.created < f["since"]):
+            continue
+        if f.get("until") and (not u.created or u.created >= f["until"]):
+            continue
+        if q and q not in (u.name or "").lower() and q not in (u.email or "").lower():
+            continue
+        if f.get("country") and (u.country or "") != f["country"]:
+            continue
+        if inst and inst not in (u.affiliation or "").lower():
+            continue
+        st = f.get("status")
+        if st == "verified" and not u.verified or st == "unverified" and u.verified:
+            continue
+        if st == "banned" and not u.banned or st == "hidden" and not u.hidden:
+            continue
+        if st == "active" and (u.banned or u.hidden):
+            continue
+        out.append(u)
+    return out
 
 
 # --------------------------------------------------------------------------
 # IP addresses and where they are
 # --------------------------------------------------------------------------
-def _ip_rows():
-    """{ip: {"users": {id: name}, "first", "last", "logins", "failed"}} from tracking and the login log."""
+def _ip_rows(since=None, until=None):
+    """{ip: {"users": {id: name}, "first", "last", "logins", "failed"}} from tracking and the login log.
+
+    since / until keep only activity in that window (tracking's last-seen time and logins)."""
     names = dict(db.session.query(Users.id, Users.name).all())
     admins = {uid for (uid,) in db.session.query(Users.id).filter(Users.type == "admin").all()}
     rows = defaultdict(lambda: {"users": {}, "first": None, "last": None, "logins": 0, "failed": 0, "admin": False})
@@ -88,7 +119,8 @@ def _ip_rows():
 
     for ip, uid, first, last in (db.session.query(Tracking.ip, Tracking.user_id, db.func.min(Tracking.date),
                                                   db.func.max(Tracking.date))
-                                 .filter(Tracking.type.is_(None), Tracking.ip.isnot(None))
+                                 .filter(Tracking.type.is_(None), Tracking.ip.isnot(None),
+                                         *([Tracking.date >= since] if since else []), *([Tracking.date < until] if until else []))
                                  .group_by(Tracking.ip, Tracking.user_id).all()):
         r = rows[ip]
         if uid is not None:
@@ -98,7 +130,8 @@ def _ip_rows():
     for ip, uid, kind, n, first, last in (db.session.query(AtlasLogin.ip, AtlasLogin.user_id, AtlasLogin.kind,
                                                             db.func.count(AtlasLogin.id), db.func.min(AtlasLogin.date),
                                                             db.func.max(AtlasLogin.date))
-                                          .filter(AtlasLogin.ip.isnot(None))
+                                          .filter(AtlasLogin.ip.isnot(None),
+                                                  *([AtlasLogin.date >= since] if since else []), *([AtlasLogin.date < until] if until else []))
                                           .group_by(AtlasLogin.ip, AtlasLogin.user_id, AtlasLogin.kind).all()):
         r = rows[ip]
         if kind == "failed":
@@ -112,8 +145,8 @@ def _ip_rows():
     return rows
 
 
-def ips(q="", shared_only=False, limit=1000):
-    rows = _ip_rows()
+def ips(q="", shared_only=False, limit=1000, since=None, until=None):
+    rows = _ip_rows(since, until)
     out = []
     q = (q or "").strip().lower()
     for ip, r in rows.items():
@@ -168,9 +201,9 @@ def ips(q="", shared_only=False, limit=1000):
     }
 
 
-def geography():
+def geography(since=None, until=None):
     """Countries and cities: from players' profiles and from where their IP addresses are."""
-    rows = _ip_rows()
+    rows = _ip_rows(since, until)
     users = {u.id: u for u in _players()}
     by_country = defaultdict(lambda: {"ip_players": set(), "profile_players": 0, "ips": 0, "logins": 0, "failed": 0})
     cities = defaultdict(lambda: {"players": set(), "ips": 0, "logins": 0, "lat": None, "lon": None})
@@ -662,8 +695,15 @@ def player_detail(user_id):
 # --------------------------------------------------------------------------
 # Overview (replaces the platform's own charts on Admin > Statistics)
 # --------------------------------------------------------------------------
-def overview():
+def overview(since=None, until=None):
     from CTFd.models import Unlocks
+
+    def rng(q, col):
+        if since:
+            q = q.filter(col >= since)
+        if until:
+            q = q.filter(col < until)
+        return q
     from . import insights
     hidden = {u.id for u in Users.query.filter(db.or_(Users.hidden.is_(True), Users.banned.is_(True),
                                                       Users.type == "admin")).all()}
@@ -673,12 +713,12 @@ def overview():
     qpoints = Counter()
     for cid, pts in db.session.query(AtlasQuestion.challenge_id, AtlasQuestion.points).all():
         qpoints[cid] += pts or 0
-    solves = Counter(cid for cid, uid in db.session.query(Solves.challenge_id, Solves.user_id).all() if uid not in hidden)
-    fails = Counter(cid for cid, uid in db.session.query(Fails.challenge_id, Fails.user_id).all() if uid not in hidden)
-    right = Counter(cid for cid, uid in db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.user_id)
-                    .filter(AtlasAnswer.solved_key.isnot(None)).all() if uid not in hidden)
-    wrong_ans = Counter(cid for cid, uid in db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.user_id)
-                        .filter(AtlasAnswer.correct.is_(False)).all() if uid not in hidden)
+    solves = Counter(cid for cid, uid in rng(db.session.query(Solves.challenge_id, Solves.user_id), Solves.date).all() if uid not in hidden)
+    fails = Counter(cid for cid, uid in rng(db.session.query(Fails.challenge_id, Fails.user_id), Fails.date).all() if uid not in hidden)
+    right = Counter(cid for cid, uid in rng(db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.user_id)
+                    .filter(AtlasAnswer.solved_key.isnot(None)), AtlasAnswer.date).all() if uid not in hidden)
+    wrong_ans = Counter(cid for cid, uid in rng(db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.user_id)
+                        .filter(AtlasAnswer.correct.is_(False)), AtlasAnswer.date).all() if uid not in hidden)
     playing = len([u for u in users if u.id not in hidden]) or 1
     per = [{"id": c.id, "name": c.name, "category": c.category or "Other", "state": c.state,
             "value": int(c.value or 0) + qpoints.get(c.id, 0), "solves": solves.get(c.id, 0),
@@ -709,7 +749,7 @@ def overview():
             "solves": total_solves, "wrong": total_fails,
             "accuracy": round(100.0 * total_solves / (total_solves + total_fails), 1) if (total_solves + total_fails) else None,
             "answers": sum(right.values()), "wrong_answers": sum(wrong_ans.values()),
-            "hints": Unlocks.query.filter_by(type="hints").count(),
+            "hints": rng(Unlocks.query.filter_by(type="hints"), Unlocks.date).count(),
             "scored": len([s for s in scores if s > 0]),
         },
         "challenges": sorted(per, key=lambda p: (-p["solves"], p["name"].lower())),
@@ -717,3 +757,55 @@ def overview():
         "score_bins": bins,
         "top": ranking[:20],
     }
+
+
+
+# --------------------------------------------------------------------------
+# Filtered lists for the platform's own paginated admin pages
+# --------------------------------------------------------------------------
+def flag_submissions(f, page=1, per_page=50):
+    """Final-flag submissions (Admin > Submissions) with date, user, challenge, IP, result and text filters."""
+    from CTFd.models import Submissions
+    q = (db.session.query(Submissions, Users.name, Challenges.name, Challenges.category)
+         .outerjoin(Users, Users.id == Submissions.user_id).outerjoin(Challenges, Challenges.id == Submissions.challenge_id))
+    if f.get("type") in ("correct", "incorrect"):
+        q = q.filter(Submissions.type == f["type"])
+    if f.get("since"):
+        q = q.filter(Submissions.date >= f["since"])
+    if f.get("until"):
+        q = q.filter(Submissions.date < f["until"])
+    for key, col in (("user", Users.name), ("challenge", Challenges.name), ("ip", Submissions.ip),
+                     ("q", Submissions.provided), ("category", Challenges.category)):
+        if _like(f.get(key)):
+            q = q.filter(col.ilike(_like(f[key])))
+    total = q.count()
+    page = max(1, int(page or 1))
+    rows = q.order_by(Submissions.date.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    team_names = dict(db.session.query(Teams.id, Teams.name).all()) if teams_mode() else {}
+    return {"total": total, "page": page, "pages": max(1, -(-total // per_page)),
+            "rows": [{"id": s.id, "date": _iso(s.date), "user": un, "user_id": s.user_id, "team": team_names.get(s.team_id),
+                      "challenge": cn, "challenge_id": s.challenge_id, "category": cat, "type": s.type,
+                      "provided": (s.provided or "")[:300], "ip": s.ip} for s, un, cn, cat in rows]}
+
+
+def user_list(f, page=1, per_page=50):
+    """Admin > Users with registration dates, country, institution, status and last-seen filters."""
+    users = Users.query.all()
+    last = dict(db.session.query(Tracking.user_id, db.func.max(Tracking.date)).filter(Tracking.type.is_(None))
+                .group_by(Tracking.user_id).all())
+    rows = _filter_users(users, f, last)
+    if f.get("seen_since"):
+        rows = [u for u in rows if last.get(u.id) and last[u.id] >= f["seen_since"]]
+    if f.get("kind") in ("admin", "user"):
+        rows = [u for u in rows if u.type == f["kind"]]
+    rows.sort(key=lambda u: u.id)
+    total = len(rows)
+    page = max(1, int(page or 1))
+    team_names = dict(db.session.query(Teams.id, Teams.name).all()) if teams_mode() else {}
+    out = rows[(page - 1) * per_page: page * per_page]
+    return {"total": total, "page": page, "pages": max(1, -(-total // per_page)),
+            "countries": sorted({u.country for u in users if u.country}),
+            "rows": [{"id": u.id, "name": u.name, "email": u.email, "type": u.type, "team": team_names.get(u.team_id),
+                      "country": u.country, "country_name": _cname(u.country), "institution": u.affiliation,
+                      "created": _iso(u.created), "last_seen": _iso(last.get(u.id)), "verified": bool(u.verified),
+                      "banned": bool(u.banned), "hidden": bool(u.hidden)} for u in out]}

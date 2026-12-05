@@ -140,9 +140,11 @@ Under the machine box (or the title, for other challenge types) each challenge h
 | Play | The challenge: description, questions, files. The flag box stays at the bottom of the page. |
 | Reviews | Share of users who liked it and written reviews. After solving, a user rates it and can write a review. |
 | Writeups | Walkthroughs by users who solved it, and official ones by admins (shown first). Only users who solved it can read them (unless an admin allows everyone); others see how many are waiting. |
-| Activity | **You**: everything you or your team did on this challenge, with what you typed. **Everyone**: first blood, solves and right answers (never what anyone typed). |
+| Activity | **You**: everything you did on this challenge, with what you typed; in a team, teammates' progress too, but each person's machine and typed answers stay private to them. **Everyone**: only final flags and questions answered correctly. Exact times in the CTF's time zone. |
 
-The **heart** next to Share adds the challenge to the user's **Favorites** tab on their profile.
+The **heart** next to Share adds the challenge to the user's **Favorites** tab on their profile (with a burst of
+hearts). A right answer gets confetti, a wrong one shakes the question, a rating sends up thumbs and a writeup a
+paper plane.
 
 ### Time limits
 
@@ -210,9 +212,13 @@ uses the site while still logged in. Calendars count logins, registrations and v
 (flags, answers, challenges opened) but nothing recorded, such as days before version 1.1.0, count once and
 are drawn with a dotted outline.
 
-**Filters.** The event log, user machines, question progress, question answers, logins, solves, IP addresses
-and user lookup can be narrowed with a date range (From / To date pickers), a user, a challenge and an IP
-address. Exports from a filtered tab use the same dates.
+**Filters.** Every admin page can be filtered. ATLAS's own lists (event log, user machines, question progress,
+writeups, question answers, every Statistics tab, reports) have From / To date pickers and the filters that fit
+them (user, challenge, IP, country, institution, status...). The platform's own pages get them too: Users and
+Final flags have a search across all pages (with CSV), and every other table has a filter bar with text, a list
+per column and dates. Exports from a filtered tab use the same dates.
+
+**Times.** Exact times (with seconds and the zone) are shown in the CTF's time zone, set in Admin > ATLAS.
 
 **Writeups.** Admin > ATLAS > Writeups lists writeups waiting for approval (and all others) with Approve and
 Reject (with a note to the author). Settings: Writeups tab on/off, approval on/off, readable by solvers only or

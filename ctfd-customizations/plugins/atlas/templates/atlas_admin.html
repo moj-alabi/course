@@ -176,6 +176,14 @@
 					<small class="form-text text-muted lab-src" data-for="share_enabled"></small>
 				</div>
 
+				<h5 class="mt-4">Time zone</h5>
+				<div class="form-row"><div class="form-group col-md-4">
+					<label for="f-display_timezone">Time zone of the CTF</label>
+					<input class="form-control" id="f-display_timezone" data-field="display_timezone" placeholder="UTC" list="lab-tz-list">
+					<datalist id="lab-tz-list"><option value="UTC"><option value="Africa/Lagos"><option value="Europe/London"><option value="Europe/Berlin"><option value="America/New_York"><option value="Asia/Dubai"><option value="Asia/Kolkata"></datalist>
+					<small class="form-text text-muted">Exact times on challenge pages (Activity, Reviews, Writeups) and on the admin pages are shown in this zone, e.g. Africa/Lagos.</small>
+					<small class="form-text text-muted lab-src" data-for="display_timezone"></small></div></div>
+
 				<h5 class="mt-4">Writeups</h5>
 				<div class="form-row">
 					<div class="form-group col-md-4"><div class="form-check mt-2">
@@ -281,6 +289,8 @@
 			<div class="ml-auto d-flex" style="gap:.5rem">
 				<select class="form-control form-control-sm" id="w-status" style="width:auto"><option value="pending">Waiting for approval</option><option value="">All</option><option value="approved">Approved</option><option value="rejected">Not accepted</option></select>
 				<input class="form-control form-control-sm" id="w-q" placeholder="Filter: title, author, challenge" style="width:220px">
+				<input class="form-control form-control-sm" id="w-from" type="date" title="Submitted on or after" style="width:auto">
+				<input class="form-control form-control-sm" id="w-to" type="date" title="Submitted on or before" style="width:auto">
 			</div>
 		</div>
 		<div class="card-body p-0" style="max-height:24rem;overflow:auto">
@@ -299,6 +309,8 @@
 			<div class="ml-auto d-flex" style="gap:.5rem">
 				<select class="form-control form-control-sm" id="p-chal" style="width:auto"><option value="">All ATLAS challenges</option></select>
 				<input class="form-control form-control-sm" id="p-user" placeholder="Filter by user or team" style="width:200px">
+				<input class="form-control form-control-sm" id="p-from" type="date" title="Last activity on or after" style="width:auto">
+				<input class="form-control form-control-sm" id="p-to" type="date" title="Last activity on or before" style="width:auto">
 				<button class="btn btn-sm btn-outline-secondary" id="p-refresh">Refresh</button>
 				<a class="btn btn-sm btn-outline-secondary" id="p-csv" href="/plugins/atlas/admin/progress.csv">Download CSV</a>
 			</div>
@@ -481,7 +493,11 @@
 
 	var ROWS = [], selected = {}, editing = null;
 	function mins(sec) { if (sec <= 0) return "0 min"; var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? h + " h " + m + " min" : m + " min"; }
-	function when(iso) { if (!iso) return ""; var d = new Date(iso); return d.toLocaleString(); }
+	function when(iso) {   // exact time in the CTF's time zone (setting below)
+		if (!iso) return ""; var d = new Date(iso);
+		try { return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+			hour12: false, timeZone: window.ATLAS_TZ || "UTC", timeZoneName: "short" }).format(d); } catch (e) { return d.toISOString().replace("T", " ").slice(0, 19) + " UTC"; }
+	}
 	function statusBadge(st) {
 		var cls = { running: "success", provisioning: "info", stopping: "secondary", attention: "danger", failed: "warning", stopped: "light", expired: "light", forgotten: "light" }[st] || "light";
 		return '<span class="badge badge-' + cls + '">' + esc(st === "provisioning" ? "starting" : st === "attention" ? "needs attention" : st) + "</span>";
@@ -694,11 +710,16 @@
 	var WROWS = [];
 	function drawWriteups() {
 		var st = document.getElementById("w-status").value, q = document.getElementById("w-q").value.trim().toLowerCase();
-		var rows = WROWS.filter(function (w) { return (!st || w.status === st) && (!q || (w.title + " " + w.author + " " + w.challenge).toLowerCase().indexOf(q) >= 0); });
+		var wf = document.getElementById("w-from").value, wt = document.getElementById("w-to").value;
+		var rows = WROWS.filter(function (w) {
+			var d = (w.created_at || "").slice(0, 10);
+			return (!st || w.status === st) && (!q || (w.title + " " + w.author + " " + w.challenge).toLowerCase().indexOf(q) >= 0) &&
+				(!wf || d >= wf) && (!wt || d <= wt);
+		});
 		document.getElementById("w-pending").textContent = WROWS.filter(function (w) { return w.status === "pending"; }).length + " waiting";
 		var label = { pending: '<span class="badge badge-warning">waiting</span>', approved: '<span class="badge badge-success">approved</span>', rejected: '<span class="badge badge-danger">not accepted</span>' };
 		document.getElementById("w-rows").innerHTML = rows.length ? rows.map(function (w) {
-			return "<tr><td>" + esc(new Date(w.created_at).toLocaleString()) + '</td><td><a href="/challenges#' + encodeURIComponent(w.challenge + "-" + w.challenge_id) + '" target="_blank">' + esc(w.challenge) + "</a></td>" +
+			return "<tr><td>" + esc(when(w.created_at)) + '</td><td><a href="/challenges#' + encodeURIComponent(w.challenge + "-" + w.challenge_id) + '" target="_blank">' + esc(w.challenge) + "</a></td>" +
 				"<td>" + (w.official ? '<span class="badge badge-primary">official</span> ' : "") + esc(w.title) + "</td><td>" + esc(w.author || "") + "</td><td>" + (label[w.status] || esc(w.status)) + "</td>" +
 				'<td class="text-nowrap">' + (w.status !== "approved" ? '<button class="btn btn-sm btn-success" data-w="' + w.id + '" data-st="approved">Approve</button> ' : "") +
 				(w.status !== "rejected" ? '<button class="btn btn-sm btn-outline-danger" data-w="' + w.id + '" data-st="rejected">Reject</button>' : "") + "</td></tr>";
@@ -707,6 +728,7 @@
 	function loadWriteups() { call("GET", BASE + "writeups").then(function (d) { if (d.success) { WROWS = d.writeups; drawWriteups(); } }); }
 	document.getElementById("w-status").onchange = drawWriteups;
 	document.getElementById("w-q").oninput = drawWriteups;
+	document.getElementById("w-from").onchange = drawWriteups; document.getElementById("w-to").onchange = drawWriteups;
 	document.getElementById("w-rows").onclick = function (e) {
 		var b = e.target.closest("[data-w]"); if (!b) return;
 		var note = b.getAttribute("data-st") === "rejected" ? (prompt("Why is it not accepted? (shown to the author)") || "") : "";
@@ -729,7 +751,12 @@
 				var tb = document.getElementById("p-rows");
 				if (!r.rows.length) { tb.innerHTML = '<tr><td colspan="7" class="p-3">Nobody has answered a question or found a flag yet.</td></tr>'; return; }
 				var pu = (document.getElementById("p-user").value || "").trim().toLowerCase();
-				var rows = pu ? r.rows.filter(function (x) { return JSON.stringify(x).toLowerCase().indexOf(pu) >= 0; }) : r.rows;
+				var pf = document.getElementById("p-from").value, pt = document.getElementById("p-to").value;
+				var rows = r.rows.filter(function (x) {
+					if (pu && JSON.stringify(x).toLowerCase().indexOf(pu) < 0) return false;
+					var d = (x.last || "").slice(0, 10);
+					return (!pf || (d && d >= pf)) && (!pt || (d && d <= pt));
+				});
 				if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="p-3">No rows match the filter.</td></tr>'; return; }
 				tb.innerHTML = rows.map(function (x) {
 					return "<tr><td>" + (x.url ? '<a href="' + esc(x.url) + '" target="_blank">' + esc(x.name) + "</a>" : esc(x.name)) + "</td>" +
@@ -744,6 +771,7 @@
 		}
 		sel.onchange = loadProgress;
 		document.getElementById("p-refresh").onclick = loadProgress;
+		document.getElementById("p-from").onchange = loadProgress; document.getElementById("p-to").onchange = loadProgress;
 		var puT; document.getElementById("p-user").oninput = function () { clearTimeout(puT); puT = setTimeout(loadProgress, 250); };
 		loadProgress();
 	})();

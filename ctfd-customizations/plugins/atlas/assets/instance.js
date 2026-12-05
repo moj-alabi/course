@@ -244,6 +244,7 @@
             if (!r.already) { self.earned += r.points; celebrate(card, r.points); progressChanged(self.cid); }
           } else {
             q.result = "wrong"; q.message = "Not quite. Try again.";
+            pulse(card, "lf-shake");
           }
         });
       }
@@ -251,19 +252,72 @@
   }
 
   /* ---------------- challenge page tabs: reviews, writeups, activity; favorite heart ---------------- */
+  /* Small emoji bursts: hearts for a favorite, thumbs for a rating, a paper plane for a writeup. */
+  function calmMotion() { return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  function emojiBurst(el, emojis, count, spread) {
+    if (!el || calmMotion() || !document.body.animate) return;
+    var r = el.getBoundingClientRect(), x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
+    for (var i = 0; i < count; i++) {
+      var p = document.createElement("span");
+      p.className = "lf-emoji";
+      p.textContent = emojis[i % emojis.length];
+      p.style.left = x0 + "px"; p.style.top = y0 + "px";
+      p.style.fontSize = (14 + Math.random() * 12) + "px";
+      document.body.appendChild(p);
+      var ang = (-Math.PI / 2) + (Math.random() - .5) * (spread || 2.2), dist = 45 + Math.random() * 70;
+      var dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
+      p.animate([
+        { transform: "translate(-50%,-50%) scale(.3) rotate(0deg)", opacity: 0 },
+        { transform: "translate(calc(-50% + " + dx * .5 + "px), calc(-50% + " + dy * .5 + "px)) scale(1.15) rotate(" + (Math.random() * 40 - 20) + "deg)", opacity: 1, offset: .35 },
+        { transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + (dy - 30) + "px)) scale(.8) rotate(" + (Math.random() * 60 - 30) + "deg)", opacity: 0 }
+      ], { duration: 900 + Math.random() * 500, easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" });
+      setTimeout(function (n) { return function () { n.remove(); }; }(p), 1500);
+    }
+  }
+  function pulse(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+    setTimeout(function () { el.classList.remove(cls); }, 700);
+  }
+  (function effectStyles() {
+    if (document.getElementById("lfFxStyle")) return;
+    var st = document.createElement("style"); st.id = "lfFxStyle";
+    st.textContent = ".lf-emoji{position:fixed;z-index:9999;pointer-events:none;line-height:1;will-change:transform,opacity}" +
+      "@keyframes lfHeartPop{0%{transform:scale(1)}30%{transform:scale(1.55)}55%{transform:scale(.9)}80%{transform:scale(1.12)}100%{transform:scale(1)}}" +
+      ".lf-heartpop{animation:lfHeartPop .65s ease-out}" +
+      "@keyframes lfHeartOff{0%{transform:scale(1)}40%{transform:scale(.6) rotate(-12deg)}100%{transform:scale(1)}}.lf-heartoff{animation:lfHeartOff .45s ease-out}" +
+      "@keyframes lfShake{0%,100%{transform:translateX(0)}15%{transform:translateX(-7px)}30%{transform:translateX(6px)}45%{transform:translateX(-5px)}60%{transform:translateX(4px)}75%{transform:translateX(-2px)}}" +
+      ".lf-shake{animation:lfShake .5s ease-out;box-shadow:0 0 0 3px rgba(229,72,77,.35)!important}" +
+      "@keyframes lfStamp{0%{transform:scale(1)}35%{transform:scale(1.2)}100%{transform:scale(1)}}.lf-stamp{animation:lfStamp .45s ease-out}" +
+      "@media (prefers-reduced-motion: reduce){.lf-heartpop,.lf-heartoff,.lf-shake,.lf-stamp{animation:none}}";
+    document.head.appendChild(st);
+  })();
+
+  /* Exact time in the CTF's time zone (Admin > ATLAS), e.g. "5 Dec 2026, 16:46:13 WAT". */
+  function tz() {
+    var el = document.querySelector("[data-atlas-tz]");
+    return (el && el.getAttribute("data-atlas-tz")) || "UTC";
+  }
   function when(iso) {
     if (!iso) return "";
-    var d = new Date(iso), s = (Date.now() - d.getTime()) / 1000;
+    var d = new Date(iso);
+    try {
+      return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+        second: "2-digit", hour12: false, timeZone: tz(), timeZoneName: "short" }).format(d);
+    } catch (e) { return d.toISOString().replace("T", " ").slice(0, 19) + " UTC"; }
+  }
+  function ago(iso) {
+    if (!iso) return "";
+    var s = (Date.now() - new Date(iso).getTime()) / 1000;
     if (s < 90) return "just now";
-    if (s < 5400) return Math.round(s / 60) + " min ago";
-    if (s < 86400) return Math.round(s / 3600) + " h ago";
-    if (s < 86400 * 14) return Math.round(s / 86400) + " days ago";
-    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    if (s < 5400) return Math.round(s / 60) + " minutes ago";
+    if (s < 129600) return Math.round(s / 3600) + " hours ago";
+    return Math.round(s / 86400) + " days ago";
   }
 
   function reviewsComponent(cid) {
     return {
-      data: null, loading: false, loaded: false, value: 0, review: "", busy: false, message: "", when: when,
+      data: null, loading: false, loaded: false, value: 0, review: "", busy: false, message: "", when: when, ago: ago,
       load: function () {
         if (this.loaded) return; this.loaded = true;
         var self = this; self.loading = true;
@@ -283,6 +337,8 @@
             self.busy = false;
             if (!r.success) { self.message = (r.errors && Object.values(r.errors)[0]) || "Could not save."; return; }
             self.message = "Thanks! Saved."; self.loaded = false; self.load();
+            var b = document.querySelector(".lf-rate-buttons .lf-picked") || document.querySelector(".lf-rate-buttons");
+            emojiBurst(b, self.value > 0 ? ["\uD83D\uDC4D", "\u2B50", "\u2728"] : ["\uD83D\uDCDD", "\uD83D\uDC4C"], self.value > 0 ? 12 : 6, 2.4);
           });
       }
     };
@@ -290,7 +346,7 @@
 
   function writeupsComponent(cid) {
     return {
-      data: null, loading: false, loaded: false, editing: false, busy: false, error: "", when: when,
+      data: null, loading: false, loaded: false, editing: false, busy: false, error: "", when: when, ago: ago,
       form: { id: null, title: "", body: "", link: "", official: false },
       load: function (force) {
         if (this.loaded && !force) return; this.loaded = true;
@@ -309,6 +365,8 @@
         api("POST", "challenge/" + cid + "/writeups" + (self.form.id ? "/" + self.form.id : ""), self.form).then(function (r) {
           self.busy = false;
           if (!r.success) { self.error = r.error || "Could not save."; return; }
+          var anchor = document.querySelector(".lf-pane:not([style*='none']) .lf-card") || document.body;
+          emojiBurst(anchor, ["\u2708\uFE0F", "\uD83D\uDCDC", "\u2728"], 9, 1.4);
           self.editing = false; self.load(true);
         });
       },
@@ -328,7 +386,7 @@
 
   function activityComponent(cid) {
     return {
-      data: null, loading: false, loaded: false, view: "mine", when: when,
+      data: null, loading: false, loaded: false, view: "mine", when: when, ago: ago, tz: tz(),
       load: function () {
         if (this.loaded) return; this.loaded = true;
         var self = this; self.loading = true;
@@ -346,11 +404,14 @@
     return {
       on: false, busy: false,
       init: function () { var self = this; favorites().then(function (ids) { self.on = ids.indexOf(cid) >= 0; }); },
-      toggle: function () {
-        var self = this; self.busy = true;
+      toggle: function (ev) {
+        var self = this, btn = (ev && ev.currentTarget) || this.$el; self.busy = true;
         api("POST", "favorites/" + cid, {}).then(function (r) {
           self.busy = false;
-          if (r.success) { self.on = r.favorite; favCache = null; }
+          if (!r.success) return;
+          self.on = r.favorite; favCache = null;
+          if (r.favorite) { pulse(btn, "lf-heartpop"); emojiBurst(btn, ["\u2764\uFE0F", "\uD83D\uDC96", "\uD83D\uDC95", "\u2728"], 14, 2.6); }
+          else pulse(btn, "lf-heartoff");
         });
       }
     };

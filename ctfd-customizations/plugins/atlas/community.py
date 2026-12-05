@@ -171,9 +171,14 @@ def activity(chal, user):
     mine = []
 
     def add(kind, when, text, who=None, extra=None):
-        if when:
-            mine.append({"kind": kind, "date": _iso(when), "text": text, "who": names.get(who) if team and who else None,
-                         "extra": extra})
+        """Teammates see each other's progress; what someone typed and their machine stay theirs."""
+        if not when:
+            return
+        own = who is None or who == user.id
+        if kind == "machine" and not own:
+            return
+        mine.append({"kind": kind, "date": _iso(when), "text": text, "who": names.get(who) if team and who and not own else None,
+                     "extra": extra if own else None, "private": kind in ("machine", "wrong flag", "wrong answer", "opened", "hint")})
 
     for t in Tracking.query.filter(Tracking.type == "challenges.open", Tracking.target == chal.id,
                                    Tracking.user_id.in_(member_ids)).all():

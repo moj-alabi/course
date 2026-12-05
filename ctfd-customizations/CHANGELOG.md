@@ -19,14 +19,46 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.3
+## What's new in 1.2.4
 
-* **Preview reports** before downloading or saving: see every table on the page (first 25 rows each), or the PDF
-  exactly as it will be downloaded or sent. Works from the report form and for saved reports.
+* **Filters on every admin page**: date pickers and the filters that fit each page, including the platform's own
+  pages (Users, Submissions, Challenges, Scoreboard, Notifications, user and team pages).
+* **Activity stays private**: others only see solves and right answers; your machine and what you typed are
+  yours alone (also within a team).
+* **Exact times** in the CTF's time zone (new setting) instead of "14 hours ago".
+* **Effects**: a burst of hearts when you favorite a challenge, a shake for a wrong answer, thumbs for a rating
+  and a paper plane for a writeup (the confetti for a right answer stays).
 
 ---
 
-## 1.2.3 (2026-12-05)
+## 1.2.4 (2026-12-05)
+
+* **Added** filters on every admin page:
+  * **Admin > Users**: a "Search all users" panel across every page: registered from / to, seen since, user
+    (name or email), country, institution, status (active, verified, not verified, banned, hidden) and account
+    type, with results and Download CSV in place of the list until the filters are cleared.
+  * **Admin > Submissions > Final flags**: "Search all final-flag submissions" across every page: from / to,
+    user, challenge, category, IP, result and what was typed, with Download CSV.
+  * **Every other table** in the admin pages (Challenges, Scoreboard, a user's or team's solves, fails, awards and
+    IPs, and so on) gets a filter bar: text, a list for each column with few values (category, type, state...),
+    and From / To dates where the table has a date column. Notifications get text and From / To filters.
+  * **Admin > Statistics**: Overview (solves from / to), Users (registered from / to, user, country,
+    institution, status; up to 500 matches), Geolocation (active from / to), and the Reports lists.
+  * **Admin > ATLAS**: Question progress (last activity from / to) and Writeups (submitted from / to), in
+    addition to the earlier event log and machine filters.
+* **Changed** the challenge Activity tab: "Everyone" shows only final flags and questions answered correctly.
+  In team mode teammates see each other's progress, but machine events and what someone typed are shown only to
+  that person (marked with a lock). The tab says who can see what.
+* **Added** setting Admin > ATLAS > **Time zone of the CTF** (for example Africa/Lagos; default UTC). Exact
+  date and time with seconds and the zone are shown on the challenge tabs (Activity, Reviews, Writeups) and on the
+  admin pages; the relative time ("3 hours ago") is in the tooltip.
+* **Added** effects (skipped when the device asks for reduced motion): hearts burst from the heart on favorite
+  (and it shrinks when removed), a wrong answer shakes its question card, a rating sends up thumbs and stars, a
+  saved writeup sends off a paper plane. A right answer keeps its confetti and "+N points".
+
+Upgrade: nothing to do. Set the time zone in Admin > ATLAS if the CTF is not on UTC.
+
+## 1.2.3 (2026-12-05), commit `92fb040`
 
 * **Added** report preview in Admin > Statistics > Reports:
   * **Preview** on the report form and on each saved report opens a preview panel.

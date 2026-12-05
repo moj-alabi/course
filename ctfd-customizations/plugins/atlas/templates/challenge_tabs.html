@@ -6,7 +6,7 @@
 {% macro tabs_open(challenge) %}
 {%- set ratings_on = (Configs.challenge_ratings or 'public') != 'disabled' -%}
 {%- set writeups_on = atlas_writeups_enabled() if atlas_writeups_enabled is defined else false -%}
-<div class="lf-tabs" x-data="{ tab: 'play' }">
+<div class="lf-tabs" x-data="{ tab: 'play' }" data-atlas-tz="{{ atlas_timezone() if atlas_timezone is defined else 'UTC' }}">
   <div class="lf-tabbar" role="tablist" aria-label="Challenge sections">
     <button type="button" role="tab" :class="{ 'on': tab === 'play' }" :aria-selected="tab === 'play'" @click="tab = 'play'">
       <iconify-icon icon="mdi:flag-variant" inline></iconify-icon> Play</button>
@@ -51,7 +51,7 @@
         <template x-for="r in data.reviews" :key="r.name + r.date">
           <div class="lf-review" :class="{ 'is-mine': r.mine }">
             <div class="lf-review-head"><iconify-icon :icon="r.value > 0 ? 'mdi:thumb-up' : 'mdi:thumb-down'" :class="r.value > 0 ? 'lf-good' : 'lf-bad'" inline></iconify-icon>
-              <strong x-text="r.mine ? 'You' : r.name"></strong><small class="lf-muted" x-text="when(r.date)"></small></div>
+              <strong x-text="r.mine ? 'You' : r.name"></strong><small class="lf-muted" :title="ago(r.date)" x-text="when(r.date)"></small></div>
             <p x-show="r.review" x-text="r.review"></p>
           </div>
         </template>
@@ -89,7 +89,7 @@
               <span class="lf-badge lf-official" x-show="w.official">Official</span>
               <span class="lf-badge" x-show="w.status !== 'approved'" :class="w.status === 'rejected' ? 'lf-rejected' : 'lf-pending'" x-text="w.status === 'rejected' ? 'Not accepted' : 'Waiting for approval'"></span>
               <strong x-text="w.title"></strong>
-              <small class="lf-muted" x-text="'by ' + (w.mine ? 'you' : w.author) + ', ' + when(w.created_at)"></small>
+              <small class="lf-muted" :title="ago(w.created_at)" x-text="'by ' + (w.mine ? 'you' : w.author) + ', ' + when(w.created_at)"></small>
               <iconify-icon :icon="w.open ? 'mdi:chevron-up' : 'mdi:chevron-down'" inline></iconify-icon>
             </header>
             <div x-show="w.open">
@@ -128,14 +128,17 @@
           <template x-for="(e, i) in (view === 'mine' ? data.mine : data.everyone)" :key="i">
             <li :class="'k-' + e.kind.replace(/ /g, '-')">
               <span class="lf-log-kind" x-text="e.kind"></span>
-              <span class="lf-log-text"><strong x-show="e.who" x-text="e.who + ' '"></strong><span x-text="e.text"></span>
+              <span class="lf-log-text"><iconify-icon icon="mdi:lock-outline" inline class="lf-lock" x-show="view === 'mine' && e.private" title="Only you see this"></iconify-icon>
+                <strong x-show="e.who" x-text="e.who + ' '"></strong><span x-text="e.text"></span>
                 <code x-show="e.extra" x-text="e.extra"></code></span>
-              <time class="lf-muted" :title="e.date" x-text="when(e.date)"></time>
+              <time class="lf-muted" :datetime="e.date" :title="ago(e.date)" x-text="when(e.date)"></time>
             </li>
           </template>
         </ol>
         <p class="lf-muted" x-show="!(view === 'mine' ? data.mine : data.everyone).length" x-text="view === 'mine' ? 'Nothing yet. Start the challenge on the Play tab.' : 'Nobody has solved anything here yet.'"></p>
-        <p class="lf-note" x-show="view === 'everyone'">Shows solves and right answers. What others typed is never shown.</p>
+        <p class="lf-note" x-show="view === 'mine'" x-text="data.team ? 'Your team sees each other\'s solves, answers and wrong tries here. Your machine and what you typed (marked with a lock) are only shown to you.' : 'Only you can see this list. Others only ever see your solves and right answers.'"></p>
+        <p class="lf-note" x-show="view === 'everyone'">What everyone can see: final flags and questions answered correctly. Machines, wrong tries and what anyone typed are private.</p>
+        <p class="lf-note lf-muted" x-text="'Times are shown in ' + tz + '.'"></p>
       </div>
     </template>
   </div>
@@ -175,11 +178,13 @@
   .lf-subtabs button.on { background: #001253; color: #fff; border-color: #001253; }
   .lf-subtabs small { margin-left: auto; }
   .lf-log { list-style: none; padding: 0; margin: 0; max-height: 420px; overflow: auto; }
-  .lf-log li { display: grid; grid-template-columns: 7.5rem 1fr auto; gap: .6rem; align-items: baseline; padding: .35rem .2rem; border-bottom: 1px solid rgba(128,128,128,.15); font-size: .88rem; }
+  .lf-log li { display: grid; grid-template-columns: 7.5rem 1fr 12.5rem; gap: .6rem; align-items: baseline; padding: .35rem .2rem; border-bottom: 1px solid rgba(128,128,128,.15); font-size: .88rem; }
   .lf-log-kind { font-size: .68rem; font-weight: 800; text-transform: uppercase; color: #fff; background: #8d9cc3; border-radius: .3rem; padding: .1rem .4rem; text-align: center; }
   .lf-log .k-final-flag .lf-log-kind, .lf-log .k-first-blood .lf-log-kind { background: #2e9e5b; } .lf-log .k-first-blood .lf-log-kind { background: #d4a017; }
   .lf-log .k-wrong-flag .lf-log-kind, .lf-log .k-wrong-answer .lf-log-kind { background: #c0392b; } .lf-log .k-answer .lf-log-kind { background: #3b82f6; }
   .lf-log .k-hint .lf-log-kind { background: #e5484d; } .lf-log .k-machine .lf-log-kind { background: #001253; } .lf-log .k-writeup .lf-log-kind, .lf-log .k-review .lf-log-kind { background: #a855f7; }
+  .lf-lock { opacity: .55; margin-right: .2rem; }
+  .lf-log time { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .8rem; }
   .lf-log code { font-size: .8em; margin-left: .3rem; word-break: break-all; }
 </style>
 {% endmacro %}
