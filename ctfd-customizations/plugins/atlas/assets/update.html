@@ -1,9 +1,60 @@
 {% extends "admin/challenges/update.html" %}
+{#
+  The edit form is split into tabs so the page stays short:
+  Basics | Description | Lab machine | Access | Questions | Art.
+  The tabs only show and hide parts of the one form: Update still saves everything.
+#}
+{% block name %}
+<ul class="nav nav-tabs lab-edit-tabs mb-3" role="tablist">
+	<li class="nav-item"><a class="nav-link" href="#" data-lab-tab="basics">Basics</a></li>
+	<li class="nav-item"><a class="nav-link" href="#" data-lab-tab="description">Description</a></li>
+	<li class="nav-item"><a class="nav-link" href="#" data-lab-tab="machine">Lab machine</a></li>
+	<li class="nav-item"><a class="nav-link" href="#" data-lab-tab="access">Access</a></li>
+	<li class="nav-item"><a class="nav-link" href="#" data-lab-tab="questions">Questions <span class="badge badge-light" id="lab-q-count"></span></a></li>
+	<li class="nav-item"><a class="nav-link" href="#" data-lab-tab="art">Art</a></li>
+</ul>
+<div class="lab-pane" data-lab-pane="basics">
+{{ super() }}
+{% endblock %}
+
+{% block message %}
+</div>
+<div class="lab-pane" data-lab-pane="description">
+{{ super() }}
+</div>
+<div class="lab-pane" data-lab-pane="basics">
+{% endblock %}
+
+{# The generic "Connection Info" field is replaced by the Access tab; keep any old value. #}
+{% block connection_info %}
+<input type="hidden" name="connection_info" value="{{ challenge.connection_info | default('', true) }}">
+{% endblock %}
+
 {% block value %}
 <div class="form-group">
-	<label for="value">Value<br><small class="form-text text-muted">Points teams receive for solving this challenge.</small></label>
+	<label for="value">Value<br><small class="form-text text-muted">Points for the final flag. Question points come on top.</small></label>
 	<input type="number" class="form-control chal-value" name="value" value="{{ challenge.value }}" required>
 </div>
-{% include "plugins/atlas/templates/lab_fields.html" %}
+</div>
+<div class="lab-pane" data-lab-pane="machine">
+{% include "plugins/atlas/templates/lab_machine.html" %}
+</div>
+<div class="lab-pane" data-lab-pane="access">
+{% include "plugins/atlas/templates/lab_access.html" %}
+</div>
+<div class="lab-pane" data-lab-pane="questions">
 {% include "plugins/atlas/templates/questions_editor.html" %}
+</div>
+<div class="lab-pane" data-lab-pane="art">
+{% include "plugins/atlas/templates/art_editor.html" %}
+</div>
+<div class="lab-pane" data-lab-pane="basics">
+{% endblock %}
+
+{% block submit %}
+</div>
+<div class="lab-submit-bar">
+	<small class="text-muted">Update saves every tab.</small>
+	{{ super() }}
+</div>
 {% endblock %}

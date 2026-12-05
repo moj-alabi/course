@@ -140,6 +140,9 @@ class ProxmoxChallengeType(BaseChallenge):
         service.destroy_for_challenge(challenge.id)
         from . import questions
         questions.delete_for_challenge(challenge.id)
+        from .models import AtlasArt
+        AtlasArt.query.filter_by(challenge_id=challenge.id).delete()
+        db.session.commit()
         return super().delete(challenge)
 
 

@@ -4,16 +4,11 @@ CTFd.plugin.run(function () {
   if (!sel) return;
   var msg = document.getElementById("lab-template-msg");
   var saved = { vmid: sel.dataset.vmid, type: sel.dataset.type, node: sel.dataset.node, name: sel.dataset.name };
-  // Fill "Operating system" from the template name when the admin has not typed one.
+  // Set "Operating system" (Linux or Windows) from the template name.
   function guessOs(name) {
     var box = document.getElementById("lab-os-label");
-    if (!box || box.value.trim() || !name) return;
-    var n = name.toLowerCase(), m = [["kali", "Kali Linux"], ["ubuntu", "Ubuntu Linux"], ["debian", "Debian Linux"],
-      ["rocky", "Rocky Linux"], ["centos", "CentOS Linux"], ["alpine", "Alpine Linux"], ["win2022", "Windows Server 2022"],
-      ["2022", "Windows Server 2022"], ["win2019", "Windows Server 2019"], ["2019", "Windows Server 2019"],
-      ["win11", "Windows 11"], ["win10", "Windows 10"], ["windows", "Windows"], ["win", "Windows"], ["freebsd", "FreeBSD"]];
-    for (var i = 0; i < m.length; i++) if (n.indexOf(m[i][0]) >= 0) { box.value = m[i][1]; return; }
-    box.value = "Linux";
+    if (!box || !name) return;
+    box.value = /win/i.test(name) ? "Windows" : "Linux";
   }
   function set(t) {
     document.getElementById("lab-guest-type").value = t ? t.type : "";
@@ -187,4 +182,61 @@ CTFd.plugin.run(function () {
     }
   });
   load();
+});
+
+// ---- Tabs for the challenge edit form (see update.html)
+CTFd.plugin.run(function () {
+  var tabs = document.querySelectorAll("[data-lab-tab]");
+  if (!tabs.length) return;
+  var KEY = "lab.editTab";
+  function show(name) {
+    tabs.forEach(function (t) { t.classList.toggle("active", t.getAttribute("data-lab-tab") === name); });
+    document.querySelectorAll("[data-lab-pane]").forEach(function (p) {
+      p.classList.toggle("lab-active", p.getAttribute("data-lab-pane") === name);
+    });
+    try { localStorage.setItem(KEY, name); } catch (e) {}
+    // the description editor measures itself when it becomes visible
+    if (name === "description") document.querySelectorAll(".CodeMirror").forEach(function (cm) { if (cm.CodeMirror) cm.CodeMirror.refresh(); });
+  }
+  tabs.forEach(function (t) { t.addEventListener("click", function (e) { e.preventDefault(); show(t.getAttribute("data-lab-tab")); }); });
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (e) {}
+  show(saved && document.querySelector('[data-lab-tab="' + saved + '"]') ? saved : "basics");
+  // A required field in a hidden tab would block Update without a visible message: open its tab.
+  var form = tabs[0].closest("form");
+  if (form) form.addEventListener("invalid", function (e) {
+    var pane = e.target.closest("[data-lab-pane]");
+    if (pane) show(pane.getAttribute("data-lab-pane"));
+  }, true);
+  // question count on the tab
+  var qc = document.getElementById("lab-q-count"), cid = (document.getElementById("lab-art-editor") || {}).dataset;
+  if (qc && cid && cid.challengeId) fetch("/plugins/atlas/admin/questions/" + cid.challengeId, { credentials: "same-origin" })
+    .then(function (r) { return r.json(); }).then(function (d) { qc.textContent = (d.questions || []).length || ""; }).catch(function () {});
+});
+
+// ---- Challenge art upload
+CTFd.plugin.run(function () {
+  var box = document.getElementById("lab-art-editor");
+  if (!box) return;
+  var cid = box.dataset.challengeId, msg = document.getElementById("lab-art-msg"), prev = document.getElementById("lab-art-preview");
+  var del = document.getElementById("lab-art-delete");
+  var nonce = (window.init && init.csrfNonce) || (CTFd.config && CTFd.config.csrfNonce) || "";
+  function say(t, bad) { msg.textContent = t; msg.className = "form-text " + (bad ? "text-danger" : "text-success"); }
+  document.getElementById("lab-art-upload").onclick = function () {
+    var f = document.getElementById("lab-art-file").files[0];
+    if (!f) { say("Choose an image first.", true); return; }
+    var fd = new FormData(); fd.append("file", f); fd.append("nonce", nonce);
+    fetch("/plugins/atlas/admin/art/" + cid, { method: "POST", credentials: "same-origin", body: fd })
+      .then(function (r) { return r.json(); }).then(function (r) {
+        if (!r.success) { say(r.error || "Upload failed.", true); return; }
+        prev.innerHTML = '<img src="/plugins/atlas/api/art/' + cid + "?v=" + r.version + '" alt="Challenge art">';
+        del.style.display = ""; say("Saved. Students see it now.");
+      }).catch(function () { say("Could not reach the server.", true); });
+  };
+  del.onclick = function () {
+    if (!confirm("Remove the art for this challenge?")) return;
+    fetch("/plugins/atlas/admin/art/" + cid + "/delete", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "CSRF-Token": nonce }, body: "{}" })
+      .then(function () { prev.innerHTML = "<span>No art yet</span>"; del.style.display = "none"; say("Removed."); });
+  };
 });

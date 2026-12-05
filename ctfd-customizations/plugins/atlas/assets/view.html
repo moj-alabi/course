@@ -56,15 +56,25 @@
     {%- set lf_level.rank = (lf_levels.index(tl) + 1) if tl in lf_levels else ((lf_common.index(tl) // 2) + 1) -%}
   {%- endif -%}
 {%- endfor -%}
-{%- set lf_os = challenge.os_label or ('Linux container' if challenge.guest_type == 'lxc' else '') -%}
+{#- Only the family is shown to students: Linux or Windows -#}
+{%- set lf_os = 'Windows' if 'windows' in (challenge.os_label or '') | lower else 'Linux' -%}
+{%- set lf_art = atlas_art_version(challenge.id) if atlas_art_version is defined else 0 -%}
 {%- set lf_conn = atlas_connect() if atlas_connect is defined else {} -%}
 <div class="lf-sticky">
 <div class="lab-ident">
-  <span class="lab-ident-label">Challenge</span>
-  <strong class="lab-ident-name">{{ challenge.name }}</strong>
-  {% if lf_level.name %}<span class="lab-chip lab-level lab-level-{{ lf_level.rank }}" title="Difficulty">{{ lf_level.name | upper }}</span>{% endif %}
-  {% if lf_os %}<span class="lab-chip lab-os" title="Operating system">
-    <iconify-icon icon="{{ 'mdi:microsoft-windows' if 'windows' in lf_os | lower else 'mdi:linux' }}" aria-hidden="true"></iconify-icon> {{ lf_os }}</span>{% endif %}
+  <div class="lab-art{{ '' if lf_art else ' lab-art-default' }}" aria-hidden="true">
+    {% if lf_art %}<img src="{{ url_for('atlas.challenge_art', challenge_id=challenge.id) }}?v={{ lf_art }}" alt="">
+    {% else %}<iconify-icon icon="{{ 'mdi:microsoft-windows' if lf_os == 'Windows' else 'mdi:console' }}"></iconify-icon>{% endif %}
+  </div>
+  <div class="lab-ident-text">
+    <span class="lab-ident-label">Challenge</span>
+    <div class="lab-ident-line">
+      <strong class="lab-ident-name">{{ challenge.name }}</strong>
+      {% if lf_level.name %}<span class="lab-chip lab-level lab-level-{{ lf_level.rank }}" title="Difficulty">{{ lf_level.name | upper }}</span>{% endif %}
+      <span class="lab-chip lab-os" title="Operating system">
+        <iconify-icon icon="{{ 'mdi:microsoft-windows' if lf_os == 'Windows' else 'mdi:linux' }}" aria-hidden="true"></iconify-icon> {{ lf_os }}</span>
+    </div>
+  </div>
 </div>
 <div class="lab-box" x-data="labMachine({{ challenge.id }})" x-cloak>
   {# x-show (not x-if) so a state change from a click inside the box always shows the new state #}
@@ -72,7 +82,7 @@
 
   <div class="lab-row" x-show="state === 'none' || state === 'cooldown'">
     <button type="button" class="lab-btn lab-primary" :disabled="busy || state === 'cooldown'" @click="start()">Start machine</button>
-    <small class="lab-muted" x-show="state === 'none'">Your own {{ 'container' if challenge.guest_type == 'lxc' else 'virtual machine' }} for {{ challenge.ttl_minutes }} minutes<span x-show="limits.max_renewals > 0" x-text="', extendable ' + limits.max_renewals + ' x ' + limits.renew_minutes + ' min'"></span>.</small>
+    <small class="lab-muted" x-show="state === 'none'">Your own {{ lf_os }} machine for {{ challenge.ttl_minutes }} minutes<span x-show="limits.max_renewals > 0" x-text="', extendable ' + limits.max_renewals + ' x ' + limits.renew_minutes + ' min'"></span>.</small>
     <small class="lab-wait" x-show="state === 'cooldown'">You can start a new machine in <strong x-text="waitClock"></strong>.</small>
   </div>
 
@@ -237,7 +247,13 @@
   .lab-line{margin:.35rem 0 0}
   .lab-row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
   .lab-addr{font-size:1em;margin-right:.1rem}
-  .lab-ident{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;padding:.15rem .75rem .45rem;font-size:.95rem}
+  .lab-ident{display:flex;gap:.7rem;align-items:center;padding:.2rem .75rem .5rem;font-size:.95rem}
+  .lab-ident-text{display:flex;flex-direction:column;gap:.1rem;min-width:0}
+  .lab-ident-line{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+  .lab-art{flex:0 0 auto;width:3.6rem;height:3.6rem;border-radius:.7rem;overflow:hidden;box-shadow:0 3px 10px rgba(0,18,83,.18);background:#fff}
+  .lab-art img{width:100%;height:100%;object-fit:cover;display:block}
+  .lab-art-default{display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.9rem;
+    background:linear-gradient(135deg,#001253 0%,#3e609c 55%,#ec672c 120%)}
   .lab-ident-label,.lab-target-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
   .lab-ident-name{font-size:1.05rem}
   .lab-chip{display:inline-flex;align-items:center;gap:.25rem;padding:.12rem .55rem;border-radius:1rem;font-size:.75rem;font-weight:700;line-height:1.3}

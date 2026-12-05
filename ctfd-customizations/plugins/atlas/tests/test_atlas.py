@@ -1397,8 +1397,10 @@ def test_connection_panel_vpn_file_and_identity(app):
         assert _events(action="vpn_downloaded")
         view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
         for text in ("Target IP Address", "How to connect", "VPN config", "SLCA Connect", "practice.sheflabs.com",
-                     "Ubuntu Linux 22.04", "lab-level-1", "Web Box"):
+                     "> Linux</span>", "lab-level-1", "Web Box", "lab-art-default"):
             assert text in view, text
+        for text in ("Ubuntu", "container", "virtual machine"):
+            assert text not in view, text
         # the admin can hide the attack box and remove the file
         set_config("proxmox_connect_box_url", "none")
         assert adm.post("/plugins/atlas/admin/vpn/delete", json={}).status_code == 200
@@ -1416,3 +1418,35 @@ def test_final_flag_works_before_any_question(app):
         # and the questions can still be answered afterwards, in any order
         assert qapi(c, ids[2], [0, 1]).get_json()["correct"]
         assert qapi(c, ids[0], 1).get_json()["correct"]
+
+
+def test_challenge_art_and_tabbed_editor(app):
+    import io
+    from CTFd.utils import set_config
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        cid = make_challenge(name="Win Box", os_label="Windows Server 2019")
+        register_user(app)
+        c = login_as_user(app)
+        adm = login_as_user(app, name="admin", password="password")
+        with adm.session_transaction() as sess:
+            N = sess["nonce"]
+        assert c.get("/plugins/atlas/api/art/%d" % cid).status_code == 404
+        bad = adm.post("/plugins/atlas/admin/art/%d" % cid, data={"file": (io.BytesIO(b"<svg onload=alert(1)>"), "x.svg"), "nonce": N},
+                       content_type="multipart/form-data")
+        assert bad.status_code == 400
+        ok = adm.post("/plugins/atlas/admin/art/%d" % cid, data={"file": (io.BytesIO(png), "a.png"), "nonce": N},
+                      content_type="multipart/form-data")
+        assert ok.status_code == 200
+        r = c.get("/plugins/atlas/api/art/%d" % cid)
+        assert r.status_code == 200 and r.mimetype == "image/png" and r.data == png
+        assert app.test_client().get("/plugins/atlas/api/art/%d" % cid).status_code in (302, 403)
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        assert "/plugins/atlas/api/art/%d?v=" % cid in view and "> Windows</span>" in view
+        page = adm.get("/admin/challenges/%d" % cid).get_data(as_text=True)
+        for pane in ("basics", "description", "machine", "access", "questions", "art"):
+            assert 'data-lab-pane="%s"' % pane in page, pane
+        assert page.count("<form") >= 1 and 'name="os_label"' in page and 'value="Windows" selected' in page
+        assert adm.post("/plugins/atlas/admin/art/%d/delete" % cid, json={}).status_code == 200
+        assert c.get("/plugins/atlas/api/art/%d" % cid).status_code == 404

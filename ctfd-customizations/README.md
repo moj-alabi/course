@@ -181,9 +181,11 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
    timer and "This can take a few minutes". When it is ready they get one line: the address, **Copy**, the
    time left, **Extend** and **Stop**. Machines are destroyed on stop or expiry.
 ### What students see on a lab challenge
-* A line with the **challenge name**, its **difficulty** (the challenge tag that matches a difficulty, e.g. EASY,
-  coloured green to purple) and the **operating system** (the new *Operating system* field on the challenge;
-  filled in from the template name when left empty).
+* A line with the **challenge art** (a small picture; upload it in the challenge's **Art** tab, PNG/JPEG/GIF/WebP
+  up to 512 KB, square works best; without one a default tile is shown), the **challenge name**, its
+  **difficulty** (the challenge tag that matches a difficulty, e.g. EASY, coloured green to purple) and the
+  **operating system**: just *Linux* or *Windows* (the *Operating system* setting on the challenge, set from the
+  template name when you pick a template).
 * Once the machine runs: **TARGET IP ADDRESS** in large bold type, the service and port, Copy, time left,
   Extend and Stop.
 * **How to connect** (click to show the steps):
@@ -197,6 +199,13 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
   the questions.
 * Planned: generate a browser connection (Guacamole) to the student's own attack machine automatically and
   show it on the challenge. Not built yet.
+
+### Editing a lab challenge
+The edit page is split into tabs so it stays short: **Basics** (name, category, value, state and the platform's
+own options, in two columns), **Description**, **Lab machine** (template, operating system, lifetime,
+extensions), **Access** (port, label, web link, instructions), **Questions** (with a count) and **Art**.
+The tabs only show and hide parts of one form: **Update** (always visible at the bottom) saves every tab, and if a
+required field in another tab is empty, that tab opens. The browser remembers the last tab you used.
 
 ### Time limits and the waiting period
 * **Extensions:** by default each extension adds **20 minutes** and a machine can be extended **2 times**.

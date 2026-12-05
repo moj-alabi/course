@@ -211,6 +211,81 @@ def admin_brand_js():
 
 
 # ----------------------------------------------------------------------------
+# Challenge art (small picture next to the challenge name)
+# ----------------------------------------------------------------------------
+ART_MAX_BYTES = 512 * 1024
+
+
+def _art_mime(data):
+    """Only real raster images are accepted (no SVG: it can carry scripts)."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def art_version(challenge_id):
+    from .models import AtlasArt
+    a = AtlasArt.query.get(challenge_id)
+    return int(a.updated_at.timestamp()) if a and a.updated_at else (1 if a else 0)
+
+
+@bp.route("/api/art/<int:challenge_id>", methods=["GET"])
+@authed_only
+def challenge_art(challenge_id):
+    from flask import Response
+    from .models import AtlasArt
+    chal, err = _challenge_for(get_current_user(), challenge_id)
+    if err:
+        return err
+    a = AtlasArt.query.get(chal.id)
+    if a is None:
+        return _error("No art", 404)
+    return Response(a.data, mimetype=a.mime, headers={
+        "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'"})
+
+
+@bp.route("/admin/art/<int:challenge_id>", methods=["POST"])
+@admins_only
+def admin_art_upload(challenge_id):
+    from .models import AtlasArt
+    chal = ProxmoxChallenge.query.get_or_404(challenge_id)
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return _error("Choose an image.")
+    data = f.read(ART_MAX_BYTES + 1)
+    if len(data) > ART_MAX_BYTES:
+        return _error("The image is larger than %d KB." % (ART_MAX_BYTES // 1024))
+    mime = _art_mime(data)
+    if mime is None:
+        return _error("Use a PNG, JPEG, GIF or WebP image.")
+    a = AtlasArt.query.get(chal.id)
+    if a is None:
+        a = AtlasArt(challenge_id=chal.id, mime=mime, data=data)
+        db.session.add(a)
+    else:
+        a.mime, a.data, a.updated_at = mime, data, service.utcnow()
+    db.session.commit()
+    events.record("art_uploaded", "Challenge art uploaded (%d KB)" % max(1, len(data) // 1024), challenge=chal)
+    return _ok(version=art_version(chal.id))
+
+
+@bp.route("/admin/art/<int:challenge_id>/delete", methods=["POST"])
+@admins_only
+def admin_art_delete(challenge_id):
+    from .models import AtlasArt
+    AtlasArt.query.filter_by(challenge_id=challenge_id).delete()
+    db.session.commit()
+    return _ok()
+
+
+# ----------------------------------------------------------------------------
 # VPN configuration file (one shared file, uploaded by an admin, downloaded by players)
 # ----------------------------------------------------------------------------
 VPN_MAX_BYTES = 256 * 1024
@@ -850,6 +925,7 @@ def _show_total_points(state):
     path_re = re.compile(r"^/api/v1/challenges(/\d+)?/?$")
     app.jinja_env.globals["atlas_points"] = lambda challenge: qmod.points_for(challenge)
     app.jinja_env.globals["atlas_hint_links"] = lambda challenge_id: set(qmod.hint_links(challenge_id))
+    app.jinja_env.globals["atlas_art_version"] = art_version
     app.jinja_env.globals["atlas_connect"] = lambda: {
         "vpn": vpn_info(), "box_name": settings.connect_box_name or "Attack box",
         "box_url": settings.connect_box_url, "notes": settings.connect_notes}

@@ -1,0 +1,17 @@
+{#- Challenge art: small picture shown to students next to the challenge name -#}
+{% set art_v = atlas_art_version(challenge.id) if atlas_art_version is defined else 0 %}
+<div id="lab-art-editor" data-challenge-id="{{ challenge.id }}" data-version="{{ art_v }}">
+	<div class="d-flex align-items-center flex-wrap" style="gap:1rem">
+		<div id="lab-art-preview" class="lab-art-admin">
+			{% if art_v %}<img src="/plugins/atlas/api/art/{{ challenge.id }}?v={{ art_v }}" alt="Challenge art">{% else %}<span>No art yet</span>{% endif %}
+		</div>
+		<div>
+			<input type="file" id="lab-art-file" form="lab-noform" accept="image/png,image/jpeg,image/gif,image/webp" class="form-control-file mb-2">
+			<button type="button" class="btn btn-sm btn-primary" id="lab-art-upload">Upload</button>
+			<button type="button" class="btn btn-sm btn-outline-danger" id="lab-art-delete" {% if not art_v %}style="display:none"{% endif %}>Remove</button>
+			<small class="form-text text-muted">PNG, JPEG, GIF or WebP, up to 512 KB. Square works best (e.g. 256 x 256); it is shown small, next to the challenge name.
+			Without art, students see a default tile.</small>
+			<small class="form-text" id="lab-art-msg"></small>
+		</div>
+	</div>
+</div>

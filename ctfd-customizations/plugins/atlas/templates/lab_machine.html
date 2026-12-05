@@ -1,0 +1,42 @@
+{#- Lab machine: template, operating system, lifetime and extensions -#}
+<div class="form-group">
+	<label>Hypervisor template<br>
+		<small class="form-text text-muted">
+			Read live from the hypervisor. Every student gets a clone of this template.
+		</small>
+	</label>
+	<select class="form-control" id="lab-template"
+		data-vmid="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}"
+		data-type="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}"
+		data-node="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}"
+		data-name="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
+		<option value="">Loading templates...</option>
+	</select>
+	<small class="form-text" id="lab-template-msg"></small>
+	<input type="hidden" name="guest_type" id="lab-guest-type" value="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}">
+	<input type="hidden" name="template_node" id="lab-template-node" value="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}">
+	<input type="hidden" name="template_vmid" id="lab-template-vmid" value="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}">
+	<input type="hidden" name="template_name" id="lab-template-name" value="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
+</div>
+<div class="form-group">
+	<label>Operating system<br>
+		<small class="form-text text-muted">Shown to students as Linux or Windows. Set from the template name when you pick a template.</small>
+	</label>
+	{% set lab_os = 'Windows' if challenge is defined and 'windows' in (challenge.os_label or '') | lower else 'Linux' %}
+	<select class="form-control" name="os_label" id="lab-os-label">
+		<option value="Linux" {% if lab_os == 'Linux' %}selected{% endif %}>Linux</option>
+		<option value="Windows" {% if lab_os == 'Windows' %}selected{% endif %}>Windows</option>
+	</select>
+</div>
+<div class="form-row">
+	<div class="form-group col-md-6">
+		<label>Lifetime (minutes)<br><small class="form-text text-muted">Machine is destroyed after this long (5 to 10080).</small></label>
+		<input type="number" class="form-control" name="ttl_minutes" min="5" max="10080"
+			value="{{ challenge.ttl_minutes if challenge is defined and challenge.ttl_minutes else 120 }}" required>
+	</div>
+	<div class="form-group col-md-6">
+		<label>Extensions allowed<br><small class="form-text text-muted">How many times a student can extend it.</small></label>
+		<input type="number" class="form-control" name="max_renewals" min="0" max="20"
+			value="{{ challenge.max_renewals if challenge is defined and challenge.max_renewals is not none else 2 }}" required>
+	</div>
+</div>

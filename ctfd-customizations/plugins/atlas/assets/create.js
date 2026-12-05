@@ -4,16 +4,11 @@ CTFd.plugin.run(function () {
   if (!sel) return;
   var msg = document.getElementById("lab-template-msg");
   var saved = { vmid: sel.dataset.vmid, type: sel.dataset.type, node: sel.dataset.node, name: sel.dataset.name };
-  // Fill "Operating system" from the template name when the admin has not typed one.
+  // Set "Operating system" (Linux or Windows) from the template name.
   function guessOs(name) {
     var box = document.getElementById("lab-os-label");
-    if (!box || box.value.trim() || !name) return;
-    var n = name.toLowerCase(), m = [["kali", "Kali Linux"], ["ubuntu", "Ubuntu Linux"], ["debian", "Debian Linux"],
-      ["rocky", "Rocky Linux"], ["centos", "CentOS Linux"], ["alpine", "Alpine Linux"], ["win2022", "Windows Server 2022"],
-      ["2022", "Windows Server 2022"], ["win2019", "Windows Server 2019"], ["2019", "Windows Server 2019"],
-      ["win11", "Windows 11"], ["win10", "Windows 10"], ["windows", "Windows"], ["win", "Windows"], ["freebsd", "FreeBSD"]];
-    for (var i = 0; i < m.length; i++) if (n.indexOf(m[i][0]) >= 0) { box.value = m[i][1]; return; }
-    box.value = "Linux";
+    if (!box || !name) return;
+    box.value = /win/i.test(name) ? "Windows" : "Linux";
   }
   function set(t) {
     document.getElementById("lab-guest-type").value = t ? t.type : "";

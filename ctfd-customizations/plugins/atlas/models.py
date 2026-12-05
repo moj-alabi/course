@@ -161,3 +161,12 @@ class AtlasHintLink(db.Model):
     hint_id = db.Column(db.Integer, db.ForeignKey("hints.id", ondelete="CASCADE"), primary_key=True)
     question_id = db.Column(db.Integer, db.ForeignKey("atlas_questions.id", ondelete="CASCADE"),
                             nullable=False, index=True)
+
+
+class AtlasArt(db.Model):
+    """A small picture shown next to the challenge name (PNG, JPEG, GIF or WebP)."""
+    __tablename__ = "atlas_art"
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"), primary_key=True)
+    mime = db.Column(db.String(32), nullable=False)
+    data = db.Column(db.LargeBinary(length=2 ** 24), nullable=False)   # MEDIUMBLOB on MariaDB
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
