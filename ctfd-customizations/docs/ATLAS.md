@@ -146,8 +146,8 @@ machine again. Other challenges are not affected. All of these are settings.
   * **Solve rate & categories**: solve percentage, a radar of every category (with a key) and where the points
     came from.
   * **Timeline**: the score over time, each point labelled and coloured (flag, question, hint, award).
-  * **Logins** (only the player themself and admins see it): a GitHub-style calendar of logins and one of days
-    active (final flags, wrong flags, question answers).
+    Below the timeline: **Days active** (a GitHub-style calendar of final flags, wrong flags, answers and hints)
+    and **Logins and visits** (only the player themself and admins see this one).
 * Scores and accounts can be limited to logged-in users (Admin > Config > Visibility: Private).
 
 ---
@@ -179,12 +179,18 @@ machine again. Other challenges are not affected. All of these are settings.
 | Players | Totals (active today / week / 30 days, never played, verified, banned), registrations per day, players by country and institution, newest players |
 | Geolocation | Countries and cities players connect from (from IP addresses, using the city database bundled with CTF), compared with their profile country |
 | Map | World map shaded by players or logins, with city dots |
-| IP addresses | Every address with its location, the accounts that used it (shared addresses marked), logins and failed logins |
-| Solves & timing | Solves per day and hour; per challenge: solves, solve rate, first blood, average/median/fastest time to solve, wrong flags, answers |
-| Logins | Login totals, a login calendar (GitHub-style heatmap), day-and-hour grid, failed logins by address and name, latest logins; one player at a time if you type a name |
+| IP addresses | By player (each player's addresses, countries, who they share a public address with) or by address (location, accounts, logins, failed logins); sortable columns, country / shared / private filters |
+| Player lookup | Search a name, email or IP: the account, its addresses and who else used them, its calendars, and every action (logins, visits, flags, wrong flags, answers, hints, challenges opened, lab machines) with IP and location |
+| Solves & timing | Solves calendar (flags, answers or both); solves per day and hour; per challenge: solves, solve rate, first blood, average/median/fastest time to solve, wrong flags, answers |
+| Logins | Online today, login totals, visits, a calendar of logins and visits (GitHub-style heatmap), day-and-hour grid, failed logins by address and name, latest logins; one player at a time if you type a name |
 
-Addresses on private networks (VPN, LAN) cannot be located. All times are UTC. Login history starts when
-version 1.1.0 is installed; everything else uses data CTF already keeps.
+Addresses on private networks (VPN, LAN) cannot be located and are not flagged as shared. All times are UTC.
+
+**How logins are counted.** Players stay logged in for up to 7 days, so many days have no password login.
+ATLAS stores each login, registration and failed login, and one **visit** for the first time each day a player
+uses the site while still logged in. Calendars count logins, registrations and visits. Days with activity
+(flags, answers, challenges opened) but nothing recorded, such as days before version 1.1.0, count once and
+are drawn with a dotted outline.
 
 ### 4.2 Creating a lab challenge
 
@@ -241,7 +247,7 @@ All in CTFd's database, in tables starting with `atlas_`:
 | `atlas_questions`, `atlas_answers`, `atlas_hint_links` | Questions, every answer given, hints attached to questions |
 | `atlas_art` | Challenge pictures |
 | `atlas_kv` | Small shared state between workers (leaderboard schedule) |
-| `atlas_logins` | Every login, failed login and registration: account, name used, IP address, country, city, browser, time |
+| `atlas_logins` | Every login, failed login, registration and daily visit: account, name used, IP address, country, city, browser, time |
 
 Settings are in CTFd's `config` table with keys starting `proxmox_` (kept from the first version so upgrades
 need no migration). Points are CTFd's own solves and awards.
@@ -282,7 +288,7 @@ ctfd-customizations/
     questions.py         questions, answers, question points, hint links
     insights.py          rankings and profile insights
     notify.py            Discord messages
-    stats.py             Admin > Statistics tabs, login calendars, question submissions
+    stats.py             Admin > Statistics tabs, player lookup, calendars, visits, question submissions
     geo.py               IP address -> country, city, coordinates (bundled city database)
     branding.py          white label
     config.py            settings (environment > admin page > default), secret encryption

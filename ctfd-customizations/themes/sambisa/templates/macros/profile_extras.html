@@ -128,13 +128,15 @@
 {% macro profile_tabs_style() %}
 <style>
   .contentWrapper.tabbed .labStackedOnly { display: none; }
+  .chartContainer.labTimeline.labTimelineEmpty { height: auto !important; padding: 1.5rem 0; }
+  #tabTimeline { height: auto !important; }
   .tabPane .frameContentWrapper { min-height: 0 !important; }
   .chartContainer.labTimeline { height: 460px !important; max-width: 900px; margin: 0 auto; }
   .chartContainer.labTimeline > div { height: 100% !important; }
 </style>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
-    var names = { tabMembers: "members", tabSolves: "insights", tabBreakdown: "progress", tabTimeline: "timeline", tabLogins: "logins" };
+    var names = { tabMembers: "members", tabSolves: "insights", tabBreakdown: "progress", tabTimeline: "timeline", tabLogins: "timeline" };
     var tabs = [].slice.call(document.querySelectorAll("#tabbedView .tab"));
     tabs.forEach(function (t) {
       t.addEventListener("click", function () {
@@ -330,37 +332,44 @@
 </style>
 {% endmacro %}
 
-{# Login and activity calendars (GitHub-style). Shown only to the player themself and to admins. #}
-{% macro login_calendar(user_id) %}
-<div class="frameContentWrapper labLoginCal" data-user="{{ user_id | int }}">
-  <h3 class="sectionTitle">{% trans %}Logins{% endtrans %}</h3>
-  <div class="labCalBox" data-kind="logins"><div class="info" style="justify-content:center">Loading...</div></div>
+{# Calendars (GitHub-style) under the timeline: days active for everyone who can see the profile;
+   logins and visits only for the player themself and admins. #}
+{% macro profile_calendars(user_id, show_logins) %}
+<div class="frameContentWrapper labLoginCal" data-user="{{ user_id | int }}" data-logins="{{ '1' if show_logins else '0' }}">
   <h3 class="sectionTitle">{% trans %}Days active{% endtrans %}</h3>
-  <p class="labHint"><small>{% trans %}Final flags, wrong flags and question answers per day.{% endtrans %}</small></p>
-  <div class="labCalBox" data-kind="activity"></div>
-  <p class="labHint labCalNote"><small>{% trans %}Only you and the organisers can see this tab. Days are UTC.{% endtrans %}</small></p>
+  <p class="labHint"><small>{% trans %}Final flags, wrong flags, question answers and hints per day.{% endtrans %}</small></p>
+  <div class="labCalBox" data-kind="activity"><div class="info" style="justify-content:center">Loading...</div></div>
+  {% if show_logins %}
+  <h3 class="sectionTitle">{% trans %}Logins and visits{% endtrans %}</h3>
+  <p class="labHint"><small>{% trans %}Each login, plus one visit for a day spent on the site while still logged in from before (you stay logged in for up to 7 days). Days with a dotted outline are filled in from activity (flags, answers) where no login or visit was recorded, for example before this was added.{% endtrans %}</small></p>
+  <div class="labCalBox" data-kind="logins"></div>
+  <p class="labHint labCalNote"><small>{% trans %}Only you and the organisers can see the logins calendar. Days are UTC.{% endtrans %}</small></p>
+  {% endif %}
 </div>
 <script src="{{ atlas_asset_url('heatmap.js') }}"></script>
 <script>
   (function () {
     var root = document.currentScript.previousElementSibling.previousElementSibling;
+    var uid = root.getAttribute("data-user");
+    function get(u) { return fetch(u, { credentials: "same-origin" }).then(function (r) { return r.json(); }); }
     function draw() {
-      fetch("/plugins/atlas/api/logins/" + root.getAttribute("data-user"), { credentials: "same-origin" })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          var boxes = root.querySelectorAll(".labCalBox");
-          if (!d.success) { boxes[0].textContent = d.error || "Not available."; return; }
-          window.atlasHeatmap(boxes[0], d.logins, { noun: "login", nouns: "logins" });
-          window.atlasHeatmap(boxes[1], d.activity, { noun: "action", nouns: "actions",
-            colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
-          if (d.since) root.querySelector(".labCalNote small").textContent += " Logins are recorded since " + new Date(d.since).toLocaleDateString() + ".";
-        })
-        .catch(function () { root.querySelector(".labCalBox").textContent = "Could not load."; });
+      var act = root.querySelector('[data-kind="activity"]'), log = root.querySelector('[data-kind="logins"]');
+      get("/plugins/atlas/api/activity/" + uid).then(function (d) {
+        if (!d.success) { act.textContent = d.error || "Not available."; return; }
+        window.atlasHeatmap(act, d.activity, { noun: "action", nouns: "actions",
+          colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
+      }).catch(function () { act.textContent = "Could not load."; });
+      if (log) get("/plugins/atlas/api/logins/" + uid).then(function (d) {
+        if (!d.success) { log.textContent = d.error || "Not available."; return; }
+        window.atlasHeatmap(log, d.logins, { noun: "login or visit", nouns: "logins and visits" });
+        if (d.since) root.querySelector(".labCalNote small").textContent += " Logins are recorded since " + new Date(d.since).toLocaleDateString() + ".";
+      }).catch(function () { log.textContent = "Could not load."; });
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", draw); else draw();
   })();
 </script>
 <style>
+  .labLoginCal { margin-top: 1.2rem; }
   .labLoginCal .labCalBox { margin: .3rem 0 1.2rem; padding: .8rem 1rem; background: #fff; border: 1px solid #f0dcd0; border-radius: .8rem; color: #001253; }
 </style>
 {% endmacro %}

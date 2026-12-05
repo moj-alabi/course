@@ -1245,6 +1245,23 @@ def _discord_hooks(state):
     app.jinja_env.globals["atlas_can_see_logins"] = can_see_logins
     app.jinja_env.globals["atlas_asset_url"] = asset_url
 
+    static_prefixes = ("/themes/", "/plugins/atlas/assets/", "/files/", "/static/", "/plugins/atlas/v/")
+
+    @app.after_request
+    def _note_visit(response):
+        """Players stay logged in for days, so the first request of each day counts as a visit."""
+        try:
+            if (session.get("id") and response.status_code < 400
+                    and request.endpoint not in ("auth.login", "auth.register", "auth.logout")
+                    and not request.path.startswith(static_prefixes)):
+                user = get_current_user()
+                if user is not None:
+                    from . import stats
+                    stats.note_visit(user)
+        except Exception:  # noqa: BLE001
+            pass
+        return response
+
     @app.after_request
     def _discord_events(response):
         try:
@@ -1352,12 +1369,42 @@ def admin_stats_user_search():
 @bp.route("/api/logins/<int:user_id>", methods=["GET"])
 @authed_only
 def player_login_calendar(user_id):
+    """Logins and visits per day: only for the player themself and admins."""
     from . import stats
     if not can_see_logins(user_id):
         return _error("Not allowed", 403)
     first = stats.AtlasLogin.query.order_by(stats.AtlasLogin.date).first()
     return _ok(logins=stats.calendar(user_id), activity=stats.activity_calendar(user_id),
                since=stats._iso(first.date) if first else None)
+
+
+@bp.route("/api/activity/<int:user_id>", methods=["GET"])
+def player_activity_calendar(user_id):
+    """Flags, answers and hints per day: shown to whoever may see this player's profile."""
+    from CTFd.utils.config.visibility import accounts_visible
+    from . import stats
+    target = Users.query.get(user_id)
+    me = get_current_user()
+    allowed = is_admin() or (me is not None and me.id == user_id) or (
+        target is not None and accounts_visible() and not target.hidden and not target.banned)
+    if target is None or not allowed:
+        return _error("Not allowed", 403)
+    return _ok(activity=stats.activity_calendar(user_id))
+
+
+@bp.route("/admin/stats/lookup", methods=["GET"])
+@admins_only
+def admin_stats_lookup():
+    from . import stats
+    return _ok(**stats.lookup(request.args.get("q", "")))
+
+
+@bp.route("/admin/stats/player/<int:user_id>", methods=["GET"])
+@admins_only
+def admin_stats_player(user_id):
+    from . import stats
+    data = stats.player_detail(user_id)
+    return _ok(**data) if data else _error("No such player", 404)
 
 
 @bp.route("/admin/question-submissions", methods=["GET"])

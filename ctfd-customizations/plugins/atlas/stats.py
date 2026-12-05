@@ -123,7 +123,7 @@ def ips(q="", shared_only=False, limit=1000):
                 "accounts": [{"id": k, "name": v} for k, v in sorted(r["users"].items(), key=lambda kv: kv[1].lower())],
                 "first": _iso(r["first"]), "last": _iso(r["last"]), "logins": r["logins"], "failed": r["failed"],
                 "admin": r["admin"]}
-        if shared_only and len(item["accounts"]) < 2:
+        if shared_only and (len(item["accounts"]) < 2 or item["private"]):
             continue
         if q and q not in " ".join([ip, item["country_name"] or "", item["city"] or ""] +
                                    [a["name"] for a in item["accounts"]]).lower():
@@ -132,9 +132,38 @@ def ips(q="", shared_only=False, limit=1000):
     out.sort(key=lambda x: x["last"] or "", reverse=True)
     per_user = Counter(uid for r in rows.values() for uid in r["users"])
     names = dict(db.session.query(Users.id, Users.name).all())
+    by_player = {}
+    for ip, r in rows.items():
+        g = geo.lookup(ip)
+        for uid, nm in r["users"].items():
+            p = by_player.setdefault(uid, {"id": uid, "name": nm, "ips": [], "countries": set(), "last": None,
+                                           "logins": 0, "failed": 0, "shared_with": {}})
+            p["ips"].append(ip)
+            if g:
+                p["countries"].add(g["country"])
+            if r["last"] and (p["last"] is None or r["last"] > p["last"]):
+                p["last"] = r["last"]
+            p["logins"] += r["logins"] if len(r["users"]) == 1 else 0
+            if geo.private(ip):
+                continue        # VPN / proxy / LAN addresses are shared by design; not a signal
+            for other, onm in r["users"].items():
+                if other != uid:
+                    p["shared_with"][other] = onm
+    players_out = []
+    for p in by_player.values():
+        hay = " ".join([p["name"]] + p["ips"] + list(p["shared_with"].values())).lower()
+        if q and q not in hay:
+            continue
+        if shared_only and not p["shared_with"]:
+            continue
+        players_out.append({"id": p["id"], "name": p["name"], "ips": sorted(p["ips"]), "ip_count": len(p["ips"]),
+                            "countries": sorted(p["countries"]), "last": _iso(p["last"]),
+                            "shared_with": [{"id": k, "name": v} for k, v in sorted(p["shared_with"].items(), key=lambda kv: kv[1].lower())]})
+    players_out.sort(key=lambda x: x["last"] or "", reverse=True)
     return {
+        "players": players_out[:limit],
         "total": len(rows), "shown": min(len(out), limit), "rows": out[:limit],
-        "shared": sum(1 for r in rows.values() if len(r["users"]) > 1),
+        "shared": sum(1 for ip, r in rows.items() if len(r["users"]) > 1 and not geo.private(ip)),
         "many_ips": [{"id": uid, "name": names.get(uid), "ips": n} for uid, n in per_user.most_common(15) if n > 1],
     }
 
@@ -236,7 +265,14 @@ def solves():
             "fastest_seconds": min(times) if times else None,
         })
     rows.sort(key=lambda r: (-r["solves"], r["name"].lower()))
+    since = now - timedelta(days=CAL_DAYS)
+    flag_days = Counter(d.date() for (uid, d) in db.session.query(Solves.user_id, Solves.date)
+                        .filter(Solves.date >= since).all() if uid not in hidden)
+    answer_days = Counter(d.date() for (uid, d) in db.session.query(AtlasAnswer.user_id, AtlasAnswer.date)
+                          .filter(AtlasAnswer.date >= since, AtlasAnswer.solved_key.isnot(None)).all() if uid not in hidden)
     return {
+        "calendar_flags": _day_list(flag_days),
+        "calendar_answers": _day_list(answer_days),
         "challenges": rows,
         "by_hour": [by_hour.get(h, 0) for h in range(24)],
         "by_day": [{"day": (day0 + timedelta(days=i)).isoformat(), "n": by_day.get(day0 + timedelta(days=i), 0)}
@@ -252,32 +288,110 @@ def solves():
 CAL_DAYS = 371   # 53 weeks, like a contribution calendar
 
 
-def calendar(user_id=None, kinds=("login", "register")):
-    """Logins per UTC day for the last 53 weeks (oldest first)."""
+PRESENCE = ("login", "register", "visit")
+
+
+def _day_list(counts, extra=None):
     today = utcnow().date()
     day0 = today - timedelta(days=CAL_DAYS - 1)
-    q = db.session.query(AtlasLogin.date).filter(AtlasLogin.kind.in_(kinds),
-                                                 AtlasLogin.date >= utcnow() - timedelta(days=CAL_DAYS))
+    out = []
+    for i in range(CAL_DAYS):
+        d = day0 + timedelta(days=i)
+        row = {"day": d.isoformat(), "n": counts.get(d, 0)}
+        if extra and d in extra:
+            row["inferred"] = True
+        out.append(row)
+    return out
+
+
+def _activity_days(user_id=None, since=None):
+    """{(user_id, day)} for days with recorded activity (flags, wrong flags, answers, hints, challenge views)."""
+    since = since or utcnow() - timedelta(days=CAL_DAYS)
+    seen = set()
+    for model in (Solves, Fails):
+        q = db.session.query(model.user_id, model.date).filter(model.date >= since)
+        if user_id is not None:
+            q = q.filter(model.user_id == user_id)
+        seen |= {(u, d.date()) for u, d in q.all() if d}
+    q = db.session.query(AtlasAnswer.user_id, AtlasAnswer.date).filter(AtlasAnswer.date >= since)
+    if user_id is not None:
+        q = q.filter(AtlasAnswer.user_id == user_id)
+    seen |= {(u, d.date()) for u, d in q.all() if d}
+    q = db.session.query(Tracking.user_id, Tracking.date).filter(Tracking.type == "challenges.open", Tracking.date >= since)
+    if user_id is not None:
+        q = q.filter(Tracking.user_id == user_id)
+    seen |= {(u, d.date()) for u, d in q.all() if d}
+    return seen
+
+
+def calendar(user_id=None):
+    """Logins and visits per UTC day for the last 53 weeks (oldest first).
+
+    A day counts every password login and registration, plus one "visit" for the first time a player used the
+    site that day while still logged in from before (sessions last 7 days). Days before visits were recorded,
+    or missed for any reason, still count once if the player did something that day (flag, answer, ...);
+    those are marked "inferred".
+    """
+    since = utcnow() - timedelta(days=CAL_DAYS)
+    q = db.session.query(AtlasLogin.user_id, AtlasLogin.date).filter(AtlasLogin.kind.in_(PRESENCE), AtlasLogin.date >= since)
     if user_id is not None:
         q = q.filter(AtlasLogin.user_id == user_id)
-    counts = Counter(d.date() for (d,) in q.all())
-    return [{"day": (day0 + timedelta(days=i)).isoformat(), "n": counts.get(day0 + timedelta(days=i), 0)}
-            for i in range(CAL_DAYS)]
+    counts, present = Counter(), set()
+    for uid, d in q.all():
+        counts[d.date()] += 1
+        present.add((uid, d.date()))
+    inferred = set()
+    for uid, day in _activity_days(user_id, since):
+        if (uid, day) not in present:
+            counts[day] += 1
+            present.add((uid, day))
+            inferred.add(day)
+    return _day_list(counts, inferred)
+
+
+def note_visit(user):
+    """Record the first request of the UTC day from a player who did not log in that day. Cheap after the first."""
+    day = utcnow().date()
+    key = (user.id, day)
+    if key in _seen_today:
+        return
+    if len(_seen_today) > 50000:
+        _seen_today.clear()
+    _seen_today.add(key)
+    from .notify import _claim
+    if not _claim("seen:%d:%s" % (user.id, day.strftime("%Y%m%d"))):
+        return                      # another worker, or a login today, already counted this day
+    record_login("visit", user)
+    _prune_seen()
+
+
+_seen_today = set()
+
+
+def _prune_seen():
+    import random
+    if random.random() > 0.02:
+        return
+    from .models import AtlasKV
+    try:
+        AtlasKV.query.filter(AtlasKV.key.like("seen:%"), AtlasKV.updated_at < utcnow() - timedelta(days=3)) \
+            .delete(synchronize_session=False)
+        db.session.commit()
+    except Exception:  # noqa: BLE001
+        db.session.rollback()
 
 
 def activity_calendar(user_id):
-    """Days a player was active: final flags, wrong flags and question answers (from CTF's own records)."""
-    today = utcnow().date()
-    day0 = today - timedelta(days=CAL_DAYS - 1)
+    """Things a player did per day: final flags, wrong flags, question answers and hints unlocked."""
+    from CTFd.models import Unlocks
     since = utcnow() - timedelta(days=CAL_DAYS)
     counts = Counter()
-    for model in (Solves, Fails):
+    for model in (Solves, Fails, Unlocks):
         for (d,) in db.session.query(model.date).filter(model.user_id == user_id, model.date >= since).all():
             counts[d.date()] += 1
     for (d,) in db.session.query(AtlasAnswer.date).filter(AtlasAnswer.user_id == user_id, AtlasAnswer.date >= since).all():
         counts[d.date()] += 1
-    return [{"day": (day0 + timedelta(days=i)).isoformat(), "n": counts.get(day0 + timedelta(days=i), 0)}
-            for i in range(CAL_DAYS)]
+    return _day_list(counts)
 
 
 def logins(user_id=None):
@@ -287,7 +401,7 @@ def logins(user_id=None):
         base = base.filter(AtlasLogin.user_id == user_id)
     since = now - timedelta(days=CAL_DAYS)
     week = [[0] * 24 for _ in range(7)]
-    for (d,) in db.session.query(AtlasLogin.date).filter(AtlasLogin.kind.in_(("login", "register")),
+    for (d,) in db.session.query(AtlasLogin.date).filter(AtlasLogin.kind.in_(PRESENCE),
                                                          AtlasLogin.date >= since,
                                                          *( [AtlasLogin.user_id == user_id] if user_id is not None else [])).all():
         week[d.weekday()][d.hour] += 1
@@ -308,7 +422,10 @@ def logins(user_id=None):
         "totals": {
             "logins_24h": count("login", 1), "logins_7d": count("login", 7), "logins_30d": count("login", 30),
             "failed_24h": count("failed", 1), "failed_7d": count("failed", 7),
-            "registrations_30d": count("register", 30),
+            "registrations_30d": count("register", 30), "visits_7d": count("visit", 7),
+            "online_24h": db.session.query(db.func.count(db.distinct(AtlasLogin.user_id)))
+                          .filter(AtlasLogin.kind.in_(PRESENCE), AtlasLogin.date >= now - timedelta(days=1),
+                                  *([AtlasLogin.user_id == user_id] if user_id is not None else [])).scalar() or 0,
             "users_7d": db.session.query(db.func.count(db.distinct(AtlasLogin.user_id)))
                         .filter(AtlasLogin.kind == "login", AtlasLogin.date >= now - timedelta(days=7),
                                 *([AtlasLogin.user_id == user_id] if user_id is not None else [])).scalar() or 0,
@@ -324,9 +441,17 @@ def logins(user_id=None):
 
 
 def record_login(kind, user=None, name=None):
-    """Store one login / failed login / registration for the current request. Never raises."""
+    """Store one login / failed login / registration / visit for the current request. Never raises."""
     from flask import request
     from CTFd.utils.user import get_ip
+    if kind in ("login", "register") and user is not None:
+        day = utcnow().date()
+        _seen_today.add((user.id, day))
+        try:
+            from .notify import _claim
+            _claim("seen:%d:%s" % (user.id, day.strftime("%Y%m%d")))
+        except Exception:  # noqa: BLE001
+            db.session.rollback()
     try:
         ip = get_ip()
         g = geo.lookup(ip) or {}
@@ -379,4 +504,120 @@ def question_submissions(kind="", q="", page=1, per_page=50):
                   "prompt": qq.prompt, "kind": qq.kind, "provided": a.provided, "correct": bool(a.correct),
                   "points": qq.points if a.solved_key else 0, "ip": a.ip}
                  for a, qq, cname, uname in rows],
+    }
+
+
+# --------------------------------------------------------------------------
+# Player lookup (Admin > Statistics > Player lookup)
+# --------------------------------------------------------------------------
+def _looks_like_ip(q):
+    import re
+    return bool(re.match(r"^[0-9a-fA-F:.]{3,45}$", q)) and ("." in q or ":" in q)
+
+
+def lookup(q):
+    """Players matching a name, email or IP address (an IP may be the start of one, e.g. 102.89.)."""
+    q = (q or "").strip()
+    if not q:
+        return {"users": [], "by_ip": False}
+    if _looks_like_ip(q):
+        like = q.replace("%", "").replace("_", "") + "%"
+        ids = set()
+        for model in (Tracking, AtlasLogin, Solves, Fails, AtlasAnswer):
+            ids |= {uid for (uid,) in db.session.query(model.user_id).filter(model.ip.like(like)).distinct().all() if uid}
+        users = Users.query.filter(Users.id.in_(ids or {0})).order_by(Users.name).limit(100).all()
+        by_ip = True
+    else:
+        like = "%" + q.replace("%", "").replace("_", "") + "%"
+        users = Users.query.filter(db.or_(Users.name.ilike(like), Users.email.ilike(like),
+                                          Users.affiliation.ilike(like))).order_by(Users.name).limit(50).all()
+        by_ip = False
+    return {"by_ip": by_ip, "users": [{"id": u.id, "name": u.name, "email": u.email, "country": u.country,
+                                       "institution": u.affiliation, "admin": u.type == "admin",
+                                       "banned": bool(u.banned), "hidden": bool(u.hidden)} for u in users]}
+
+
+def player_detail(user_id):
+    """Everything about one account for an investigation: who, which addresses, and what they did when."""
+    from CTFd.models import Awards, Hints, Unlocks
+    from .models import ProxmoxEvent
+    u = Users.query.get(user_id)
+    if u is None:
+        return None
+    chal_names = dict(db.session.query(Challenges.id, Challenges.name).all())
+
+    # addresses this account used, and who else used them
+    ip_rows = _ip_rows()
+    mine = {ip: r for ip, r in ip_rows.items() if user_id in r["users"]}
+    for model in (Solves, Fails, AtlasAnswer):
+        for (ip,) in db.session.query(model.ip).filter(model.user_id == user_id, model.ip.isnot(None)).distinct().all():
+            mine.setdefault(ip, ip_rows.get(ip) or {"users": {user_id: u.name}, "first": None, "last": None,
+                                                     "logins": 0, "failed": 0, "admin": False})
+    addresses = []
+    for ip, r in mine.items():
+        g = geo.lookup(ip)
+        addresses.append({"ip": ip, "country": g["country"] if g else None, "country_name": _cname(g["country"]) if g else None,
+                          "city": g["city"] if g else None, "private": geo.private(ip), "first": _iso(r["first"]),
+                          "last": _iso(r["last"]), "logins": r["logins"], "failed": r["failed"],
+                          "others": [{"id": k, "name": v} for k, v in r["users"].items() if k != user_id]})
+    addresses.sort(key=lambda a: a["last"] or "", reverse=True)
+
+    # what they did
+    feed = []
+
+    def add(kind, when, text, ip=None, challenge_id=None, extra=None):
+        if when is None:
+            return
+        g = geo.lookup(ip) if ip else None
+        feed.append({"kind": kind, "date": _iso(when), "text": text, "ip": ip,
+                     "where": ((g.get("city") + ", " if g and g.get("city") else "") + (_cname(g["country"]) or "")) if g else None,
+                     "challenge_id": challenge_id, "extra": extra})
+
+    for r in AtlasLogin.query.filter_by(user_id=user_id).all():
+        add({"login": "login", "register": "registered", "visit": "visit", "failed": "failed login"}.get(r.kind, r.kind),
+            r.date, {"login": "Logged in", "register": "Created the account", "visit": "Came back (still logged in)",
+                     "failed": "Wrong password"}.get(r.kind, r.kind), r.ip, extra=(r.user_agent or "")[:120])
+    for s_ in Solves.query.filter_by(user_id=user_id).all():
+        add("final flag", s_.date, "Solved " + chal_names.get(s_.challenge_id, "#%s" % s_.challenge_id), s_.ip, s_.challenge_id)
+    for f in Fails.query.filter_by(user_id=user_id).all():
+        add("wrong flag", f.date, "Wrong flag on " + chal_names.get(f.challenge_id, "#%s" % f.challenge_id), f.ip,
+            f.challenge_id, extra=(f.provided or "")[:120])
+    qnum, per_chal = {}, Counter()
+    for qq in AtlasQuestion.query.order_by(AtlasQuestion.challenge_id, AtlasQuestion.position, AtlasQuestion.id).all():
+        per_chal[qq.challenge_id] += 1
+        qnum[qq.id] = per_chal[qq.challenge_id]
+    for a in AtlasAnswer.query.filter_by(user_id=user_id).all():
+        add("answer" if a.correct else "wrong answer", a.date,
+            ("Answered Q%s of %s" if a.correct else "Wrong answer to Q%s of %s") % (qnum.get(a.question_id, "?"),
+                                                                                  chal_names.get(a.challenge_id, "#%s" % a.challenge_id)),
+            a.ip, a.challenge_id, extra=(a.provided or "")[:120])
+    hints = {h.id: h for h in Hints.query.all()}
+    for un in Unlocks.query.filter_by(user_id=user_id, type="hints").all():
+        h = hints.get(un.target)
+        add("hint", un.date, "Unlocked a hint on " + (chal_names.get(h.challenge_id, "?") if h else "?") +
+            (" (-%d)" % h.cost if h and h.cost else ""), un.ip, h.challenge_id if h else None)
+    for t in Tracking.query.filter_by(user_id=user_id, type="challenges.open").all():
+        add("opened", t.date, "Opened " + chal_names.get(t.target, "#%s" % t.target), t.ip, t.target)
+    for e in ProxmoxEvent.query.filter(ProxmoxEvent.user_id == user_id,
+                                       ProxmoxEvent.action.in_(("start_requested", "running", "stopped", "expired",
+                                                                "extended", "deleted", "failed"))).all():
+        add("machine", e.created_at, e.message, e.actor_ip if e.actor_id == user_id else None, e.challenge_id)
+    feed.sort(key=lambda x: x["date"], reverse=True)
+    counts = Counter(x["kind"] for x in feed)
+    team = Teams.query.get(u.team_id) if u.team_id else None
+    values = dict(db.session.query(Challenges.id, Challenges.value).all())
+    score = sum(int(values.get(s_.challenge_id) or 0) for s_ in Solves.query.filter_by(user_id=user_id).all()) + \
+        sum(int(a.value or 0) for a in Awards.query.filter_by(user_id=user_id).all())
+    return {
+        "user": {"id": u.id, "name": u.name, "email": u.email, "country": u.country, "country_name": _cname(u.country),
+                 "institution": u.affiliation, "team": team.name if team else None, "team_id": team.id if team else None,
+                 "created": _iso(u.created), "verified": bool(u.verified), "banned": bool(u.banned),
+                 "hidden": bool(u.hidden), "admin": u.type == "admin", "score": score},
+        "counts": dict(counts),
+        "addresses": addresses,
+        "countries": sorted({a["country"] for a in addresses if a["country"]}),
+        "calendar": calendar(user_id),
+        "activity": activity_calendar(user_id),
+        "feed": feed[:1000], "feed_total": len(feed),
+        "shared_with": sorted({o["name"] for a in addresses if not a["private"] for o in a["others"]}, key=str.lower),
     }

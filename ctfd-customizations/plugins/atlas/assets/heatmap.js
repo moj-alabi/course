@@ -53,11 +53,14 @@
         }
         lastMonth = date.getUTCMonth();
       }
-      var r = svgEl("rect", { x: x, y: y, width: cell, height: cell, rx: 2, ry: 2, fill: colors[level(d.n)],
-        "data-day": d.day, "data-n": d.n });
+      var attrs = { x: x, y: y, width: cell, height: cell, rx: 2, ry: 2, fill: colors[level(d.n)],
+        "data-day": d.day, "data-n": d.n };
+      if (d.inferred) { attrs.stroke = "#001253"; attrs["stroke-width"] = 0.8; attrs["stroke-dasharray"] = "1.5 1"; attrs["class"] = "inferred"; }
+      var r = svgEl("rect", attrs);
       var t = svgEl("title", {});
       t.textContent = (d.n ? d.n + " " + (d.n === 1 ? noun : nouns) : "No " + nouns) + " on " +
-        DAYS[date.getUTCDay()] + " " + date.getUTCDate() + " " + MONTHS[date.getUTCMonth()] + " " + date.getUTCFullYear() + " (UTC)";
+        DAYS[date.getUTCDay()] + " " + date.getUTCDate() + " " + MONTHS[date.getUTCMonth()] + " " + date.getUTCFullYear() + " (UTC)" +
+        (d.inferred ? ". Includes a day filled in from activity (flags or answers) with no login recorded" : "");
       r.appendChild(t); svg.appendChild(r);
     });
     var wrap = document.createElement("div"); wrap.className = "atlasHeatmap";

@@ -216,12 +216,15 @@ and not the proxy's. You can also set the webhooks as environment variables
 ### Submissions and statistics
 * **Admin > Submissions** has a **Question answers** tab next to the final flags (answers to questions inside
   ATLAS challenges: answer given, result, points, IP; All / Correct / Incorrect; search; Download CSV).
-* **Admin > Statistics** has tabs: Overview (the platform's own page), Players, Geolocation, Map, IP addresses,
-  Solves & timing and Logins. Locations come from IP addresses and the city database bundled with the platform
+* **Admin > Statistics** has tabs: Overview (the platform's own page), Players, Geolocation, Map, IP addresses
+  (by player or by address, sortable, filters), Player lookup (search a name, email or IP and see every action
+  with its IP and location), Solves & timing (with a solves calendar) and Logins. Locations come from IP addresses and the city database bundled with the platform
   (no outside service). Private addresses (VPN, LAN) cannot be located. Times are UTC.
 * Every login, failed login and registration is stored (table `atlas_logins`) with IP, country, city and browser,
-  from the day version 1.1.0 is installed. The **Logins** tab shows a login calendar for everyone or one player.
-* Players have a **Logins** tab on their own profile (login calendar and days active). Only they and admins see it.
+  from the day version 1.1.0 is installed, plus one **visit** per player per day when they use the site while
+  still logged in (sessions last 7 days). Days with activity but nothing recorded are filled in (dotted outline).
+* A player's **Timeline** tab shows the timeline, a **Days active** calendar, and (for the player and admins only)
+  a **Logins and visits** calendar.
 
 ### Who can see scores
 In **Admin > Config > Visibility** set **Score Visibility** and **Account Visibility** to **Private**. Then the
@@ -389,7 +392,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (81 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (83 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
@@ -411,9 +414,9 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
 7. The radar chart only shows with 3 or more challenge categories. That is by design in the theme.
 8. `setup.html` needs `assets/js/setup.js`, which is not built, so do not set this theme before first-time setup.
 9. Profile pages (user and team, private and public):
-   * **Tabs:** Insights & activity, Solve rate & categories, Timeline (and Members for teams), plus Logins on a
-     player's own profile (only they and admins see it). The open tab is kept in the address (`#insights`,
-     `#progress`, `#timeline`, `#logins`). (Earlier versions showed one long page.)
+   * **Tabs:** Insights & activity, Solve rate & categories, Timeline (and Members for teams), with the activity
+     and login calendars under the timeline. The open tab is kept in the address (`#insights`, `#progress`,
+     `#timeline`). (Earlier versions showed one long page.)
    * **Solves** keeps the theme's original look and is listed oldest first, so it reads as the history of when
      each flag was captured (date and time to the second).
    * **Key beside the radar**: one row per category with points, solved/total and a bar. Click a row to

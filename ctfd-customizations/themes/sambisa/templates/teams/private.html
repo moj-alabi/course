@@ -219,7 +219,7 @@
 <div class="tabPane{% if not (request.args.get("embed") == "1") %} hidden{% endif %}" id="tabTimeline">
   <div class="frameContentWrapper labStackedOnly"><h3 class="sectionTitle">{% trans %}Timeline{% endtrans %}</h3></div>
   {{ timeline_key() }}
-  <div class="chartContainer labTimeline">
+  <div class="chartContainer labTimeline{% if not (solves or awards) %} labTimelineEmpty{% endif %}">
   {% if solves or awards %}
     <div id="score-graph" x-ref="scoregraph" style="width: 100%; height: 100%;">
       Loading...

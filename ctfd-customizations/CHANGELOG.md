@@ -16,18 +16,49 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.1.0
+## What's new in 1.2.0
 
-* **Admin > Submissions** has a **Question answers** tab next to the final flags: every answer to a question,
-  right or wrong, with the answer given, points, IP address, search and CSV download.
-* **Admin > Statistics** has tabs: Overview (as before), Players, Geolocation, Map, IP addresses,
-  Solves & timing, and Logins.
-* **Login calendar** (GitHub-style heatmap) for all players in Admin > Statistics > Logins, and a **Logins** tab on
-  each player's own profile. Logins are recorded from the day you install 1.1.0.
+* **Login calendars are fixed.** Players stay logged in for up to 7 days, so they could solve on days with no
+  login. Those days now count too: the first use of the site each day while still logged in is a **visit**, and
+  earlier days with activity but no record are filled in (dotted outline).
+* **Profile Timeline tab** now shows the score timeline and the calendars on one page (the separate Logins tab
+  is gone).
+* **Solves & timing** has a solves calendar (final flags, questions answered, or both).
+* **IP addresses** has a **By player** view, sortable columns, a country filter and "hide private addresses".
+* New **Player lookup** tab: search a name, email or IP address and see the account, its addresses (and who
+  else used them), its calendars and everything it did, with the IP and location of each action.
 
 ---
 
-## 1.1.0 (2026-12-05)
+## 1.2.0 (2026-12-05)
+
+* **Fixed** login calendars showing days with activity but no login. Players stay logged in for up to 7 days
+  (the platform's session lifetime), so a day without a password login was counted as nothing. Now:
+  * the first request of each UTC day from a player who is still logged in is stored as a **visit**
+    (once per player per day, also with several server workers);
+  * the calendar counts logins, registrations and visits;
+  * days with activity (final flag, wrong flag, answer, challenge opened) but no login or visit recorded, for
+    example before 1.1.0, count once and have a dotted outline.
+* **Changed** profiles: the **Timeline** tab shows the timeline, then **Days active** (flags, wrong flags,
+  answers, hints) and **Logins and visits**. Days active is shown to anyone who can see the profile (it is the
+  same information as the timeline); logins and visits only to the player and admins. The separate Logins tab
+  is removed (`#logins` links open Timeline). An empty timeline no longer takes up a full chart's height.
+* **Added** a **Solves calendar** on Admin > Statistics > Solves & timing: final flags, questions answered, or
+  both, per day for the last year.
+* **Changed** Admin > Statistics > IP addresses: **By player** view (each player's addresses, countries, who
+  they share a public address with, last seen) and **By address** view; every column sorts on click; filters
+  for country, shared addresses and private addresses. Addresses on private networks (VPN, LAN, proxy) are no
+  longer flagged as shared, because many players share them by design.
+* **Added** Admin > Statistics > **Player lookup**: search by name, email, institution or IP address (or the
+  start of one). Shows the account, score, addresses with location and the other accounts that used them, both
+  calendars, and a sortable, filterable activity list: logins, visits, failed logins, final flags, wrong flags
+  (with what was typed), answers, hints, challenges opened and lab machine events, each with its IP address and
+  location. Player names and addresses anywhere in Statistics link to it.
+* Admin > Statistics > Logins shows **Online today** and **Visits this week**, and lists visits.
+
+Upgrade: nothing to do. Visits are recorded from the upgrade on; earlier days are filled in from activity.
+
+## 1.1.0 (2026-12-05), commit `4d673e6`
 
 * **Added** a **Question answers** tab on Admin > Submissions (all, correct, incorrect; search by player,
   challenge, question, answer or IP; pages of 50; Download CSV). CTF's own list of final flags is the first tab,

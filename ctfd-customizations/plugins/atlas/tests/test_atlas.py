@@ -1802,7 +1802,9 @@ def test_logins_ips_geolocation_and_statistics(app):
         n_logins = AtlasLogin.query.filter_by(kind="login").count()          # includes the test helpers' admin logins
         n_regs = AtlasLogin.query.filter_by(kind="register").count()
         assert n_regs == 2 and lg["totals"]["logins_24h"] == n_logins and lg["totals"]["failed_24h"] == 2
-        assert sum(d["n"] for d in lg["calendar"]) == n_logins + n_regs and len(lg["calendar"]) == 371
+        n_visits = AtlasLogin.query.filter_by(kind="visit").count()
+        assert sum(d["n"] for d in lg["calendar"]) == n_logins + n_regs + n_visits and len(lg["calendar"]) == 371, \
+            [(r.kind, r.name) for r in AtlasLogin.query.all()]
         kinds = [(r["kind"], r["name"], r["country"]) for r in lg["recent"]]
         assert ("failed", "alice", "NG") in kinds and ("login", "bob", "NG") in kinds and ("failed", "nobody", "US") in kinds
         assert any(r["name"] == "alice" for r in lg["failed_names"])
@@ -1840,12 +1842,85 @@ def test_login_calendar_on_profile_is_private(app):
         _login(a, "alice", "pw123456")
         mine = a.get("/plugins/atlas/api/logins/%d" % alice_id).get_json()
         assert sum(d["n"] for d in mine["logins"]) == 2 and len(mine["activity"]) == 371     # registration + login
-        assert 'data-target="tabLogins"' in a.get("/user").get_data(as_text=True)
-        assert 'data-target="tabLogins"' in a.get("/users/%d" % alice_id).get_data(as_text=True)
+        page = a.get("/user").get_data(as_text=True)
+        assert 'tabLogins' not in page or 'data-target="tabLogins"' not in page               # calendars live under Timeline
+        tl = page[page.index('id="tabTimeline"'):]
+        assert 'class="frameContentWrapper labLoginCal"' in tl and 'data-logins="1"' in tl
         bob = login_as_user(app, name="bob", password="pw123456")
         assert bob.get("/plugins/atlas/api/logins/%d" % alice_id).status_code == 403
-        assert 'id="tabLogins"' not in bob.get("/users/%d" % alice_id).get_data(as_text=True)
+        assert bob.get("/plugins/atlas/api/activity/%d" % alice_id).get_json()["success"]   # activity is public like solves
+        other = bob.get("/users/%d" % alice_id).get_data(as_text=True)
+        assert 'data-logins="0"' in other and 'data-logins="1"' not in other
         admin = login_as_user(app, name="admin", password="password")
         assert admin.get("/plugins/atlas/api/logins/%d" % alice_id).get_json()["success"]
-        assert 'data-target="tabLogins"' in admin.get("/users/%d" % alice_id).get_data(as_text=True)
-        assert 'id="tabLogins"' not in admin.get("/users/%d?embed=1" % alice_id).get_data(as_text=True)
+        assert 'data-logins="1"' in admin.get("/users/%d" % alice_id).get_data(as_text=True)
+        assert 'labLoginCal' not in admin.get("/users/%d?embed=1" % alice_id).get_data(as_text=True)
+        set_config("account_visibility", "admins")
+        assert bob.get("/plugins/atlas/api/activity/%d" % alice_id).status_code == 403
+
+
+def test_visits_and_days_filled_in_from_activity(app, monkeypatch):
+    from datetime import timedelta
+    from CTFd.models import Solves, Users
+    from CTFd.plugins.atlas import stats
+    from CTFd.plugins.atlas.models import AtlasLogin
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        uid = Users.query.filter_by(name="alice").first().id
+        a = _client_from(app, LAGOS)
+        _login(a, "alice", "pw123456")
+        a.get("/challenges"); a.get("/api/v1/challenges")
+        assert AtlasLogin.query.filter_by(user_id=uid, kind="visit").count() == 0       # logged in today already
+        tomorrow = utcnow() + timedelta(days=1)
+        monkeypatch.setattr(stats, "utcnow", lambda: tomorrow)                         # still logged in next day
+        a.get("/challenges"); a.get("/api/v1/challenges"); a.get("/user")
+        assert AtlasLogin.query.filter_by(user_id=uid, kind="visit").count() == 1       # once per day, not per request
+        monkeypatch.undo()
+        # a solve 10 days ago with no login recorded that day shows as a (dotted) day
+        db.session.add(Solves(user_id=uid, challenge_id=cid, ip=LAGOS, provided="flag{final}", date=utcnow() - timedelta(days=10)))
+        db.session.commit()
+        cal = stats.calendar(uid)
+        ten = (utcnow() - timedelta(days=10)).date().isoformat()
+        day = [d for d in cal if d["day"] == ten][0]
+        assert day["n"] == 1 and day.get("inferred")
+        today = [d for d in cal if d["day"] == utcnow().date().isoformat()][0]
+        assert not today.get("inferred") and today["n"] >= 2                             # registration + login
+
+
+def test_player_lookup_and_solves_calendar(app):
+    from CTFd.models import Users
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        alice_id = Users.query.filter_by(name="alice").first().id
+        a = _client_from(app, LAGOS)
+        _login(a, "alice", "wrong"); _login(a, "alice", "pw123456")
+        a.get("/api/v1/challenges/%d" % cid)
+        qapi(a, ids[0], 1)
+        a.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "nope"})
+        a.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        b = _client_from(app, LAGOS); _login(b, "bob", "pw123456")
+        admin = login_as_user(app, name="admin", password="password")
+        by_name = admin.get("/plugins/atlas/admin/stats/lookup?q=ali").get_json()
+        assert not by_name["by_ip"] and [u["name"] for u in by_name["users"]] == ["alice"]
+        by_ip = admin.get("/plugins/atlas/admin/stats/lookup?q=102.89.").get_json()
+        assert by_ip["by_ip"] and {u["name"] for u in by_ip["users"]} == {"alice", "bob"}
+        d = admin.get("/plugins/atlas/admin/stats/player/%d" % alice_id).get_json()
+        assert d["user"]["name"] == "alice" and d["user"]["score"] == 110
+        kinds = d["counts"]
+        assert kinds["final flag"] == 1 and kinds["wrong flag"] == 1 and kinds["answer"] == 1 and kinds["failed login"] == 1
+        assert kinds["login"] == 1 and kinds["registered"] == 1 and kinds["opened"] >= 1
+        lagos = [x for x in d["addresses"] if x["ip"] == LAGOS][0]
+        assert lagos["country"] == "NG" and [o["name"] for o in lagos["others"]] == ["bob"] and "bob" in d["shared_with"]
+        flag_row = [f for f in d["feed"] if f["kind"] == "final flag"][0]
+        assert flag_row["ip"] == LAGOS and "Nigeria" in flag_row["where"] and flag_row["text"] == "Solved Box"
+        assert [f for f in d["feed"] if f["kind"] == "wrong flag"][0]["extra"] == "nope"
+        assert admin.get("/plugins/atlas/admin/stats/player/99999").status_code == 404
+        ips = admin.get("/plugins/atlas/admin/stats/ips").get_json()
+        pa = [p for p in ips["players"] if p["name"] == "alice"][0]
+        assert LAGOS in pa["ips"] and "NG" in pa["countries"] and "bob" in [x["name"] for x in pa["shared_with"]]
+        s = admin.get("/plugins/atlas/admin/stats/solves").get_json()
+        assert sum(x["n"] for x in s["calendar_flags"]) == 1 and sum(x["n"] for x in s["calendar_answers"]) == 1
+        assert a.get("/plugins/atlas/admin/stats/player/%d" % alice_id).status_code in (302, 403)
