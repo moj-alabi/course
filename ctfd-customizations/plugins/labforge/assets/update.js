@@ -1,0 +1,160 @@
+// Fills the template dropdown from Proxmox and mirrors the choice into hidden inputs.
+CTFd.plugin.run(function () {
+  var sel = document.getElementById("pve-template");
+  if (!sel) return;
+  var msg = document.getElementById("pve-template-msg");
+  var saved = { vmid: sel.dataset.vmid, type: sel.dataset.type, node: sel.dataset.node, name: sel.dataset.name };
+  function set(t) {
+    document.getElementById("pve-guest-type").value = t ? t.type : "";
+    document.getElementById("pve-template-node").value = t ? t.node : "";
+    document.getElementById("pve-template-vmid").value = t ? t.vmid : "";
+    document.getElementById("pve-template-name").value = t ? t.name : "";
+  }
+  function label(t) { return (t.type === "lxc" ? "LXC" : "VM") + " | " + t.name + " (id " + t.vmid + ", " + t.node + ")"; }
+  fetch("/plugins/labforge/admin/templates", { credentials: "same-origin" })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      var list = data.templates || [];
+      sel.innerHTML = "";
+      var ph = document.createElement("option");
+      ph.value = ""; ph.textContent = list.length ? "Select a template..." : "No templates found";
+      sel.appendChild(ph);
+      var matched = false;
+      list.forEach(function (t, i) {
+        var o = document.createElement("option");
+        o.value = String(i); o.textContent = label(t);
+        if (saved.vmid && String(t.vmid) === String(saved.vmid) && t.type === saved.type) { o.selected = true; matched = true; set(t); }
+        sel.appendChild(o);
+      });
+      if (saved.vmid && !matched) {
+        // Keep the saved choice even if Proxmox is unreachable right now.
+        var o = document.createElement("option");
+        o.value = "saved"; o.selected = true;
+        o.textContent = "(saved) " + (saved.name || "template") + " (id " + saved.vmid + ")";
+        sel.appendChild(o);
+      }
+      if (!data.success) { msg.className = "form-text text-danger"; msg.textContent = data.error || "Could not list templates."; }
+      sel.addEventListener("change", function () {
+        if (sel.value === "saved" || sel.value === "") { if (sel.value === "") set(null); return; }
+        set(list[parseInt(sel.value, 10)]);
+      });
+    })
+    .catch(function () {
+      sel.innerHTML = "<option value=''>Could not load templates</option>";
+      msg.className = "form-text text-danger"; msg.textContent = "Could not reach the server.";
+    });
+});
+
+// ---------------------------------------------------------------- questions editor
+CTFd.plugin.run(function () {
+  var root = document.getElementById("lf-questions");
+  if (!root) return;
+  var cid = root.dataset.challengeId, BASE = "/plugins/labforge/admin/questions/";
+  var nonce = (window.init && window.init.csrfNonce) || (CTFd.config && CTFd.config.csrfNonce);
+  var list = document.getElementById("lf-list"), form = document.getElementById("lf-form");
+  var QS = [], editing = null;
+  // keep the editor's fields out of the challenge form (its Save button and Enter key)
+  root.querySelectorAll("input, select, textarea, button").forEach(function (el) { el.setAttribute("form", "lf-noform"); });
+  var LABEL = { choice: "Multiple choice", multi: "Tick all that apply", text: "Answer / flag" };
+  function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+  function call(method, url, body) {
+    return fetch(url, { method: method, credentials: "same-origin", headers: { "Content-Type": "application/json", "CSRF-Token": nonce },
+      body: body ? JSON.stringify(body) : undefined }).then(function (r) { return r.json(); });
+  }
+  function load() {
+    call("GET", BASE + cid).then(function (d) { QS = d.questions || []; render(); });
+  }
+  function render() {
+    if (!QS.length) { list.innerHTML = '<p class="text-muted mb-0">No questions yet. Students only see the flag box.</p>'; return; }
+    list.innerHTML = QS.map(function (q, i) {
+      var detail = q.kind === "text" ? "Accepts: " + q.accepted.map(esc).join(", ") + (q.case_sensitive ? " (case-sensitive)" : "")
+        : q.options.map(function (o, j) { return (q.correct.indexOf(j) >= 0 ? "<strong>&#10003; " : "") + esc(o) + (q.correct.indexOf(j) >= 0 ? "</strong>" : ""); }).join(" &middot; ");
+      return '<div class="border rounded p-2 mb-2"><div class="d-flex align-items-center">' +
+        '<strong class="mr-2">Q' + (i + 1) + '</strong><span class="badge badge-light mr-2">' + LABEL[q.kind] + '</span>' +
+        '<span class="mr-2">' + q.points + ' pts</span><small class="text-muted">solved by ' + q.solved_by + '</small>' +
+        '<span class="ml-auto">' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-up="' + i + '"' + (i === 0 ? " disabled" : "") + ' title="Move up">&uarr;</button> ' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-down="' + i + '"' + (i === QS.length - 1 ? " disabled" : "") + ' title="Move down">&darr;</button> ' +
+        '<button type="button" class="btn btn-sm btn-outline-primary" data-edit="' + i + '">Edit</button> ' +
+        '<button type="button" class="btn btn-sm btn-outline-danger" data-del="' + i + '">Delete</button></span></div>' +
+        '<div class="mt-1" style="white-space:pre-wrap">' + esc(q.prompt) + '</div><small class="text-muted">' + detail + '</small></div>';
+    }).join("");
+  }
+  function optRow(text, checked) {
+    var kind = document.getElementById("lf-kind").value;
+    var div = document.createElement("div"); div.className = "input-group input-group-sm mb-1 lf-opt-row";
+    div.innerHTML = '<div class="input-group-prepend"><div class="input-group-text"><input type="' + (kind === "multi" ? "checkbox" : "radio") +
+      '" name="lf-right" title="Right answer"></div></div><input type="text" class="form-control" maxlength="300" placeholder="Option text">' +
+      '<div class="input-group-append"><button type="button" class="btn btn-outline-secondary" title="Remove">&times;</button></div>';
+    div.querySelectorAll("input, button").forEach(function (el) { el.setAttribute("form", "lf-noform"); });
+    div.querySelector('input[type="text"]').value = text || "";
+    div.querySelector('input[name="lf-right"]').checked = !!checked;
+    div.querySelector("button").onclick = function () { div.remove(); };
+    return div;
+  }
+  function showKind() {
+    var kind = document.getElementById("lf-kind").value, opts = document.getElementById("lf-opts");
+    document.getElementById("lf-opts-wrap").style.display = kind === "text" ? "none" : "";
+    document.getElementById("lf-text-wrap").style.display = kind === "text" ? "" : "none";
+    document.getElementById("lf-opts-help").textContent = kind === "multi" ? "Tick every right answer." : "Mark the one right answer.";
+    // switch radio <-> checkbox, keeping the texts and marks
+    var rows = Array.prototype.map.call(opts.querySelectorAll(".lf-opt-row"), function (r) {
+      return [r.querySelector('input[type="text"]').value, r.querySelector('input[name="lf-right"]').checked]; });
+    opts.innerHTML = "";
+    if (!rows.length) rows = [["", false], ["", false], ["", false], ["", false]];
+    rows.forEach(function (r) { opts.appendChild(optRow(r[0], r[1])); });
+  }
+  function open(q) {
+    editing = q || null;
+    document.getElementById("lf-err").textContent = "";
+    document.getElementById("lf-kind").value = q ? q.kind : "choice";
+    document.getElementById("lf-points").value = q ? q.points : 10;
+    document.getElementById("lf-prompt").value = q ? q.prompt : "";
+    document.getElementById("lf-accepted").value = q && q.accepted ? q.accepted.join("\n") : "";
+    document.getElementById("lf-case").checked = !!(q && q.case_sensitive);
+    var opts = document.getElementById("lf-opts"); opts.innerHTML = "";
+    (q && q.options && q.options.length ? q.options : []).forEach(function (o, j) { opts.appendChild(optRow(o, q.correct.indexOf(j) >= 0)); });
+    showKind();
+    form.style.display = ""; document.getElementById("lf-prompt").focus();
+  }
+  document.getElementById("lf-kind").onchange = showKind;
+  document.getElementById("lf-opt-add").onclick = function () {
+    var opts = document.getElementById("lf-opts");
+    if (opts.querySelectorAll(".lf-opt-row").length < 10) opts.appendChild(optRow("", false));
+  };
+  document.getElementById("lf-add").onclick = function () { open(null); };
+  document.getElementById("lf-cancel").onclick = function () { form.style.display = "none"; editing = null; };
+  document.getElementById("lf-save").onclick = function () {
+    var kind = document.getElementById("lf-kind").value, body = { kind: kind,
+      prompt: document.getElementById("lf-prompt").value, points: document.getElementById("lf-points").value };
+    if (kind === "text") {
+      body.accepted = document.getElementById("lf-accepted").value.split("\n");
+      body.case_sensitive = document.getElementById("lf-case").checked;
+    } else {
+      var rows = Array.prototype.filter.call(document.querySelectorAll("#lf-opts .lf-opt-row"), function (r) { return r.querySelector('input[type="text"]').value.trim(); });
+      body.options = rows.map(function (r) { return r.querySelector('input[type="text"]').value; });
+      body.correct = rows.map(function (r, j) { return r.querySelector('input[name="lf-right"]').checked ? j : -1; }).filter(function (j) { return j >= 0; });
+    }
+    var url = editing ? "/plugins/labforge/admin/questions/q/" + editing.id : BASE + cid;
+    call("POST", url, body).then(function (r) {
+      if (!r.success) { document.getElementById("lf-err").textContent = r.error || "Could not save."; return; }
+      form.style.display = "none"; editing = null; load();
+    });
+  };
+  list.addEventListener("click", function (e) {
+    var t = e.target, i;
+    if ((i = t.getAttribute("data-edit")) !== null) { open(QS[+i]); return; }
+    if ((i = t.getAttribute("data-del")) !== null) {
+      var q = QS[+i];
+      if (!confirm("Delete Q" + (+i + 1) + "?" + (q.solved_by ? "\n\nThe points " + q.solved_by + " student(s) earned for it are removed too." : ""))) return;
+      call("POST", "/plugins/labforge/admin/questions/q/" + q.id + "/delete").then(load); return;
+    }
+    var up = t.getAttribute("data-up"), down = t.getAttribute("data-down");
+    if (up !== null || down !== null) {
+      var a = +(up !== null ? up : down), b = up !== null ? a - 1 : a + 1, ids = QS.map(function (q) { return q.id; });
+      var tmp = ids[a]; ids[a] = ids[b]; ids[b] = tmp;
+      call("POST", BASE + cid + "/order", { ids: ids }).then(load);
+    }
+  });
+  load();
+});

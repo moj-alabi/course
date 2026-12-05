@@ -13,7 +13,8 @@ def utcnow():
 
 
 class ProxmoxChallenge(Challenges):
-    __mapper_args__ = {"polymorphic_identity": "proxmox"}
+    __tablename__ = "labforge_challenge"
+    __mapper_args__ = {"polymorphic_identity": "labforge"}
     id = db.Column(
         db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"),
         primary_key=True)
@@ -41,7 +42,7 @@ class ProxmoxChallenge(Challenges):
 
 
 class ProxmoxInstance(db.Model):
-    __tablename__ = "proxmox_instances"
+    __tablename__ = "labforge_instances"
 
     id = db.Column(db.Integer, primary_key=True)
     account_id = db.Column(db.Integer, nullable=False, index=True)  # user or team id
@@ -81,7 +82,7 @@ class ProxmoxInstance(db.Model):
 
 class ProxmoxEvent(db.Model):
     """Troubleshooting log. See events.py."""
-    __tablename__ = "proxmox_events"
+    __tablename__ = "labforge_events"
 
     id = db.Column(db.Integer, primary_key=True)
     created_at = db.Column(db.DateTime, default=utcnow, index=True)
@@ -106,3 +107,45 @@ class ProxmoxEvent(db.Model):
     instance_id = db.Column(db.Integer, index=True)
     vmid = db.Column(db.Integer)
     node = db.Column(db.String(64))
+
+
+class LabForgeQuestion(db.Model):
+    """One question inside a LabForge challenge.
+
+    kind:    "choice" (pick one), "multi" (tick all that apply) or "text" (type an answer/flag)
+    options: JSON list of option texts (choice / multi)
+    answer:  JSON. choice: index of the right option; multi: list of right indices;
+             text: list of accepted answers. Never sent to students.
+    """
+    __tablename__ = "labforge_questions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    position = db.Column(db.Integer, nullable=False, default=0)
+    kind = db.Column(db.String(10), nullable=False, default="text")
+    prompt = db.Column(db.Text, nullable=False)
+    options = db.Column(db.Text)
+    answer = db.Column(db.Text, nullable=False)
+    case_sensitive = db.Column(db.Boolean, nullable=False, default=False)
+    points = db.Column(db.Integer, nullable=False, default=0)
+
+
+class LabForgeAnswer(db.Model):
+    """Every answer a student submits to a question (right or wrong)."""
+    __tablename__ = "labforge_answers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    question_id = db.Column(db.Integer, db.ForeignKey("labforge_questions.id", ondelete="CASCADE"),
+                            nullable=False, index=True)
+    challenge_id = db.Column(db.Integer, nullable=False, index=True)
+    account_id = db.Column(db.Integer, nullable=False, index=True)   # user or team id
+    user_id = db.Column(db.Integer, nullable=False)
+    correct = db.Column(db.Boolean, nullable=False, default=False)
+    provided = db.Column(db.String(400))
+    ip = db.Column(db.String(46))
+    date = db.Column(db.DateTime, default=utcnow)
+    award_id = db.Column(db.Integer)                                 # the CTFd award for the points
+    # "<question>:<account>" on the one correct answer that earned the points, NULL otherwise.
+    # Unique, so the points can never be given twice, even for simultaneous submissions.
+    solved_key = db.Column(db.String(64), unique=True, nullable=True)

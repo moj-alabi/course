@@ -123,3 +123,40 @@
   });
 </script>
 {% endmacro %}
+
+{# Solves, question awards and hint deductions in one time-ordered list. #}
+{% macro activity_list(solves, awards) %}
+{% set items = ((solves or []) | list) + ((awards or []) | list) %}
+{% if items %}
+{% for item in items | sort(attribute='date') %}
+{% if item.challenge is defined and item.challenge %}
+<a class="listItem" data-category="{{ item.challenge.category }}" href="{{ url_for('challenges.listing') }}#{{ item.challenge.name }}-{{ item.challenge.id }}">
+  <div class="listItemDetails">
+    <div class="listItemDetailsPrimary">{{ item.challenge.name }}</div>
+    <div>{{ gettext("%(category)s, solved on %(time)s.", category=item.challenge.category, time=gettext('<time data-time="%(date)s"></time>', date=item.date | isoformat )) | safe }}</div>
+  </div>
+  <div class="listItemScore digits5">
+    <span><span class="listItemScoreValue">{{ item.challenge.value }}</span>&nbsp;<span class="listItemScoreP">P</span></span>
+  </div>
+</a>
+{% else %}
+{% set negative = (item.value or 0) < 0 %}
+<div class="listItem lfAward{% if negative %} lfAwardNeg{% endif %}" data-category="{{ item.category or '' }}">
+  <div class="listItemDetails">
+    <div class="listItemDetailsPrimary">{{ item.name }}</div>
+    <div>{{ item.category or gettext('Award') }}, {% if negative %}{% trans %}hint unlocked on{% endtrans %}{% else %}{% trans %}answered on{% endtrans %}{% endif %} <time data-time="{{ item.date | isoformat }}"></time>.</div>
+  </div>
+  <div class="listItemScore digits5">
+    <span><span class="listItemScoreValue">{% if not negative %}+{% endif %}{{ item.value }}</span>&nbsp;<span class="listItemScoreP">P</span></span>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+<style>
+  .lfAward { cursor: default; opacity: .9; }
+  .lfAwardNeg .listItemScoreValue { color: #e57373; }
+</style>
+{% else %}
+<div class="info" style="justify-content: center;">{% trans %}No solves yet.{% endtrans %}</div>
+{% endif %}
+{% endmacro %}

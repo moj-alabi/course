@@ -1,0 +1,47 @@
+{#- Questions editor on the challenge edit page. Inputs have no "name", so the challenge form ignores them. -#}
+<div class="card mt-4 mb-3" id="lf-questions" data-challenge-id="{{ challenge.id }}">
+	<div class="card-header d-flex align-items-center">
+		<strong>Questions</strong>
+		<small class="text-muted ml-2">Each question has its own points. The challenge's flag still completes the challenge.</small>
+		<button type="button" class="btn btn-sm btn-primary ml-auto" id="lf-add">Add question</button>
+	</div>
+	<div class="card-body">
+		<div id="lf-list"><p class="text-muted mb-0">Loading...</p></div>
+		<div id="lf-form" class="border rounded p-3 mt-3" style="display:none">
+			<div class="form-row">
+				<div class="form-group col-md-5">
+					<label>Type</label>
+					<select class="form-control" id="lf-kind">
+						<option value="choice">Multiple choice (one right answer)</option>
+						<option value="multi">Tick all that apply (exact set, no partial credit)</option>
+						<option value="text">Answer / flag (typed)</option>
+					</select>
+				</div>
+				<div class="form-group col-md-3">
+					<label>Points</label>
+					<input type="number" class="form-control" id="lf-points" min="0" max="10000" value="10">
+				</div>
+			</div>
+			<div class="form-group">
+				<label>Question</label>
+				<textarea class="form-control" id="lf-prompt" rows="2" maxlength="2000"></textarea>
+			</div>
+			<div id="lf-opts-wrap" class="form-group">
+				<label>Options <small class="text-muted" id="lf-opts-help">Mark the right answer.</small></label>
+				<div id="lf-opts"></div>
+				<button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="lf-opt-add">Add option</button>
+			</div>
+			<div id="lf-text-wrap" class="form-group" style="display:none">
+				<label>Accepted answers <small class="text-muted">one per line</small></label>
+				<textarea class="form-control" id="lf-accepted" rows="3"></textarea>
+				<div class="form-check mt-1">
+					<input class="form-check-input" type="checkbox" id="lf-case">
+					<label class="form-check-label" for="lf-case">Case-sensitive</label>
+				</div>
+			</div>
+			<button type="button" class="btn btn-primary btn-sm" id="lf-save">Save question</button>
+			<button type="button" class="btn btn-link btn-sm" id="lf-cancel">Cancel</button>
+			<span class="text-danger ml-2" id="lf-err"></span>
+		</div>
+	</div>
+</div>

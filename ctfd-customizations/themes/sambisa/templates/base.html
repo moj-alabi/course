@@ -8,6 +8,8 @@
   {% block stylesheets %}
     {{ Assets.css("assets/scss/main.scss") }}
   {% endblock %}
+  {# Slightly smaller sizing across the theme (main.scss sets 16px). #}
+  <style>:root { font-size: 14px; }</style>
 
   {{ Plugins.styles }}
 

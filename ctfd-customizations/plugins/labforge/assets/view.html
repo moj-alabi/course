@@ -1,0 +1,139 @@
+{% extends "challenge.html" %}
+{% block description %}
+{# 1. Machine: always at the top #}
+<div class="pve-box" x-data="proxmoxInstance({{ challenge.id }})" x-cloak>
+  <template x-if="state === 'loading'"><p class="pve-line">Checking your machine...</p></template>
+
+  <template x-if="state === 'none'">
+    <div class="pve-line pve-row">
+      <button type="button" class="button textButton shade small btn btn-primary" :disabled="busy" @click="start()">
+        <span>Start machine</span>
+      </button>
+      <small class="pve-muted">Your own {{ 'container' if challenge.guest_type == 'lxc' else 'virtual machine' }}, up to {{ challenge.ttl_minutes }} minutes.</small>
+    </div>
+  </template>
+
+  <template x-if="state === 'provisioning'">
+    <p class="pve-line">Starting your machine. This usually takes under a minute...</p>
+  </template>
+
+  <template x-if="state === 'stopping'">
+    <p class="pve-line">Shutting your machine down...</p>
+  </template>
+
+  <template x-if="state === 'running'">
+    <div>
+      <div class="pve-conn">
+        <template x-if="inst.url">
+          <a class="pve-link" :href="inst.url" target="_blank" rel="noopener noreferrer"><code x-text="inst.url"></code> &#8599;</a>
+        </template>
+        <template x-if="!inst.url"><code x-text="inst.ip + ':' + inst.port"></code></template>
+        <small class="pve-muted" x-text="inst.label"></small>
+        <button type="button" class="button textButton shade small btn btn-sm btn-secondary" @click="copy()">
+          <span x-text="copied ? 'Copied' : 'Copy'"></span>
+        </button>
+      </div>
+      <p class="pve-line" x-show="inst.hint"><code x-text="inst.hint"></code></p>
+      <div class="pve-line pve-row">
+        <span>Time left: <strong x-text="clock"></strong></span>
+        <button type="button" class="button textButton shade small btn btn-info" :disabled="busy || inst.renewals_left < 1" @click="renew()">
+          <span x-text="'Extend +' + inst.renew_minutes + ' min (' + inst.renewals_left + ' left)'"></span>
+        </button>
+        <button type="button" class="button textButton shade small btn btn-danger" :disabled="busy" @click="stop()" x-show="inst.can_stop">
+          <span>Stop</span>
+        </button>
+      </div>
+      <p class="pve-line pve-muted" x-show="inst.started_by && !inst.started_by_me">
+        <small x-text="'Started by ' + inst.started_by + (inst.can_stop ? '' : '. Only they or an organiser can stop it.')"></small>
+      </p>
+    </div>
+  </template>
+
+  <template x-if="state === 'failed'">
+    <div class="pve-line">
+      <p x-text="inst.error"></p>
+      <button type="button" class="button textButton shade small btn btn-primary" :disabled="busy" @click="start()"><span>Try again</span></button>
+    </div>
+  </template>
+
+  <p class="pve-error" x-show="message" x-text="message"></p>
+</div>
+
+{# 2. Description #}
+<div class="lf-desc">{{ super() }}</div>
+
+{# 3. Questions, each with its own submit #}
+<div class="lf-questions" x-data="labforgeQuestions({{ challenge.id }})" x-cloak x-show="questions.length">
+  <div class="lf-qhead">
+    <strong>Questions</strong>
+    <small class="pve-muted" x-text="earned + ' / ' + available + ' points from questions'"></small>
+  </div>
+  <template x-for="q in questions" :key="q.id">
+    <div class="lf-q" :class="{ 'is-solved': q.solved }">
+      <div class="lf-q-top">
+        <span class="lf-q-num" x-text="'Q' + q.number"></span>
+        <small class="pve-muted" x-text="q.kind_label"></small>
+        <span class="lf-q-pts" x-text="q.points + ' pts'"></span>
+        <span class="lf-q-ok" x-show="q.solved">&#10003; Solved</span>
+      </div>
+      <div class="lf-q-prompt" x-text="q.prompt"></div>
+
+      <template x-if="q.kind === 'choice'">
+        <div class="lf-opts">
+          <template x-for="(opt, i) in q.options" :key="i">
+            <label class="lf-opt"><input type="radio" :name="'lfq' + q.id" :value="i" x-model.number="q.pick" :disabled="q.solved"><span x-text="opt"></span></label>
+          </template>
+        </div>
+      </template>
+      <template x-if="q.kind === 'multi'">
+        <div class="lf-opts">
+          <template x-for="(opt, i) in q.options" :key="i">
+            <label class="lf-opt"><input type="checkbox" :value="i" x-model.number="q.picks" :disabled="q.solved"><span x-text="opt"></span></label>
+          </template>
+        </div>
+      </template>
+      <template x-if="q.kind === 'text'">
+        <input type="text" class="lf-text" x-model="q.text" :disabled="q.solved" @keyup.enter="submit(q)"
+               :placeholder="q.solved ? 'Solved' : 'Your answer'" autocomplete="off">
+      </template>
+
+      <div class="lf-q-foot" x-show="!q.solved">
+        <button type="button" class="button textButton shade small btn btn-sm btn-primary lf-submit" :disabled="q.busy" @click="submit(q)"><span>Submit</span></button>
+        <small class="lf-result" :class="{ 'is-wrong': q.result === 'wrong' }" x-text="q.message"></small>
+      </div>
+    </div>
+  </template>
+  <p class="lf-final-note"><small>Submit the final flag below to complete the challenge.</small></p>
+</div>
+
+<style>
+  [x-cloak]{display:none !important}
+  .pve-box{margin:0 0 .75rem;padding:.55rem .75rem;border:1px solid rgba(128,128,128,.4);border-radius:.5rem;font-size:.9rem}
+  .pve-line{margin:.35rem 0}
+  .pve-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+  .pve-conn{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.15rem 0}
+  .pve-conn code{font-size:1em}
+  .pve-link{text-decoration:underline}
+  .pve-muted{opacity:.7}
+  .pve-error{color:#c0392b;margin:.35rem 0 0}
+  .lf-desc{margin:.25rem 0 .75rem}
+  .lf-questions{margin:.5rem 0 1rem}
+  .lf-qhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.4rem}
+  .lf-q{border:1px solid rgba(128,128,128,.35);border-radius:.5rem;padding:.5rem .7rem;margin:.4rem 0;font-size:.9rem}
+  .lf-q.is-solved{border-color:#2e9e5b;background:rgba(46,158,91,.06)}
+  .lf-q-top{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.25rem}
+  .lf-q-num{font-weight:700}
+  .lf-q-pts{margin-left:auto;font-weight:600}
+  .lf-q-ok{color:#2e9e5b;font-weight:600}
+  .lf-q-prompt{white-space:pre-wrap;margin:.15rem 0 .4rem}
+  .lf-opts{display:flex;flex-direction:column;gap:.2rem;margin-bottom:.35rem}
+  .lf-opt{display:flex;gap:.45rem;align-items:flex-start;cursor:pointer;margin:0}
+  .lf-opt input{margin-top:.2rem}
+  .lf-text{width:100%;box-sizing:border-box;padding:.3rem .5rem;border:1px solid rgba(128,128,128,.5);border-radius:.35rem;font:inherit;margin-bottom:.35rem}
+  .lf-q-foot{display:flex;gap:.6rem;align-items:center}
+  .lf-submit{padding:.15rem .7rem !important;min-height:0 !important}
+  .lf-result{color:#2e9e5b}
+  .lf-result.is-wrong{color:#c0392b}
+  .lf-final-note{margin:.5rem 0 0;opacity:.75}
+</style>
+{% endblock %}

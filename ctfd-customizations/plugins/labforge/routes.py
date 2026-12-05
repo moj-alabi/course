@@ -23,8 +23,8 @@ from .config import settings
 from .models import ACTIVE_STATUSES, ProxmoxChallenge, ProxmoxEvent, ProxmoxInstance
 
 bp = Blueprint(
-    "proxmox_instances", __name__,
-    url_prefix="/plugins/proxmox_instances", template_folder="templates")
+    "labforge", __name__,
+    url_prefix="/plugins/labforge", template_folder="templates")
 
 
 def _error(message, code=400):
@@ -171,7 +171,7 @@ def renew():
 @admins_only
 def admin_console():
     return render_template(
-        "plugins/proxmox_instances/templates/proxmox_admin.html", nonce=session.get("nonce"),
+        "plugins/labforge/templates/labforge_admin.html", nonce=session.get("nonce"),
         problems=settings.problems(), provider=settings.provider,
         pool=settings.pool, prefix=settings.name_prefix,
         max_per_account=settings.max_active_per_account,
@@ -539,3 +539,152 @@ def admin_events_csv():
         w.writerow([cell(d[c]) for c in cols])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=proxmox-events.csv"})
+
+
+# ----------------------------------------------------------------------------
+# Questions
+# ----------------------------------------------------------------------------
+from CTFd.models import Hints, Unlocks  # noqa: E402
+from CTFd.utils.user import get_current_team  # noqa: E402
+
+from . import questions as qmod  # noqa: E402
+from .models import LabForgeQuestion  # noqa: E402
+
+
+@bp.route("/api/questions/<int:challenge_id>", methods=["GET"])
+@authed_only
+def student_questions(challenge_id):
+    user = get_current_user()
+    chal, err = _challenge_for(user, challenge_id)
+    if err:
+        return err
+    items = qmod.student_view(chal.id, user.account_id)
+    return _ok(questions=items, earned=sum(q["points"] for q in items if q["solved"]),
+               available=sum(q["points"] for q in items))
+
+
+@bp.route("/api/questions/<int:question_id>/answer", methods=["POST"])
+@authed_only
+@during_ctf_time_only
+@require_verified_emails
+@ratelimit(method="POST", limit=30, interval=60)
+def student_answer(question_id):
+    user = get_current_user()
+    q = LabForgeQuestion.query.get(question_id)
+    if q is None:
+        return _error("Question not found", 404)
+    chal, err = _challenge_for(user, q.challenge_id)
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    try:
+        result = qmod.answer(q, chal, user, get_current_team(), data.get("answer"))
+    except qmod.QuestionError as exc:
+        return _error(str(exc), 400)
+    return _ok(**result)
+
+
+@bp.route("/admin/questions/<int:challenge_id>", methods=["GET"])
+@admins_only
+def admin_questions(challenge_id):
+    ProxmoxChallenge.query.get_or_404(challenge_id)
+    return _ok(questions=[qmod.admin_view(q) for q in qmod.for_challenge(challenge_id)])
+
+
+@bp.route("/admin/questions/<int:challenge_id>", methods=["POST"])
+@admins_only
+def admin_question_create(challenge_id):
+    chal = ProxmoxChallenge.query.get_or_404(challenge_id)
+    try:
+        values = qmod.clean(request.get_json(silent=True) or {})
+    except qmod.QuestionError as exc:
+        return _error(str(exc), 400)
+    last = db.session.query(db.func.max(LabForgeQuestion.position)).filter_by(challenge_id=chal.id).scalar()
+    q = LabForgeQuestion(challenge_id=chal.id, position=(last or 0) + 1, **values)
+    db.session.add(q)
+    db.session.commit()
+    events.record("question_added", "Question added: %s" % q.prompt[:100], challenge=chal)
+    return _ok(question=qmod.admin_view(q))
+
+
+@bp.route("/admin/questions/q/<int:question_id>", methods=["POST"])
+@admins_only
+def admin_question_update(question_id):
+    q = LabForgeQuestion.query.get_or_404(question_id)
+    try:
+        values = qmod.clean(request.get_json(silent=True) or {})
+    except qmod.QuestionError as exc:
+        return _error(str(exc), 400)
+    for k, v in values.items():
+        setattr(q, k, v)
+    db.session.commit()
+    events.record("question_edited", "Question edited: %s" % q.prompt[:100],
+                  challenge=ProxmoxChallenge.query.get(q.challenge_id))
+    return _ok(question=qmod.admin_view(q))
+
+
+@bp.route("/admin/questions/q/<int:question_id>/delete", methods=["POST"])
+@admins_only
+def admin_question_delete(question_id):
+    q = LabForgeQuestion.query.get_or_404(question_id)
+    chal = ProxmoxChallenge.query.get(q.challenge_id)
+    prompt = q.prompt[:100]
+    removed = qmod.delete_question(q)
+    events.record("question_deleted", "Question deleted (%d awarded point entries removed): %s" % (removed, prompt),
+                  level="warning", challenge=chal)
+    return _ok(removed_awards=removed)
+
+
+@bp.route("/admin/questions/<int:challenge_id>/order", methods=["POST"])
+@admins_only
+def admin_question_order(challenge_id):
+    ids = (request.get_json(silent=True) or {}).get("ids") or []
+    qs = {q.id: q for q in qmod.for_challenge(challenge_id)}
+    try:
+        ids = [int(i) for i in ids]
+    except (TypeError, ValueError):
+        return _error("ids must be numbers")
+    if sorted(ids) != sorted(qs):
+        return _error("Send every question of this challenge exactly once.")
+    for pos, qid in enumerate(ids, start=1):
+        qs[qid].position = pos
+    db.session.commit()
+    return _ok()
+
+
+# ----------------------------------------------------------------------------
+# Hint unlocks: CTFd deducts the points itself; record who unlocked what
+# ----------------------------------------------------------------------------
+@bp.record_once
+def _hint_logging(state):
+    app = state.app
+
+    @app.after_request
+    def _log_hint_unlock(response):
+        try:
+            if (request.method == "POST" and request.path.rstrip("/") == "/api/v1/unlocks"
+                    and response.status_code == 200):
+                body = request.get_json(silent=True) or {}
+                if body.get("type") == "hints":
+                    hint = Hints.query.get(int(body.get("target")))
+                    user = get_current_user()
+                    if hint is not None and user is not None:
+                        from CTFd.models import Challenges
+                        chal = Challenges.query.get(hint.challenge_id)
+                        number = [h.id for h in Hints.query.filter_by(challenge_id=hint.challenge_id)
+                                  .order_by(Hints.id).all()].index(hint.id) + 1
+                        events.record("hint_unlocked", "Hint %d unlocked (-%d points)" % (number, hint.cost or 0),
+                                      challenge=chal, user=user)
+                        # CTFd names the deduction "Hint <global id>"; name it after the challenge instead
+                        # so the profile shows where the points went.
+                        from CTFd.models import Awards
+                        award = (Awards.query.filter_by(user_id=user.id, name=hint.name)
+                                 .order_by(Awards.id.desc()).first())
+                        if award is not None and chal is not None:
+                            award.name = ("Hint %d · %s" % (number, chal.name))[:80]
+                            if not award.category or award.category in (hint.name, "hints"):
+                                award.category = chal.category
+                            db.session.commit()
+        except Exception:  # noqa: BLE001 - logging must never break the response
+            pass
+        return response

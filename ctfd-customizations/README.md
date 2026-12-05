@@ -1,11 +1,11 @@
-# CTFd customizations: sambisa theme + Proxmox instances
+# CTFd customizations: sambisa theme + LabForge (Proxmox lab machines)
 
 This folder holds everything added on top of stock CTFd 3.8.x:
 
 | Item | Path | What it does |
 |---|---|---|
 | Theme | `themes/sambisa` | The sambisa look. Template fixes are listed at the bottom. |
-| Plugin | `plugins/proxmox_instances` | A "proxmox" challenge type. Students press **Start** and get their own QEMU VM or LXC container, cloned from a Proxmox template you pick on the challenge. |
+| Plugin | `plugins/labforge` | **LabForge**, a "labforge" challenge type. Students press **Start** and get their own QEMU VM or LXC container, cloned from a Proxmox template you pick on the challenge. A challenge can also hold several questions (multiple choice, tick-all-that-apply, typed answer), each worth its own points. |
 
 No Docker images are used for student machines. Everything goes through the Proxmox API.
 
@@ -26,7 +26,7 @@ sudo bash setup-ubuntu.sh
   because Flask loads any `.env` there) and data in `/opt/ctfd/.data` (back it up).
 * nginx listens on `127.0.0.1:80` when the tunnel runs on this server, otherwise on `0.0.0.0:80`.
   Override with `CTFD_BIND` and `CTFD_PORT`. CTFd's port 8000 is not published.
-* Put the Proxmox CA at `/etc/ctfd/ca/pve-root-ca.pem` and enter that path in Admin > Proxmox.
+* Put the Proxmox CA at `/etc/ctfd/ca/pve-root-ca.pem` and enter that path in Admin > LabForge.
 * Run the same two commands again later to update CTFd, the theme and the plugin. Data and secrets are kept.
 * Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class.
 
@@ -100,16 +100,16 @@ If the token leaks, delete it: `pveum user token remove ctfd@pve students`.
 Proxmox privilege names differ a little between versions, and I could only test the plugin against a
 built-in mock, not a real Proxmox. So test once, by hand:
 
-1. Fill in Admin > Proxmox (section 3) and press **Test connection and load pools**.
+1. Fill in Admin > LabForge (section 3) and press **Test connection and load pools**.
 2. Save. The page should say the settings look complete.
-3. Create a "proxmox" challenge. The **Proxmox template** dropdown must list your templates. If it is
+3. Create a "labforge" challenge. The **Proxmox template** dropdown must list your templates. If it is
    empty, the token lacks `VM.Audit` on the templates.
 4. Log in as a test student, press **Start machine**. If it fails, the admin page shows the exact
    Proxmox error in the *Detail* column (students only see a generic message).
 
 ## 3. Configure CTFd
 
-Open **Admin > Proxmox** and fill in **Connection and settings**:
+Open **Admin > LabForge** and fill in **Connection and settings**:
 
 1. Proxmox URL, API token ID and API token secret.
 2. Press **Test connection and load pools**. It shows the Proxmox version and fills the **Pool**
@@ -157,7 +157,7 @@ CTFd behind a Cloudflare tunnel:
 
 ## 4. Use it
 
-1. **Admin > Challenges > Create > "proxmox"**.
+1. **Admin > Challenges > Create > "labforge"**.
 2. Pick the **Proxmox template** (listed live from Proxmox). Set the service port, lifetime and how
    many extensions are allowed. For a web challenge, set **Link type** (`http` or `https`) and
    **Path** (for example `/DVWA`): students then get a clickable `http://<ip>/DVWA` (the port is added
@@ -167,7 +167,30 @@ CTFd behind a Cloudflare tunnel:
 4. Students open the challenge and press **Start machine**. They see `IP:port`, a countdown,
    **Extend** and **Stop**. Machines are destroyed on stop or expiry.
 
-### Monitoring (Admin > Proxmox > Student machines)
+### Questions inside a challenge
+Open a LabForge challenge in **Admin > Challenges** and use the **Questions** box under the challenge form.
+**Add question** offers three types:
+* **Multiple choice**: one right option.
+* **Tick all that apply**: the student must tick exactly the right set. No partial credit.
+* **Answer / flag**: typed answer. List every accepted answer, one per line. Matching ignores case unless
+  you tick **Case-sensitive**.
+Each question has its own points. Use the arrows to reorder, **Edit** to change, **Delete** to remove
+(this also takes back the points already given for it). "solved by N" shows how many accounts got it.
+For students, the machine box stays at the top, then the description, then the questions, each with its own
+small **Submit** button. Attempts are unlimited and wrong answers cost nothing. A right answer gives the
+question's points straight away, as a CTFd award named `Q<n> · <challenge>`, so it counts on the scoreboard.
+The challenge only counts as solved, with its own points, when the student submits the final flag in the
+normal flag box. Right answers are never sent to the browser. Every answer, right or wrong, is in the event log.
+### Hints
+Hints are CTFd's normal hints (add them on the challenge). Unlocking a hint with a cost deducts those points
+from the student's (or team's) total. LabForge records each unlock in the event log ("Hint 2 unlocked (-5 points)")
+and names the deduction `Hint <n> · <challenge>`, so students see it in their Solves list.
+### Upgrading from the old `proxmox_instances` plugin
+The plugin used to be called `proxmox_instances`. On first start, LabForge renames its old tables and turns
+existing "proxmox" challenges into "labforge" challenges, keeping machines, settings and the event log.
+`install.sh` removes the old `CTFd/plugins/proxmox_instances` folder so the two do not both load.
+The admin page moved to `/plugins/labforge/admin`.
+### Monitoring (Admin > LabForge > Student machines)
 
 * Counts of running, starting, stopping and needs-attention machines, refreshed every 10 seconds.
 * One row per machine: who started it (and their team), challenge, VM ID, name, node, IP, CTFd's status,
@@ -181,7 +204,7 @@ CTFd behind a Cloudflare tunnel:
 * **Leftover CTFd machines**: **Scan** lists machines that carry a CTFd instance ID but that CTFd no longer
   tracks (for example after a crash). Tick the ones to delete, then **Delete selected leftovers**.
 
-### Event log (Admin > Proxmox > Event log)
+### Event log (Admin > LabForge > Event log)
 
 Every step is recorded for troubleshooting:
 
@@ -232,12 +255,12 @@ The token still needs `VM.Audit` (to read the description) on the pool.
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real Proxmox server. It is tested against a mock (16 automated tests, plus a
+* Not tested against a real Proxmox server. It is tested against a mock (53 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
 * The theme loads avatar images from `api.dicebear.com`. Students' browsers need internet access for those.
-* Run the tests: `PYTHONPATH=. pytest CTFd/plugins/proxmox_instances/tests -q` from the CTFd folder
+* Run the tests: `PYTHONPATH=. pytest CTFd/plugins/labforge/tests -q` from the CTFd folder
   (needs `pip install pytest`).
 
 ## 7. What was changed in the sambisa theme
@@ -288,6 +311,12 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
    Docker setup already uses gevent. If you start gunicorn yourself, add `--worker-class gevent`.
 14. **Admin accounts don't count.** Admins are hidden by default, so an admin's solves are stored and show on
    the admin's own profile, but not in public solve counts or on the scoreboard. Test with a student account.
+15. **Smaller sizing.** The base font size is 14px instead of 16px (set in `base.html`), so everything is a
+   little smaller and more of a challenge fits on screen. The challenge list is narrower, so the challenge pane is wider.
+16. **Collapsible challenge list.** On the challenges page a small tab on the edge of the list (« / ») hides the
+   category tabs and the challenge list, giving the challenge pane the whole width. The browser remembers the choice.
+17. **Solves list includes question points and hint deductions** (profiles, all four pages). They are listed in time
+   order with the solves: `+10 P` for a question, `-5 P` in red for a hint.
 11. Fixed an original theme bug: with challenges set to private (the default) and scores public, anyone
    **not logged in** got a script error on profile pages, and Breakdown and Timeline never appeared. The
    profile now falls back to the categories of the solved challenges. When there are fewer than 3, the theme's

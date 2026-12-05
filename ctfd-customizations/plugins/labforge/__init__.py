@@ -76,21 +76,21 @@ def clean_path(value, exc):
 
 
 class ProxmoxChallengeType(BaseChallenge):
-    id = "proxmox"
-    name = "proxmox"
+    id = "labforge"
+    name = "labforge"
     templates = {
-        "create": "/plugins/proxmox_instances/assets/create.html",
-        "update": "/plugins/proxmox_instances/assets/update.html",
-        "view": "/plugins/proxmox_instances/assets/view.html",
+        "create": "/plugins/labforge/assets/create.html",
+        "update": "/plugins/labforge/assets/update.html",
+        "view": "/plugins/labforge/assets/view.html",
     }
     scripts = {
-        "create": "/plugins/proxmox_instances/assets/create.js",
-        "update": "/plugins/proxmox_instances/assets/update.js",
-        "view": "/plugins/proxmox_instances/assets/view.js",
+        "create": "/plugins/labforge/assets/create.js",
+        "update": "/plugins/labforge/assets/update.js",
+        "view": "/plugins/labforge/assets/view.js",
     }
-    route = "/plugins/proxmox_instances/assets/"
+    route = "/plugins/labforge/assets/"
     blueprint = Blueprint(
-        "proxmox_instances_assets", __name__,
+        "labforge_assets", __name__,
         template_folder="templates", static_folder="assets")
     challenge_model = ProxmoxChallenge
 
@@ -130,15 +130,41 @@ class ProxmoxChallengeType(BaseChallenge):
     @classmethod
     def delete(cls, challenge):
         service.destroy_for_challenge(challenge.id)
+        from . import questions
+        questions.delete_for_challenge(challenge.id)
         return super().delete(challenge)
+
+
+RENAMED_TABLES = (("proxmox_challenge", "labforge_challenge"),
+                  ("proxmox_instances", "labforge_instances"),
+                  ("proxmox_events", "labforge_events"))
+
+
+def _migrate_from_old_name():
+    """One-time move from the plugin's old name ("proxmox_instances") to LabForge.
+
+    Renames the tables (keeping all data) and switches existing challenges of type
+    "proxmox" to "labforge". Runs only while an old table exists and its new one does not,
+    so it is safe on every start. Must run before db.create_all().
+    """
+    from sqlalchemy import inspect, text
+    insp = inspect(db.engine)
+    todo = [(o, n) for o, n in RENAMED_TABLES if insp.has_table(o) and not insp.has_table(n)]
+    if not todo and not insp.has_table("challenges"):
+        return
+    with db.engine.begin() as conn:
+        for old, new in todo:
+            conn.execute(text("ALTER TABLE %s RENAME TO %s" % (old, new)))
+        if insp.has_table("challenges"):
+            conn.execute(text("UPDATE challenges SET type = 'labforge' WHERE type = 'proxmox'"))
 
 
 def _add_missing_columns():
     """Tiny forward-only migration for tables created by an earlier version of this plugin."""
     from sqlalchemy import inspect, text
     wanted = {
-        "proxmox_instances": {"marker": "VARCHAR(64)"},
-        "proxmox_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
+        "labforge_instances": {"marker": "VARCHAR(64)"},
+        "labforge_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
     }
     insp = inspect(db.engine)
     for table, cols in wanted.items():
@@ -153,16 +179,17 @@ def _add_missing_columns():
 
 def load(app):
     with app.app_context():
+        _migrate_from_old_name()
         db.create_all()
         _add_missing_columns()
-    CHALLENGE_CLASSES["proxmox"] = ProxmoxChallengeType
-    register_plugin_assets_directory(app, base_path="/plugins/proxmox_instances/assets/")
+    CHALLENGE_CLASSES["labforge"] = ProxmoxChallengeType
+    register_plugin_assets_directory(app, base_path="/plugins/labforge/assets/")
     from .routes import bp
     app.register_blueprint(bp)
     # Registers the Alpine component used by the player view (works in any theme).
     # ?v=<hash of the file> so browsers fetch the new copy after an update (assets are cached)
     with open(os.path.join(os.path.dirname(__file__), "assets", "instance.js"), "rb") as fh:
         version = hashlib.sha1(fh.read()).hexdigest()[:8]
-    register_plugin_script("/plugins/proxmox_instances/assets/instance.js?v=" + version)
-    register_admin_plugin_menu_bar("Proxmox", "/plugins/proxmox_instances/admin")
+    register_plugin_script("/plugins/labforge/assets/instance.js?v=" + version)
+    register_admin_plugin_menu_bar("LabForge", "/plugins/labforge/admin")
     service.start_reaper(app)

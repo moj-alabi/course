@@ -145,7 +145,53 @@
       <div class="formHint">{% trans %}You can change your selection later in the Settings panel.{% endtrans %}</div>
     </div>
   </dialog>
+  <button type="button" id="lfListToggle" aria-controls="challengesListWrapper"
+    title="{% trans %}Hide challenge list{% endtrans %}" aria-label="{% trans %}Hide challenge list{% endtrans %}">&laquo;</button>
 </div>
+<style>
+  @media (min-width: 769px) {
+    #challengesWrapper { --lf-list-w: clamp(15rem, 24vw, 24rem); --lf-left: calc(11rem + 5px + var(--lf-list-w)); }
+    #challengesWrapper #challengesList { width: var(--lf-list-w); }
+    #challengesWrapper #challengesContentWrapper #challengeContent .flagSubmissionRow { left: calc(var(--lf-left) + 2rem); }
+    #lfListToggle {
+      position: absolute; top: 50%; left: var(--lf-left); transform: translateY(-50%);
+      z-index: 12; width: 1.4rem; height: 3.5rem; padding: 0; border: 0; cursor: pointer;
+      border-radius: 0 .5rem .5rem 0; background: rgba(0,0,0,.35); color: #fff; font-size: 1.1rem; line-height: 1;
+    }
+    #lfListToggle:hover, #lfListToggle:focus-visible { background: rgba(0,0,0,.6); }
+    #challengesWrapper.lfCollapsed > .tabs,
+    #challengesWrapper.lfCollapsed > .titleContainer,
+    #challengesWrapper.lfCollapsed > #challengesListWrapper { display: none; }
+    #challengesWrapper.lfCollapsed { --lf-left: 0px; }
+    #challengesWrapper.lfCollapsed #challengesContentWrapper { padding-left: 1.4rem; }
+    #challengesWrapper.lfCollapsed #challengesContentWrapper #challengeContent .solvers { left: 1.4rem; }
+    #challengesWrapper.lfCollapsed #challengesContentWrapper #challengeContent .flagSubmissionRow { left: 12rem; }
+  }
+  @media (max-width: 768px) { #lfListToggle { display: none; } }
+</style>
+<script>
+  (function () {
+    var KEY = "lf.challengeListCollapsed";
+    var wrap = document.getElementById("challengesWrapper");
+    var btn = document.getElementById("lfListToggle");
+    if (!wrap || !btn) return;
+    function apply(collapsed) {
+      wrap.classList.toggle("lfCollapsed", collapsed);
+      var label = collapsed ? "{% trans %}Show challenge list{% endtrans %}" : "{% trans %}Hide challenge list{% endtrans %}";
+      btn.innerHTML = collapsed ? "&raquo;" : "&laquo;";
+      btn.title = label; btn.setAttribute("aria-label", label);
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    }
+    var saved = false;
+    try { saved = localStorage.getItem(KEY) === "1"; } catch (e) {}
+    apply(saved);
+    btn.addEventListener("click", function () {
+      var collapsed = !wrap.classList.contains("lfCollapsed");
+      apply(collapsed);
+      try { localStorage.setItem(KEY, collapsed ? "1" : "0"); } catch (e) {}
+    });
+  })();
+</script>
 {% endblock %}
 
 {% block scripts %}

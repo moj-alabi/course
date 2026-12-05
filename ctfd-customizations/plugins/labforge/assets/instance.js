@@ -1,6 +1,6 @@
 // Player widget for Proxmox challenges. Works with any CTFd theme that uses Alpine.
 (function () {
-  var base = (window.init && window.init.urlRoot || "") + "/plugins/proxmox_instances/api/";
+  var base = (window.init && window.init.urlRoot || "") + "/plugins/labforge/api/";
   function csrf() { return (window.init && window.init.csrfNonce) || (window.CTFd && CTFd.config && CTFd.config.csrfNonce) || ""; }
 
   function api(method, path, body) {
@@ -74,6 +74,46 @@
     };
   }
 
-  function register() { Alpine.data("proxmoxInstance", component); }
+  // Questions inside the challenge: each has its own submit; answers are checked on the server.
+  function questionsComponent(challengeId) {
+    return {
+      cid: challengeId, questions: [], earned: 0, available: 0,
+      init: function () { this.load(); },
+      load: function () {
+        var self = this;
+        return api("GET", "questions/" + this.cid).then(function (r) {
+          if (!r.success) return;
+          self.questions = r.questions.map(function (q) {
+            q.pick = null; q.picks = []; q.text = ""; q.busy = false; q.message = ""; q.result = "";
+            return q;
+          });
+          self.earned = r.earned; self.available = r.available;
+        });
+      },
+      submit: function (q) {
+        var self = this, answer;
+        if (q.kind === "choice") answer = q.pick;
+        else if (q.kind === "multi") answer = q.picks.slice();
+        else answer = q.text;
+        q.busy = true; q.message = "";
+        return api("POST", "questions/" + q.id + "/answer", { answer: answer }).then(function (r) {
+          q.busy = false;
+          if (!r.success) { q.result = "wrong"; q.message = r.error || "Could not check the answer."; return; }
+          if (r.correct) {
+            q.solved = true; q.result = "right";
+            q.message = r.already ? "Already solved." : ("Correct! +" + r.points + " points");
+            if (!r.already) self.earned += r.points;
+          } else {
+            q.result = "wrong"; q.message = "Not quite. Try again.";
+          }
+        });
+      }
+    };
+  }
+
+  function register() {
+    Alpine.data("proxmoxInstance", component);
+    Alpine.data("labforgeQuestions", questionsComponent);
+  }
   if (window.Alpine) register(); else document.addEventListener("alpine:init", register);
 })();

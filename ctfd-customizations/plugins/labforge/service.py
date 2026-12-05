@@ -32,7 +32,7 @@ from .client import ProxmoxError, get_client, pick_ipv4, random_suffix
 from .config import settings
 from .models import ACTIVE_STATUSES, ProxmoxChallenge, ProxmoxInstance, utcnow
 
-log = logging.getLogger("CTFd.plugins.proxmox_instances")
+log = logging.getLogger("CTFd.plugins.labforge")
 
 GENERIC_FAILURE = (
     "The machine could not be started. Try again in a minute, and tell an "
