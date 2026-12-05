@@ -11,6 +11,7 @@
 #
 # Optional settings (environment variables):
 #   CLOUDFLARE_TUNNEL_TOKEN  run a Cloudflare tunnel from this server (you are asked if unset)
+#   (secrets live in /etc/ctfd/secrets.env, root only; put the Proxmox CA in /etc/ctfd/ca/)
 #   CTFD_BIND                address nginx listens on (default: 127.0.0.1 with a tunnel here,
 #                            0.0.0.0 without one, so a tunnel/proxy elsewhere can reach it)
 #   CTFD_PORT                port nginx listens on (default 80)
@@ -26,7 +27,9 @@ CTFD_REF="${CTFD_REF:-2a917e925f61682e1fb5fd453772025f7ab8c56d}"   # CTFd 3.8.9 
 CUSTOM_REPO="${CUSTOM_REPO:-https://github.com/moj-alabi/course.git}"
 CUSTOM_SUBDIR="ctfd-customizations"
 CTFD_PORT="${CTFD_PORT:-80}"
-CA_DIR="/etc/ctfd"
+CONF_DIR="/etc/ctfd"
+SECRETS_FILE="$CONF_DIR/secrets.env"   # root only; never inside the CTFd folder
+CA_DIR="$CONF_DIR/ca"                  # the only folder CTFd can see; put pve-root-ca.pem here
 
 say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*"; }
@@ -97,31 +100,43 @@ git clone -q --depth 1 "$CUSTOM_REPO" "$SRC/repo"
 bash "$SRC/repo/$CUSTOM_SUBDIR/install.sh" "$CTFD_DIR"
 
 # ---------------------------------------------------------------- secrets
+# Not in $CTFD_DIR/.env: Flask loads any .env in the CTFd folder at startup.
 say "Writing secrets (kept on re-runs)"
-ENV_FILE="$CTFD_DIR/.env"
-touch "$ENV_FILE"; chmod 600 "$ENV_FILE"; chown root:root "$ENV_FILE"
-add_secret() { grep -q "^$1=" "$ENV_FILE" || echo "$1=$(openssl rand -hex 32)" >> "$ENV_FILE"; }
+install -d -m 755 "$CONF_DIR"; install -d -m 755 "$CA_DIR"
+touch "$SECRETS_FILE"; chmod 600 "$SECRETS_FILE"; chown root:root "$SECRETS_FILE"
+OLD_ENV="$CTFD_DIR/.env"   # used by an earlier version of this script
+if [ -f "$OLD_ENV" ]; then
+  for k in CTFD_SECRET_KEY DB_PASSWORD DB_ROOT_PASSWORD; do
+    v="$(grep -m1 "^$k=" "$OLD_ENV" | cut -d= -f2- || true)"
+    if [ -n "$v" ] && ! grep -q "^$k=" "$SECRETS_FILE"; then echo "$k=$v" >> "$SECRETS_FILE"; fi
+  done
+  rm -f "$OLD_ENV"
+  echo "Moved the existing secrets from $OLD_ENV to $SECRETS_FILE."
+fi
+add_secret() { grep -q "^$1=" "$SECRETS_FILE" || echo "$1=$(openssl rand -hex 32)" >> "$SECRETS_FILE"; }
 add_secret CTFD_SECRET_KEY
 add_secret DB_PASSWORD
 add_secret DB_ROOT_PASSWORD
-sed -i '/^CTFD_BIND=/d;/^CTFD_PORT=/d' "$ENV_FILE"
-printf 'CTFD_BIND=%s\nCTFD_PORT=%s\n' "$CTFD_BIND" "$CTFD_PORT" >> "$ENV_FILE"
-mkdir -p "$CA_DIR"; chmod 755 "$CA_DIR"
+get_secret() { grep -m1 "^$1=" "$SECRETS_FILE" | cut -d= -f2-; }
+CTFD_SECRET_KEY="$(get_secret CTFD_SECRET_KEY)"; DB_PASSWORD="$(get_secret DB_PASSWORD)"; DB_ROOT_PASSWORD="$(get_secret DB_ROOT_PASSWORD)"
 
 # Production settings layered over CTFd's own docker-compose.yml (which stays untouched).
-cat > "$CTFD_DIR/docker-compose.override.yml" <<'YAML'
-# Written by setup-ubuntu.sh. Values come from .env next to this file.
+# Holds the passwords, so it is readable by root only; CTFd itself never reads it.
+OVERRIDE="$CTFD_DIR/docker-compose.override.yml"
+umask 077
+cat > "$OVERRIDE" <<YAML
+# Written by setup-ubuntu.sh from $SECRETS_FILE. Re-run the script instead of editing this file.
 services:
   ctfd:
     ports: !reset []            # only nginx is published
     environment:
       - SECRET_KEY=${CTFD_SECRET_KEY}
       - DATABASE_URL=mysql+pymysql://ctfd:${DB_PASSWORD}@db/ctfd
-      - REVERSE_PROXY=true       # real client IPs behind nginx / Cloudflare
+      - REVERSE_PROXY=true      # real client IPs behind nginx / Cloudflare
       - WORKERS=1
-      - WORKER_CLASS=gevent      # required: pages hold a live connection open
+      - WORKER_CLASS=gevent     # required: pages hold a live connection open
     volumes:
-      - /etc/ctfd:/etc/ctfd:ro   # put the Proxmox CA (pve-root-ca.pem) here
+      - ${CA_DIR}:${CA_DIR}:ro  # put the Proxmox CA (pve-root-ca.pem) here
   nginx:
     ports: !override
       - "${CTFD_BIND}:${CTFD_PORT}:80"
@@ -130,6 +145,8 @@ services:
       - MARIADB_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
       - MARIADB_PASSWORD=${DB_PASSWORD}
 YAML
+umask 022
+chmod 600 "$OVERRIDE"; chown root:root "$OVERRIDE"
 
 # ---------------------------------------------------------------- pre-flight
 MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
@@ -212,6 +229,6 @@ cat <<EOF
    docker compose logs -f ctfd          live logs
    docker compose restart ctfd          restart CTFd
    sudo bash setup-ubuntu.sh            update CTFd + theme + plugin (data kept)
- Secrets: $ENV_FILE (root only). Data: $CTFD_DIR/.data (back this up).
+ Secrets: $SECRETS_FILE (root only). Data: $CTFD_DIR/.data (back this up).
 =============================================================================
 EOF

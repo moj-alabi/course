@@ -22,10 +22,11 @@ sudo bash setup-ubuntu.sh
 * It asks for a Cloudflare tunnel token. Press Enter to skip, for example if your tunnel runs elsewhere.
 * **Proxmox LXC:** Docker inside the container needs two container options. On the Proxmox host run
   `pct set <CTID> --features nesting=1,keyctl=1` and reboot the container. The script tells you if this is missing.
-* Installs to `/opt/ctfd`. Secrets are in `/opt/ctfd/.env` (root only) and data in `/opt/ctfd/.data` (back it up).
+* Installs to `/opt/ctfd`. Secrets are in `/etc/ctfd/secrets.env` (root only, deliberately not in the CTFd folder,
+  because Flask loads any `.env` there) and data in `/opt/ctfd/.data` (back it up).
 * nginx listens on `127.0.0.1:80` when the tunnel runs on this server, otherwise on `0.0.0.0:80`.
   Override with `CTFD_BIND` and `CTFD_PORT`. CTFd's port 8000 is not published.
-* Put the Proxmox CA at `/etc/ctfd/pve-root-ca.pem` and enter that path in Admin > Proxmox.
+* Put the Proxmox CA at `/etc/ctfd/ca/pve-root-ca.pem` and enter that path in Admin > Proxmox.
 * Run the same two commands again later to update CTFd, the theme and the plugin. Data and secrets are kept.
 * Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class.
 
