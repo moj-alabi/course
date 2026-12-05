@@ -33,7 +33,11 @@ class ProxmoxChallenge(Challenges):
     service_scheme = db.Column(db.String(8), default="")
     service_path = db.Column(db.String(255), default="")
     connection_hint = db.Column(db.Text)  # e.g. "ssh student@<ip>, password: ..."
-    os_label = db.Column(db.String(64), default="")   # shown to users, e.g. "Ubuntu Linux 22.04"
+    os_label = db.Column(db.String(64), default="")   # first system type (kept for older code and exports)
+    # What the user is up against, comma separated: "Ubuntu 22.04, Web application, SIEM (Wazuh)"
+    platform = db.Column(db.String(255), default="")
+    # Release date shown on the challenge, "YYYY-MM-DD" ("" = not shown)
+    release_date = db.Column(db.String(10), default="")
 
     ttl_minutes = db.Column(db.Integer, default=120)
     max_renewals = db.Column(db.Integer, default=2)

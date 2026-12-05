@@ -273,9 +273,13 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
 ### What users see on a lab challenge
 * A line with the **challenge art** (a small picture; upload it in the challenge's **Art** tab, PNG/JPEG/GIF/WebP
   up to 512 KB, square works best; without one a default tile is shown), the **challenge name**, its
-  **difficulty** (the challenge tag that matches a difficulty, e.g. EASY, coloured green to purple) and the
-  **operating system**: just *Linux* or *Windows* (the *Operating system* setting on the challenge, set from the
-  template name when you pick a template).
+  **difficulty** (the challenge tag that matches a difficulty, e.g. EASY, coloured green to purple) and one chip
+  per **system type** (the *System type and version* setting: free text, several entries separated by commas,
+  e.g. `Windows Server 2019`, `Splunk SIEM 9.2, Suricata IDS` or `Web application (PHP)`; suggestions are offered
+  and it is filled from the template name when empty).
+* A second line with the **category**, the **topic tags** (`#tag`; the difficulty tag is not repeated, and the
+  window header no longer shows the tags again) and the **release date** (the *Release date* setting; new
+  challenges default to today, leave it empty to hide it).
 * Once the machine runs: **TARGET IP ADDRESS** in large bold type, the service and port, Copy, time left,
   Extend and Stop.
 * **How to connect** (click to show the steps):
@@ -292,8 +296,8 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
 
 ### Editing a lab challenge
 The edit page is split into tabs so it stays short: **Basics** (name, category, value, state and the platform's
-own options, in two columns), **Description**, **Lab machine** (template, operating system, lifetime,
-extensions), **Access** (port, label, web link, instructions), **Questions** (with a count) and **Art**.
+own options, in two columns), **Description**, **Lab machine** (template, system type and version, release
+date, lifetime, extensions), **Access** (port, label, web link, instructions), **Questions** (with a count) and **Art**.
 The tabs only show and hide parts of one form: **Update** (always visible at the bottom) saves every tab, and if a
 required field in another tab is empty, that tab opens. The browser remembers the last tab you used.
 
@@ -415,7 +419,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (96 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (97 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

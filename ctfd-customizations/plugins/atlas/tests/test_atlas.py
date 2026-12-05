@@ -1397,15 +1397,54 @@ def test_connection_panel_vpn_file_and_identity(app):
         assert _events(action="vpn_downloaded")
         view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
         for text in ("Target IP Address", "How to connect", "VPN config", "SLCA Connect", "practice.sheflabs.com",
-                     "> Linux</span>", "lab-level-1", "Web Box", "lab-art-default"):
+                     "> Ubuntu Linux 22.04</span>", "lab-level-1", "Web Box", "lab-art-default"):
             assert text in view, text
-        for text in ("Ubuntu", "container", "virtual machine"):
+        for text in ("container", "virtual machine", "lab-ident-label"):
             assert text not in view, text
         # the admin can hide the attack box and remove the file
         set_config("proxmox_connect_box_url", "none")
         assert adm.post("/plugins/atlas/admin/vpn/delete", json={}).status_code == 200
         view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
         assert "How to connect" not in view and c.get("/plugins/atlas/api/vpn").status_code == 404
+
+
+def test_platform_release_date_and_identity_line(app):
+    from CTFd.utils import set_config
+    from CTFd.models import Tags
+    from CTFd.plugins.atlas.models import ProxmoxChallenge
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        set_config("theme_settings", '{"tag_difficulty_1": "EASY"}')
+        register_user(app)
+        c = login_as_user(app)
+        adm = login_as_user(app, name="admin", password="password")
+        base = {"name": "SOC Box", "category": "Blue Team", "description": "d", "value": 100, "state": "visible",
+                "type": "atlas", "guest_type": "qemu", "template_node": "pve1", "template_vmid": 9100,
+                "service_port": 443, "service_label": "HTTPS", "ttl_minutes": 60, "max_renewals": 1}
+        # a bad date or a platform with markup is refused
+        assert adm.post("/api/v1/challenges", json=dict(base, release_date="05/12/2026")).status_code >= 400
+        assert adm.post("/api/v1/challenges", json=dict(base, platform='Splunk <b>')).status_code >= 400
+        r = adm.post("/api/v1/challenges", json=dict(base, platform=" Splunk SIEM 9.2 , Suricata IDS,, Ubuntu 22.04 ",
+                                                     release_date="2026-12-05"))
+        assert r.status_code == 200, r.get_data(as_text=True)[:300]
+        cid = r.get_json()["data"]["id"]
+        chal = ProxmoxChallenge.query.filter_by(id=cid).first()
+        assert chal.platform == "Splunk SIEM 9.2, Suricata IDS, Ubuntu 22.04"
+        assert chal.os_label == "Splunk SIEM 9.2" and chal.release_date == "2026-12-05"
+        for t in ("EASY", "forensics", "log-analysis"):
+            db.session.add(Tags(challenge_id=cid, value=t))
+        db.session.commit()
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        for text in ("> Splunk SIEM 9.2</span>", "> Suricata IDS</span>", "> Ubuntu 22.04</span>",
+                     "Blue Team", "#forensics", "#log-analysis", 'datetime="2026-12-05"', "5 Dec 2026", "lab-level-1"):
+            assert text in view, text
+        assert "#EASY" not in view and "lab-ident-label" not in view and ">Challenge<" not in view
+        # header tags move beside the system type, so the theme hides its own copy for lab challenges
+        assert adm.patch("/api/v1/challenges/%d" % cid, json={"platform": "", "release_date": ""}).status_code == 200
+        chal = ProxmoxChallenge.query.filter_by(id=cid).first()
+        assert chal.platform == "" and chal.release_date == ""
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        assert "Released" not in view
 
 
 def test_final_flag_works_before_any_question(app):
@@ -1443,11 +1482,11 @@ def test_challenge_art_and_tabbed_editor(app):
         assert r.status_code == 200 and r.mimetype == "image/png" and r.data == png
         assert app.test_client().get("/plugins/atlas/api/art/%d" % cid).status_code in (302, 403)
         view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
-        assert "/plugins/atlas/api/art/%d?v=" % cid in view and "> Windows</span>" in view
+        assert "/plugins/atlas/api/art/%d?v=" % cid in view and "> Windows Server 2019</span>" in view
         page = adm.get("/admin/challenges/%d" % cid).get_data(as_text=True)
         for pane in ("basics", "description", "machine", "access", "questions", "art"):
             assert 'data-lab-pane="%s"' % pane in page, pane
-        assert page.count("<form") >= 1 and 'name="os_label"' in page and 'value="Windows" selected' in page
+        assert page.count("<form") >= 1 and 'name="platform"' in page and 'value="Windows Server 2019"' in page and 'name="release_date"' in page
         assert adm.post("/plugins/atlas/admin/art/%d/delete" % cid, json={}).status_code == 200
         assert c.get("/plugins/atlas/api/art/%d" % cid).status_code == 404
 

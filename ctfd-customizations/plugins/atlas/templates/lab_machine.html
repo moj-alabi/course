@@ -18,15 +18,31 @@
 	<input type="hidden" name="template_vmid" id="lab-template-vmid" value="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}">
 	<input type="hidden" name="template_name" id="lab-template-name" value="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
 </div>
-<div class="form-group">
-	<label>Operating system<br>
-		<small class="form-text text-muted">Shown to users as Linux or Windows. Set from the template name when you pick a template.</small>
-	</label>
-	{% set lab_os = 'Windows' if challenge is defined and 'windows' in (challenge.os_label or '') | lower else 'Linux' %}
-	<select class="form-control" name="os_label" id="lab-os-label">
-		<option value="Linux" {% if lab_os == 'Linux' %}selected{% endif %}>Linux</option>
-		<option value="Windows" {% if lab_os == 'Windows' %}selected{% endif %}>Windows</option>
-	</select>
+{%- set lab_platform = (challenge.platform or challenge.os_label or '') if challenge is defined else '' -%}
+<div class="form-row">
+	<div class="form-group col-md-8">
+		<label for="lab-platform">System type and version<br>
+			<small class="form-text text-muted">What users work on, shown next to the challenge name. Pick from the list or type your own;
+			separate several with commas, e.g. <code>Ubuntu 22.04, Web application, SIEM (Wazuh 4.7)</code>.</small>
+		</label>
+		<input class="form-control" name="platform" id="lab-platform" list="lab-platform-list" maxlength="255" autocomplete="off"
+			value="{{ lab_platform }}" placeholder="e.g. Windows Server 2022, Active Directory">
+		<datalist id="lab-platform-list">
+			{% for p in ["Linux", "Ubuntu 22.04", "Ubuntu 24.04", "Debian 12", "Kali Linux", "CentOS / Rocky Linux", "Windows 10", "Windows 11",
+				"Windows Server 2019", "Windows Server 2022", "macOS", "Android", "iOS", "Web application", "API", "Active Directory",
+				"SIEM (Wazuh)", "SIEM (Splunk)", "SIEM (Elastic)", "IDS (Suricata)", "IDS (Snort)", "Network monitor (Zeek)",
+				"Firewall (pfSense)", "Firewall (Sophos)", "WAF (SafeLine)", "EDR / XDR", "SOC (managed)", "Email server", "Database",
+				"Docker", "Kubernetes", "Cloud (AWS)", "Cloud (Azure)", "Network device (Cisco)", "IoT device", "OT / ICS (SCADA)",
+				"Forensics image", "Malware sample", "Packet capture"] %}<option value="{{ p }}">{% endfor %}
+		</datalist>
+	</div>
+	<div class="form-group col-md-4">
+		<label for="lab-release-date">Release date<br>
+			<small class="form-text text-muted">Shown on the challenge. Leave empty to hide it.</small>
+		</label>
+		<input class="form-control" type="date" name="release_date" id="lab-release-date"
+			value="{{ challenge.release_date if challenge is defined and challenge.release_date else ('' if challenge is defined else atlas_today() if atlas_today is defined else '') }}">
+	</div>
 </div>
 <div class="form-row">
 	<div class="form-group col-md-6">

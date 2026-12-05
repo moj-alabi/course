@@ -19,17 +19,31 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.5
-
-* **Log stream** in the admin menu: every log and user action in one list (logins, registrations, flags,
-  answers, hints, challenges opened, ratings, writeups, awards, notifications and the system log), live, with
-  date, user, challenge, IP, level and text search, and CSV.
-* **Cleaner typography and a tidier menu**: one font size and weight for every menu item, grouped into Play,
-  Your account and Site.
-
+## What's new in 1.2.6
+* **Release date** on every lab challenge, shown on the machine details as "Released 5 Dec 2026".
+* **Tags and category beside the system type**: the machine details now show the category and topic tags next
+  to the system chips, and the extra "Challenge" label is gone.
+* **Any system type**: the Linux / Windows choice is replaced by a free text field with suggestions (Windows,
+  Linux distributions, SIEM, IDS, firewall, web application, API, database, Active Directory, cloud and more).
+  List several, separated by commas, e.g. `Splunk SIEM 9.2, Suricata IDS, Ubuntu 22.04`.
 ---
-
-## 1.2.5 (2026-12-05)
+## 1.2.6 (2026-12-05)
+* **Added** a **Release date** field (Admin > challenge > Machine tab). New challenges default to today.
+  Users see it on the machine details as "Released <date>". Leave it empty to hide it.
+* **Changed** the OS select into **System type and version**: free text with about 40 suggestions
+  (Windows Server and desktop versions, Ubuntu, Debian, Kali, CentOS, Rocky, Alpine, SIEM such as Splunk,
+  Wazuh, Elastic and Security Onion, IDS/IPS such as Suricata, Snort and Zeek, firewall and WAF, web
+  application, API, database, Active Directory, Docker, Kubernetes, cloud, IoT and ICS). Several entries can be
+  given, separated by commas; each one gets its own chip with a matching icon. At most 255 characters in
+  total and 60 per entry; `<`, `>` and `"` are refused.
+* **Changed** the machine details line: name, difficulty, then one chip per system entry; below it the
+  category, topic tags (`#tag`, the difficulty tag is not repeated) and the release date. The "Challenge"
+  label is removed. For lab challenges the theme no longer shows the tags again in the window header.
+* **Changed** existing challenges keep working: their old OS label is shown as the system type until you edit
+  it. The first system entry is still saved as the OS label for exports and older code.
+* **Fixed** the release date is checked: it must be a real date (YYYY-MM-DD).
+Upgrade: nothing to do. `setup-ubuntu.sh` adds the two new columns (`platform`, `release_date`) on start.
+## 1.2.5 (2026-12-05), commit `3933083`
 
 * **Added** Admin > **Log stream** (new item in the admin menu, `/plugins/atlas/admin/logs`):
   * One list, newest first, of: logins, visits and failed logins (with browser), registrations, flag

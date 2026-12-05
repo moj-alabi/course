@@ -1213,7 +1213,7 @@ def share_page(challenge_id):
     summary = ("Unlocks after earlier challenges in %s." % (get_config("ctf_name") or "this CTF")) if locked \
         else (_plain(chal.html) or "A %s challenge." % (chal.category or "CTF"))
     tags = [t.value for t in Tags.query.filter_by(challenge_id=chal.id).all()]
-    os_label = getattr(chal, "os_label", None) if chal.type == "atlas" else None
+    os_label = (getattr(chal, "platform", None) or getattr(chal, "os_label", None)) if chal.type == "atlas" else None
     points = qmod.points_for(chal)["total"] if chal.type == "atlas" else int(chal.value or 0)
     from .models import AtlasArt
     has_art = AtlasArt.query.get(chal.id) is not None
@@ -1283,6 +1283,17 @@ def _discord_hooks(state):
     app.jinja_env.globals["atlas_asset_url"] = asset_url
     app.jinja_env.globals["atlas_writeups_enabled"] = lambda: bool(cfg.get("writeups_enabled"))
     app.jinja_env.globals["atlas_timezone"] = lambda: cfg.get("display_timezone") or "UTC"
+    app.jinja_env.globals["atlas_today"] = lambda: service.utcnow().strftime("%Y-%m-%d")
+
+    def atlas_date(value):
+        """'2026-12-05' -> '5 Dec 2026' (empty or odd values come back as they are)."""
+        from datetime import datetime
+        try:
+            d = datetime.strptime(str(value), "%Y-%m-%d")
+        except ValueError:
+            return value or ""
+        return "%d %s %d" % (d.day, d.strftime("%b"), d.year)
+    app.jinja_env.globals["atlas_date"] = atlas_date
 
     static_prefixes = ("/themes/", "/plugins/atlas/assets/", "/files/", "/static/", "/plugins/atlas/v/")
 

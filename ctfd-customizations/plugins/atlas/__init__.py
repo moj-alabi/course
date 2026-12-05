@@ -2,7 +2,7 @@
 ATLAS (Automated Training Lab Allocation System): give each user their own LXC container or QEMU VM,
 cloned from a hypervisor template chosen on the challenge.
 """
-__version__ = "1.2.5"   # see ctfd-customizations/CHANGELOG.md
+__version__ = "1.2.6"   # see ctfd-customizations/CHANGELOG.md
 
 import contextlib
 import hashlib
@@ -54,6 +54,20 @@ def _validate(data, exc, creating):
         raise exc("Link type must be http, https or none.")
     if "service_path" in data and data["service_path"] not in (None, ""):
         data["service_path"] = clean_path(data["service_path"], exc)
+    if data.get("release_date"):
+        from datetime import datetime
+        try:
+            datetime.strptime(str(data["release_date"]).strip(), "%Y-%m-%d")
+        except ValueError:
+            raise exc("Release date must be a date like 2026-12-31.")
+        data["release_date"] = str(data["release_date"]).strip()
+    if data.get("platform"):
+        items = [p.strip() for p in str(data["platform"]).split(",") if p.strip()]
+        if len(", ".join(items)) > 255 or any(len(p) > 60 for p in items):
+            raise exc("System type: up to 255 characters in total, 60 per entry.")
+        if any(c in str(data["platform"]) for c in '<>"'):
+            raise exc("System type cannot contain < > or quotes.")
+        data["platform"] = ", ".join(items)
     for field, limit in (("service_label", 64), ("connection_hint", 500), ("os_label", 64),
                          ("template_name", 128), ("template_node", 64)):
         if field in data and data[field] and len(str(data[field])) > limit:
@@ -61,9 +75,19 @@ def _validate(data, exc, creating):
 
 
 def _store_clean(challenge, data):
-    """Save the normalised path (e.g. 'DVWA' -> '/DVWA') after CTF stored the raw form."""
+    """Save the normalised values (path '/DVWA', tidy system list) after CTF stored the raw form."""
+    changed = False
     if "service_path" in data:
         challenge.service_path = data["service_path"] or ""
+        changed = True
+    if "platform" in data:
+        challenge.platform = data["platform"] or ""
+        challenge.os_label = (challenge.platform.split(",")[0].strip() if challenge.platform else challenge.os_label or "")[:64]
+        changed = True
+    if "release_date" in data:
+        challenge.release_date = data["release_date"] or ""
+        changed = True
+    if changed:
         db.session.commit()
     return challenge
 
@@ -130,6 +154,8 @@ class ProxmoxChallengeType(BaseChallenge):
             "service_label": challenge.service_label,
             "connection_hint": challenge.connection_hint,
             "os_label": challenge.os_label or "",
+            "platform": challenge.platform or "",
+            "release_date": challenge.release_date or "",
             "service_scheme": challenge.service_scheme or "",
             "service_path": challenge.service_path or "",
             "ttl_minutes": challenge.ttl_minutes,
@@ -219,7 +245,7 @@ def _add_missing_columns():
         "atlas_instances": {"marker": "VARCHAR(64)", "cooldown_until": "DATETIME",
                             "running_at": "DATETIME", "ended_at": "DATETIME"},
         "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)",
-                            "os_label": "VARCHAR(64)"},
+                            "os_label": "VARCHAR(64)", "platform": "VARCHAR(255)", "release_date": "VARCHAR(10)"},
     }
     insp = inspect(db.engine)
     for table, cols in wanted.items():

@@ -28,7 +28,8 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
     </hgroup>
   </div>
   <div class="currentChallengeMeta">
-    {% for label in info['labels'] %}
+    {#- lab challenges show their tags next to the system type instead -#}
+    {% for label in (info['labels'] if challenge.type != 'atlas' else []) %}
     <span class="chip" aria-label="Tag: {{ label }}">{{ label }}</span>
     {% endfor %}
     <div

@@ -4,10 +4,10 @@ CTFd.plugin.run(function () {
   if (!sel) return;
   var msg = document.getElementById("lab-template-msg");
   var saved = { vmid: sel.dataset.vmid, type: sel.dataset.type, node: sel.dataset.node, name: sel.dataset.name };
-  // Set "Operating system" (Linux or Windows) from the template name.
+  // Suggest a system type from the template name when the field is still empty.
   function guessOs(name) {
-    var box = document.getElementById("lab-os-label");
-    if (!box || !name) return;
+    var box = document.getElementById("lab-platform");
+    if (!box || !name || box.value.trim()) return;
     box.value = /win/i.test(name) ? "Windows" : "Linux";
   }
   function set(t) {

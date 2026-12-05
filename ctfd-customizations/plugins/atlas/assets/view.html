@@ -57,8 +57,30 @@
     {%- set lf_level.rank = (lf_levels.index(tl) + 1) if tl in lf_levels else ((lf_common.index(tl) // 2) + 1) -%}
   {%- endif -%}
 {%- endfor -%}
-{#- Only the family is shown to users: Linux or Windows -#}
-{%- set lf_os = 'Windows' if 'windows' in (challenge.os_label or '') | lower else 'Linux' -%}
+{#- System types (with versions) as given by the admin, e.g. "Ubuntu 22.04, Web application, SIEM (Wazuh)" -#}
+{%- set lf_platforms = [] -%}
+{%- for p in ((challenge.platform or challenge.os_label or '') | string).split(',') -%}{%- if p.strip() -%}{%- set _ = lf_platforms.append(p.strip()) -%}{%- endif -%}{%- endfor -%}
+{%- set lf_icons = [
+  (['windows'], 'mdi:microsoft-windows'), (['macos', 'mac os', 'osx'], 'mdi:apple'), (['android'], 'mdi:android'), (['ios', 'iphone'], 'mdi:apple-ios'),
+  (['siem', 'splunk', 'wazuh', 'elastic', 'elk', 'graylog', 'qradar', 'sentinel'], 'mdi:chart-timeline-variant-shimmer'),
+  (['ids', 'ips', 'suricata', 'snort', 'zeek', 'security onion'], 'mdi:shield-search'),
+  (['waf', 'firewall', 'pfsense', 'fortinet', 'fortigate', 'sophos', 'palo alto', 'opnsense'], 'mdi:wall-fire'),
+  (['edr', 'xdr', 'antivirus', 'defender', 'crowdstrike'], 'mdi:shield-check'), (['soc'], 'mdi:monitor-eye'),
+  (['active directory', 'domain', 'ldap'], 'mdi:account-group'), (['web', 'http', 'wordpress', 'cms'], 'mdi:web'), (['api', 'rest', 'graphql'], 'mdi:api'),
+  (['email', 'mail', 'exchange', 'smtp'], 'mdi:email-outline'), (['database', 'sql', 'mysql', 'postgres', 'mongo', 'redis'], 'mdi:database'),
+  (['docker', 'container'], 'mdi:docker'), (['kubernetes', 'k8s'], 'mdi:kubernetes'), (['cloud', 'aws', 'azure', 'gcp'], 'mdi:cloud-outline'),
+  (['network', 'router', 'switch', 'cisco', 'mikrotik', 'vpn'], 'mdi:router-network'), (['iot'], 'mdi:chip'), (['ot', 'ics', 'scada', 'plc'], 'mdi:factory'),
+  (['forensic', 'image', 'memory'], 'mdi:magnify-scan'), (['malware', 'sample'], 'mdi:bug-outline'), (['pcap', 'packet', 'capture'], 'mdi:lan-pending'),
+  (['linux', 'ubuntu', 'debian', 'kali', 'centos', 'rocky', 'fedora', 'arch', 'alpine', 'parrot'], 'mdi:linux')] -%}
+{%- macro lf_icon(name) -%}
+  {%- set n = name | lower -%}{%- set hit = namespace(icon='mdi:server') -%}
+  {%- for words, icon in lf_icons -%}{%- if hit.icon == 'mdi:server' -%}{%- for w in words -%}
+    {%- if (' ' in w and w in n) or w in n.replace('(', ' ').replace(')', ' ').replace('/', ' ').replace(',', ' ').split() or n.startswith(w) -%}{%- set hit.icon = icon -%}{%- endif -%}
+  {%- endfor -%}{%- endif -%}{%- endfor -%}{{ hit.icon }}
+{%- endmacro -%}
+{%- set lf_topics = [] -%}
+{%- for t in (tags or []) -%}{%- if (t | string).lower() != (lf_level.name | string).lower() -%}{%- set _ = lf_topics.append(t) -%}{%- endif -%}{%- endfor -%}
+{%- set lf_os = 'Windows' if lf_platforms and 'windows' in lf_platforms[0] | lower else 'Linux' -%}
 {%- set lf_art = atlas_art_version(challenge.id) if atlas_art_version is defined else 0 -%}
 {%- set lf_conn = atlas_connect() if atlas_connect is defined else {} -%}
 <div class="lf-sticky">
@@ -68,12 +90,16 @@
     {% else %}<iconify-icon icon="{{ 'mdi:microsoft-windows' if lf_os == 'Windows' else 'mdi:console' }}"></iconify-icon>{% endif %}
   </div>
   <div class="lab-ident-text">
-    <span class="lab-ident-label">Challenge</span>
     <div class="lab-ident-line">
       <strong class="lab-ident-name">{{ challenge.name }}</strong>
       {% if lf_level.name %}<span class="lab-chip lab-level lab-level-{{ lf_level.rank }}" title="Difficulty">{{ lf_level.name | upper }}</span>{% endif %}
-      <span class="lab-chip lab-os" title="Operating system">
-        <iconify-icon icon="{{ 'mdi:microsoft-windows' if lf_os == 'Windows' else 'mdi:linux' }}" aria-hidden="true"></iconify-icon> {{ lf_os }}</span>
+      {% for p in lf_platforms %}<span class="lab-chip lab-os" title="System"><iconify-icon icon="{{ lf_icon(p) }}" aria-hidden="true"></iconify-icon> {{ p }}</span>{% endfor %}
+    </div>
+    <div class="lab-ident-meta">
+      {% if challenge.category %}<span class="lab-chip lab-cat" title="Category"><iconify-icon icon="mdi:folder-outline" aria-hidden="true"></iconify-icon> {{ challenge.category }}</span>{% endif %}
+      {% for t in lf_topics %}<span class="lab-chip lab-topic" title="Topic">#{{ t }}</span>{% endfor %}
+      {% if challenge.release_date %}<span class="lab-chip lab-release" title="Release date">
+        <iconify-icon icon="mdi:calendar-check" aria-hidden="true"></iconify-icon> Released <time datetime="{{ challenge.release_date }}">{{ atlas_date(challenge.release_date) if atlas_date is defined else challenge.release_date }}</time></span>{% endif %}
     </div>
   </div>
 </div>
@@ -259,12 +285,16 @@
   .lab-art img{width:100%;height:100%;object-fit:cover;display:block}
   .lab-art-default{display:flex;align-items:center;justify-content:center;color:#fff;font-size:1.9rem;
     background:linear-gradient(135deg,#001253 0%,#3e609c 55%,#ec672c 120%)}
-  .lab-ident-label,.lab-target-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
+  .lab-target-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
   .lab-ident-name{font-size:1.05rem}
   .lab-chip{display:inline-flex;align-items:center;gap:.25rem;padding:.12rem .55rem;border-radius:1rem;font-size:.75rem;font-weight:700;line-height:1.3}
   .lab-level{color:#fff;background:#3e609c}
   .lab-level-1{background:#2e9e5b}.lab-level-2{background:#d9a400}.lab-level-3{background:#ec672c}.lab-level-4{background:#e5484d}.lab-level-5{background:#7c2d92}
   .lab-os{background:#eef1f8;color:#1d2a5b;border:1px solid #d9ddeb}
+  .lab-ident-meta{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;margin-top:.15rem}
+  .lab-cat{background:#fff3ec;color:#a8460f;border:1px solid #f6d3bf}
+  .lab-topic{background:transparent;color:#4b5a86;border:1px solid #d9ddeb;font-weight:600}
+  .lab-release{background:transparent;color:#2e7d4f;border:1px solid #cfe9da;font-weight:600}
   .lab-ip{font-family:"Recursive","Rec Mono Casual",Menlo,Consolas,monospace;font-size:1.25rem;font-weight:800;letter-spacing:.02em;color:#001253;margin-right:.2rem}
   .lab-connect{margin:.45rem .75rem 0;font-size:.88rem}
   .lab-connect summary{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;cursor:pointer;list-style:none}

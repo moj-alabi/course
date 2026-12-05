@@ -118,7 +118,9 @@ round. The main steps:
 
 ### Challenges
 
-* **Lab challenges** show an identity line (challenge picture, name, difficulty, Linux or Windows) and a
+* **Lab challenges** show an identity line: the challenge picture, name, difficulty and one chip per system
+  type (for example *Splunk SIEM 9.2*, *Suricata IDS*, *Ubuntu 22.04*, each with a matching icon), and below
+  it the category, the topic tags (`#tag`) and the release date ("Released 5 Dec 2026"). Then a
   **Start machine** button. While the machine boots there is a spinner and a timer. When it is ready:
   **TARGET IP ADDRESS** in large type, the service and port, a clickable link for web labs, **Copy**, the time
   left, **Extend** and **Stop**.
@@ -235,7 +237,7 @@ by every logged-in user. Reviews use the platform's own ratings setting (Admin >
 ### 4.2 Creating a lab challenge
 
 Admin > Challenges > Create > **atlas**. The editor has tabs: **Basics**, **Description**, **Lab machine**
-(template, operating system, lifetime, extensions), **Access** (port, label, web path, connection
+(template, system type and version, release date, lifetime, extensions), **Access** (port, label, web path, connection
 instructions with `{ip}`, `{port}`, `{url}`), **Questions** and **Art**. Add the final flag as usual and make the
 challenge visible.
 
@@ -293,7 +295,7 @@ All in CTFd's database, in tables starting with `atlas_`:
 
 | Table | Holds |
 |---|---|
-| `atlas_challenge` | Lab settings per challenge (template, lifetime, port, operating system, ...) |
+| `atlas_challenge` | Lab settings per challenge (template, lifetime, port, system type `platform`, `release_date`, ...) |
 | `atlas_instances` | Every machine: owner, VM ID, address, status, start/running/end times, waiting period |
 | `atlas_events` | The event log |
 | `atlas_questions`, `atlas_answers`, `atlas_hint_links` | Questions, every answer given, hints attached to questions |
