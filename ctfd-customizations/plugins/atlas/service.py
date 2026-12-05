@@ -2,16 +2,16 @@
 Instance lifecycle: start (clone + boot + find IP), stop (stop + destroy),
 renew, admin edits, expiry reaper and orphan cleanup.
 
-DELETION SAFETY. The pool may hold machines CTFd did not create, so a guest is only
+DELETION SAFETY. The pool may hold machines CTF did not create, so a guest is only
 ever stopped/deleted through destroy_exact(), which re-reads it from the hypervisor and
-refuses unless ALL of these match what CTFd recorded when it created the clone:
+refuses unless ALL of these match what CTF recorded when it created the clone:
   * the VM ID
   * the exact name
   * the node
   * the configured pool
   * it is not a template
   * its description contains "ctfd-instance: <marker>", a random ID generated for
-    that one clone and stored in CTFd's database
+    that one clone and stored in CTF's database
 If anything differs, nothing is touched and the record is flagged "attention" for an admin.
 """
 import logging
@@ -94,7 +94,7 @@ def clear_cooldown(account_id, challenge_id):
 
 
 class SafetyRefusal(ProxmoxError):
-    """The guest in the hypervisor is not provably the one CTFd created. Nothing was touched."""
+    """The guest in the hypervisor is not provably the one CTF created. Nothing was touched."""
 
 
 def make_key(account_id, challenge_id):
@@ -169,11 +169,11 @@ def serialize(inst, challenge, admin=False):
 # --------------------------------------------------------------------------
 def verify_exact(client, vmid, name, marker, node=None):
     """
-    Return the guest dict if the hypervisor VM `vmid` is provably the clone CTFd made,
+    Return the guest dict if the hypervisor VM `vmid` is provably the clone CTF made,
     None if no guest with that ID exists, or raise SafetyRefusal explaining the mismatch.
     """
     if not vmid or not name or not marker:
-        raise SafetyRefusal("CTFd has no complete record of this machine (VM ID, name and "
+        raise SafetyRefusal("CTF has no complete record of this machine (VM ID, name and "
                             "instance ID are all required), so it will not delete anything.")
     guest = client.get_guest(vmid)
     if guest is None:
@@ -184,14 +184,14 @@ def verify_exact(client, vmid, name, marker, node=None):
     if not settings.pool or guest.get("pool") != settings.pool:
         why.append("it is in pool %r, not %r" % (guest.get("pool"), settings.pool))
     if guest.get("name") != name:
-        why.append("its name is %r, CTFd created %r" % (guest.get("name"), name))
+        why.append("its name is %r, CTF created %r" % (guest.get("name"), name))
     if node and guest.get("node") != node:
-        why.append("it is on node %r, CTFd created it on %r" % (guest.get("node"), node))
+        why.append("it is on node %r, CTF created it on %r" % (guest.get("node"), node))
     if not why:
         desc = (client.get_guest_config(guest["type"], guest["node"], vmid) or {}).get("description") or ""
         found = MARKER_RE.findall(desc)
         if marker not in found:
-            why.append("its description does not carry this machine's CTFd instance ID")
+            why.append("its description does not carry this machine's CTF instance ID")
     if why:
         raise SafetyRefusal("Refusing to touch VM %s: %s." % (vmid, "; ".join(why)))
     return guest
@@ -425,7 +425,7 @@ def destroy_instance(instance_id, final_status="stopped"):
         inst.cooldown_until = None   # not the student's doing: they may start a new machine now
         inst.error = str(exc)[:900]
         db.session.commit()
-        events.record("delete_refused", "Did not delete VM %s: the hypervisor no longer matches what CTFd created" % inst.vmid,
+        events.record("delete_refused", "Did not delete VM %s: the hypervisor no longer matches what CTF created" % inst.vmid,
                       level="error", inst=inst, detail=str(exc))
     except Exception as exc:  # noqa: BLE001 - e.g. Hypervisor unreachable; reaper retries
         db.session.rollback()
@@ -481,14 +481,14 @@ def admin_edit(inst, minutes_left=None, reset_extensions=False):
 
 
 def forget_instance(inst):
-    """Admin: drop CTFd's record only. The hypervisor is not touched."""
+    """Admin: drop CTF's record only. The hypervisor is not touched."""
     if inst.status in ("provisioning",):
         raise InstanceStateError("Wait until the machine has finished starting.")
     inst.status = "forgotten"
     inst.active_key = None
-    inst.error = ((inst.error or "") + " | removed from CTFd by an admin; hypervisor untouched").strip(" |")[:900]
+    inst.error = ((inst.error or "") + " | removed from CTF by an admin; hypervisor untouched").strip(" |")[:900]
     db.session.commit()
-    events.record("forgotten", "Record removed from CTFd by an admin; VM %s in the hypervisor was not touched" % inst.vmid,
+    events.record("forgotten", "Record removed from CTF by an admin; VM %s in the hypervisor was not touched" % inst.vmid,
                   level="warning", inst=inst)
 
 
@@ -547,7 +547,7 @@ _last_prune = 0.0
 # Live view and orphans
 # --------------------------------------------------------------------------
 def live_state(instances):
-    """Compare CTFd's records with the hypervisor in one listing call. vmid -> short status text."""
+    """Compare CTF's records with the hypervisor in one listing call. vmid -> short status text."""
     try:
         guests = {g["vmid"]: g for g in get_client().list_guests()}
     except Exception as exc:  # noqa: BLE001
@@ -568,8 +568,8 @@ def live_state(instances):
 
 def find_orphans():
     """
-    Guests in the pool that carry a CTFd instance ID which CTFd no longer tracks as live.
-    Guests without a CTFd instance ID (everything else in the pool) are never listed.
+    Guests in the pool that carry a CTF instance ID which CTF no longer tracks as live.
+    Guests without a CTF instance ID (everything else in the pool) are never listed.
     """
     if not settings.pool:
         raise ProxmoxError("Pick a pool first")
@@ -603,7 +603,7 @@ def delete_orphans(selected):
         try:
             vmid, name, marker, node = int(item["vmid"]), str(item["name"]), str(item["marker"]), str(item["node"])
             if marker in live:
-                raise SafetyRefusal("VM %s belongs to a machine CTFd is still tracking" % vmid)
+                raise SafetyRefusal("VM %s belongs to a machine CTF is still tracking" % vmid)
             destroy_exact(client, vmid, name, marker, node)
             entry["deleted"] = True
             events.record("orphan_deleted", "Deleted leftover VM %s '%s' on %s" % (vmid, name, node),

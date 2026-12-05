@@ -197,7 +197,7 @@ def admin_console():
 @bp.route("/admin/brand.js", methods=["GET"])
 @admins_only
 def admin_brand_js():
-    """Replaces the hard-coded "CTFd" in the admin top bar with "<event name> Admin"."""
+    """Replaces the hard-coded "CTF" in the admin top bar with "<event name> Admin"."""
     import json
     from flask import Response
     from CTFd.utils import get_config
@@ -353,10 +353,10 @@ def admin_edit(instance_id):
 @bp.route("/admin/instances/<int:instance_id>/forget", methods=["POST"])
 @admins_only
 def admin_forget(instance_id):
-    """Drop CTFd's record without touching the hypervisor (for machines already removed by hand)."""
+    """Drop CTF's record without touching the hypervisor (for machines already removed by hand)."""
     inst = ProxmoxInstance.query.get_or_404(instance_id)
     if inst.status == "running":
-        return _error("Stop it instead. Removing a running machine from CTFd would leave it running in the hypervisor.", 409)
+        return _error("Stop it instead. Removing a running machine from CTF would leave it running in the hypervisor.", 409)
     try:
         service.forget_instance(inst)
     except service.InstanceStateError as exc:
@@ -764,7 +764,7 @@ def admin_question_order(challenge_id):
 
 
 # ----------------------------------------------------------------------------
-# Hint unlocks: CTFd deducts the points itself; record who unlocked what
+# Hint unlocks: CTF deducts the points itself; record who unlocked what
 # ----------------------------------------------------------------------------
 @bp.record_once
 def _show_total_points(state):
@@ -882,7 +882,7 @@ def _hint_logging(state):
                                   .order_by(Hints.id).all()].index(hint.id) + 1
                         events.record("hint_unlocked", "Hint %d unlocked (-%d points)" % (number, hint.cost or 0),
                                       challenge=chal, user=user)
-                        # CTFd names the deduction "Hint <global id>"; name it after the challenge instead
+                        # CTF names the deduction "Hint <global id>"; name it after the challenge instead
                         # so the profile shows where the points went.
                         from CTFd.models import Awards
                         award = (Awards.query.filter_by(user_id=user.id, name=hint.name)

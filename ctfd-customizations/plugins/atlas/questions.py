@@ -1,7 +1,7 @@
 """
 Questions inside an ATLAS challenge.
 
-* Each question has its own points, given (as a CTFd award, so the scoreboard counts it)
+* Each question has its own points, given (as a CTF award, so the scoreboard counts it)
   the first time a student / team answers it correctly. Unlimited attempts, no penalty.
 * The challenge's own flag still completes the challenge. Without it the challenge is not
   solved and the student keeps only the question points.
@@ -103,7 +103,7 @@ def points_for(challenge):
 # Hints that belong to a question
 # --------------------------------------------------------------------------
 def challenge_hints(challenge_id):
-    """The challenge's CTFd hints in the order CTFd numbers them (Hint 1, Hint 2, ...)."""
+    """The challenge's CTF hints in the order CTF numbers them (Hint 1, Hint 2, ...)."""
     from CTFd.models import Hints
     return Hints.query.filter_by(challenge_id=challenge_id).order_by(Hints.id).all()
 
@@ -142,7 +142,7 @@ def set_hints(q, hint_ids):
 
 
 def hints_for_player(challenge_id, user):
-    """Per question (and None = general) the hints, numbered like CTFd, with unlock state."""
+    """Per question (and None = general) the hints, numbered like CTF, with unlock state."""
     from CTFd.models import Unlocks
     from CTFd.utils import get_config
     from CTFd.utils.modes import TEAMS_MODE

@@ -150,6 +150,15 @@ All CTFd admin pages use the full screen width and the theme's colours (navy bar
 peach table headers). This is one stylesheet, `plugins/atlas/assets/admin-theme.css`, added to every admin page;
 CTFd's own admin files are not changed, so CTFd updates keep working.
 
+### White label
+Pages never show the platform's own name. "Powered by …" reads **Powered by ShefLabs CTF**, the version
+number and the vendor's links (home page, docs icon) are removed, HTML comments naming it are dropped, and any
+other visible mention reads "CTF". The admin top bar shows "<event name> Admin". This is done by ATLAS
+(`plugins/atlas/branding.py` on the server, `assets/branding.js` for text added by scripts), not by editing the
+platform's files, so it keeps working after updating CTFd or rebuilding the server. Form fields and text areas
+are never changed, so what admins type is saved as typed. The platform's default home page text is not shown;
+write your own in Admin > Pages > index. (Browser developer tools can still show the platform's script names.)
+
 ### Who can see scores
 In **Admin > Config > Visibility** set **Score Visibility** and **Account Visibility** to **Private**. Then the
 scoreboard, player/team pages, their solves and the timeline graphs are only shown to people who are logged in;

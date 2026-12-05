@@ -1,7 +1,7 @@
 /*
  * Admin pages: full screen width and the sambisa look (orange, navy, soft peach).
- * Loaded on every CTFd admin page through register_admin_plugin_stylesheet, so CTFd's own
- * admin theme files stay untouched and updates of CTFd keep working.
+ * Loaded on every CTF admin page through register_admin_plugin_stylesheet, so CTF's own
+ * admin theme files stay untouched and updates of CTF keep working.
  */
 :root {
   --lab-orange: #ec672c;
@@ -108,5 +108,6 @@ a:hover { color: var(--lab-orange-dark); }
 footer.footer { background: transparent; }
 .table .thead-dark th, .table-dark, .table-dark > th, .table-dark > td { background-color: var(--lab-navy) !important; border-color: #293a5b !important; color: #fff; }
 .bg-dark { background-color: var(--lab-navy) !important; }
-/* The brand text is replaced by /plugins/atlas/admin/brand.js; hide CTFd's default until then. */
+/* The brand text is replaced by /plugins/atlas/admin/brand.js; hide CTF's default until then. */
 nav .navbar-brand:not(.lab-brand) { color: transparent !important; }
+[data-lab-hidden] { display: none !important; }

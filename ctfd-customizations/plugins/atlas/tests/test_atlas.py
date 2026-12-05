@@ -1325,3 +1325,40 @@ def test_hypervisor_env_names_and_admin_brand(app, monkeypatch):
         assert "/plugins/atlas/admin/brand.js" in admin.get("/admin/statistics").get_data(as_text=True)
         register_user(app)
         assert login_as_user(app).get("/plugins/atlas/admin/brand.js").status_code in (302, 403)
+
+
+def _visible(html):
+    import re
+    html = re.sub(r"<(script|style|textarea|pre|code)\b[\s\S]*?</\1\s*>", " ", html, flags=re.I)
+    attrs = " ".join(re.findall(r'(?:title|placeholder|alt|aria-label)="([^"]*)"', html))
+    return re.sub(r"<[^>]+>", " ", html) + " " + attrs
+
+
+def test_pages_never_name_the_platform(app):
+    import re
+    from CTFd.plugins.atlas.branding import rebrand
+    from CTFd.utils import set_config
+    assert rebrand('<p>Powered by CTFd</p><!-- CTFd --><script>window.CTFd.x()</script>'
+                   '<textarea>CTFd</textarea><a href="https://ctfd.io">x</a>') == \
+        '<p>Powered by ShefLabs CTF</p><script>window.CTFd.x()</script><textarea>CTFd</textarea><a href="/">x</a>'
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        set_config("ctf_name", "Shef Labs CTF")
+        register_user(app)
+        anon = app.test_client()
+        user = login_as_user(app)
+        admin = login_as_user(app, name="admin", password="password")
+        pages = [(anon, "/"), (anon, "/login"), (anon, "/register"), (user, "/challenges"), (user, "/scoreboard"),
+                 (user, "/user"), (admin, "/admin/statistics"), (admin, "/admin/config"), (admin, "/admin/challenges"),
+                 (admin, "/plugins/atlas/admin")]
+        for client, path in pages:
+            html = client.get(path, follow_redirects=True).get_data(as_text=True)
+            text = _visible(html)
+            assert "CTFd" not in text, (path, text[text.find("CTFd") - 80:text.find("CTFd") + 40])
+            assert "ctfd.io" not in text.lower() and not re.search(r'href="https?://[^"]*ctfd\.io', html), path
+            assert "Version 3." not in text, path
+        footer = admin.get("/admin/statistics").get_data(as_text=True)
+        assert "Powered by ShefLabs CTF" in footer
+        # an admin's saved text is never rewritten inside form fields
+        set_config("ctf_description", "Built on CTFd")
+        assert "Built on CTFd" in admin.get("/admin/config").get_data(as_text=True)

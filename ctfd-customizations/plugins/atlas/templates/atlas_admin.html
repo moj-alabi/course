@@ -4,7 +4,7 @@
 	<div class="container">
 		<h1>ATLAS</h1>
 		<p class="text-muted mb-0">Automated Training Lab Allocation System</p>
-		<p class="lead">Student machines on the hypervisor for CTFd challenges</p>
+		<p class="lead">Student machines on the hypervisor for CTF challenges</p>
 	</div>
 </div>
 <div class="container">
@@ -44,7 +44,7 @@
 							<label class="form-check-label" for="f-verify_tls">Verify the TLS certificate (recommended)</label>
 						</div>
 						<small class="form-text text-muted lab-src" data-for="verify_tls"></small>
-						<label for="f-ca_bundle" class="mt-2">CA bundle path on the CTFd server (optional)</label>
+						<label for="f-ca_bundle" class="mt-2">CA bundle path on the CTF server (optional)</label>
 						<input class="form-control" id="f-ca_bundle" data-field="ca_bundle" placeholder="/etc/ssl/certs/lab-ca.pem">
 						<small class="form-text text-muted lab-src" data-for="ca_bundle"></small>
 					</div>
@@ -167,7 +167,7 @@
 				<thead class="thead-light"><tr>
 					<th><input type="checkbox" id="m-all" title="Select all"></th>
 					<th>Started by</th><th>Challenge</th><th>Machine</th><th>IP</th>
-					<th>CTFd status</th><th>Hypervisor says</th><th>Started</th><th>Time left</th><th>Ext.</th><th style="width:1%"></th>
+					<th>CTF status</th><th>Hypervisor says</th><th>Started</th><th>Time left</th><th>Ext.</th><th style="width:1%"></th>
 				</tr></thead>
 				<tbody id="lab-rows"><tr><td colspan="11" class="p-3">Loading...</td></tr></tbody>
 			</table>
@@ -175,7 +175,7 @@
 		</div>
 		<div class="card-footer d-flex align-items-center" style="gap:.75rem">
 			<button class="btn btn-sm btn-danger" id="m-bulk" disabled>Delete selected</button>
-			<small class="text-muted">Deleting re-checks each machine in the hypervisor first: VM ID, exact name, node, pool and the CTFd instance ID in its description must all match, or nothing is touched. Refreshes every 10 seconds.</small>
+			<small class="text-muted">Deleting re-checks each machine in the hypervisor first: VM ID, exact name, node, pool and the CTF instance ID in its description must all match, or nothing is touched. Refreshes every 10 seconds.</small>
 		</div>
 	</div>
 
@@ -236,10 +236,10 @@
 	</div>
 
 	<div class="card mb-4">
-		<div class="card-header"><strong>Leftover CTFd machines</strong></div>
+		<div class="card-header"><strong>Leftover CTF machines</strong></div>
 		<div class="card-body">
-			<p class="text-muted mb-2">Lists machines in the pool that carry a CTFd instance ID but that CTFd no longer tracks
-			(for example after a crash). Other machines in the pool have no CTFd instance ID and are never listed.</p>
+			<p class="text-muted mb-2">Lists machines in the pool that carry a CTF instance ID but that CTF no longer tracks
+			(for example after a crash). Other machines in the pool have no CTF instance ID and are never listed.</p>
 			<button class="btn btn-secondary btn-sm" id="lab-scan">Scan</button>
 			<button class="btn btn-danger btn-sm" id="lab-delete" disabled>Delete selected leftovers</button>
 			<div id="lab-orphans" class="mt-3"></div>
@@ -363,7 +363,7 @@
 			if (i.status === "running") acts += '<button class="btn btn-sm btn-outline-primary mr-1" data-edit="' + i.id + '">Edit</button>';
 			if (active) acts += '<button class="btn btn-sm btn-outline-danger mr-1" data-del="' + i.id + '">Delete</button>';
 			if (i.cooldown_seconds > 0) acts += '<button class="btn btn-sm btn-outline-warning mr-1" data-uncool="' + i.id + '" title="Admin override: let them start a new machine for this challenge now">Allow restart (' + mins(i.cooldown_seconds) + ')</button>';
-			if (["attention", "failed", "stopping"].indexOf(i.status) >= 0) acts += '<button class="btn btn-sm btn-outline-secondary" data-forget="' + i.id + '" title="Remove the record from CTFd only. The hypervisor is not touched.">Remove from CTFd</button>';
+			if (["attention", "failed", "stopping"].indexOf(i.status) >= 0) acts += '<button class="btn btn-sm btn-outline-secondary" data-forget="' + i.id + '" title="Remove the record from CTF only. The hypervisor is not touched.">Remove from CTF</button>';
 			var row = "<tr" + (i.status === "attention" ? ' class="table-danger"' : "") + ">" +
 				"<td>" + (active ? '<input type="checkbox" data-sel="' + i.id + '"' + (selected[i.id] ? " checked" : "") + ">" : "") + "</td>" +
 				"<td>" + who + "</td><td>" + esc(i.challenge_name) + "</td><td>" + machine + "</td><td>" + esc(i.ip) + "</td>" +
@@ -444,7 +444,7 @@
 		}
 		if ((id = t.getAttribute("data-forget"))) {
 			var j = byId(id);
-			if (!confirm("Remove this record from CTFd only?\n\n" + (j && j.vmid ? vmLabel(j) + " is NOT touched in the hypervisor. Delete it there yourself if it still exists." : "The hypervisor is not touched."))) return;
+			if (!confirm("Remove this record from CTF only?\n\n" + (j && j.vmid ? vmLabel(j) + " is NOT touched in the hypervisor. Delete it there yourself if it still exists." : "The hypervisor is not touched."))) return;
 			call("POST", BASE + "instances/" + id + "/forget").then(function (r) { if (!r.success) alert(r.error); load(); });
 		}
 	});
@@ -528,8 +528,8 @@
 		call("POST", BASE + "orphans/scan").then(function (r) {
 			if (!r.success) { box.innerHTML = '<span class="text-danger">' + esc(r.error) + "</span>"; return; }
 			ORPHANS = r.orphans;
-			if (!ORPHANS.length) { box.textContent = "No leftover CTFd machines found."; document.getElementById("lab-delete").disabled = true; return; }
-			box.innerHTML = '<table class="table table-sm"><thead><tr><th></th><th>VM ID</th><th>Name</th><th>Node</th><th>Status</th><th>CTFd instance ID</th></tr></thead><tbody>' +
+			if (!ORPHANS.length) { box.textContent = "No leftover CTF machines found."; document.getElementById("lab-delete").disabled = true; return; }
+			box.innerHTML = '<table class="table table-sm"><thead><tr><th></th><th>VM ID</th><th>Name</th><th>Node</th><th>Status</th><th>CTF instance ID</th></tr></thead><tbody>' +
 				ORPHANS.map(function (o, n) { return '<tr><td><input type="checkbox" data-orph="' + n + '"></td><td><code>' + esc(o.vmid) + "</code></td><td>" + esc(o.name) + "</td><td>" + esc(o.node) + "</td><td>" + esc(o.status) + "</td><td><small><code>" + esc(o.marker) + "</code></small></td></tr>"; }).join("") + "</tbody></table>";
 			document.getElementById("lab-delete").disabled = false;
 		});

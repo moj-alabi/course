@@ -34,7 +34,7 @@ INT_RANGES = {
 
 
 def _validate(data, exc, creating):
-    """Check the plugin's own fields before CTFd writes them."""
+    """Check the plugin's own fields before CTF writes them."""
     if creating or "guest_type" in data:
         if data.get("guest_type") not in ("qemu", "lxc"):
             raise exc("Pick a hypervisor template (guest type must be qemu or lxc).")
@@ -59,7 +59,7 @@ def _validate(data, exc, creating):
 
 
 def _store_clean(challenge, data):
-    """Save the normalised path (e.g. 'DVWA' -> '/DVWA') after CTFd stored the raw form."""
+    """Save the normalised path (e.g. 'DVWA' -> '/DVWA') after CTF stored the raw form."""
     if "service_path" in data:
         challenge.service_path = data["service_path"] or ""
         db.session.commit()
@@ -237,5 +237,12 @@ def load(app):
     with open(os.path.join(os.path.dirname(__file__), "assets", "admin-theme.css"), "rb") as fh:
         css_version = hashlib.sha1(fh.read()).hexdigest()[:8]
     register_admin_plugin_stylesheet("/plugins/atlas/assets/admin-theme.css?v=" + css_version)
-    register_admin_plugin_script("/plugins/atlas/admin/brand.js")  # Automated Training Lab Allocation System
+    register_admin_plugin_script("/plugins/atlas/admin/brand.js")
+    # White-labelling: pages say "CTF" / "Powered by ShefLabs CTF", never the platform's own name.
+    from . import branding
+    branding.init_app(app)
+    with open(os.path.join(os.path.dirname(__file__), "assets", "branding.js"), "rb") as fh:
+        brand_version = hashlib.sha1(fh.read()).hexdigest()[:8]
+    register_plugin_script("/plugins/atlas/assets/branding.js?v=" + brand_version)
+    register_admin_plugin_script("/plugins/atlas/assets/branding.js?v=" + brand_version)  # Automated Training Lab Allocation System
     service.start_reaper(app)

@@ -4,10 +4,10 @@ Plugin settings.
 Each setting is read from, in order:
   1. the HYPERVISOR_* environment variable, if set (lets ops pin values; shown read-only in the panel).
      The older PROXMOX_* names are still accepted.
-  2. the value saved in Admin > ATLAS (CTFd's config table, keys "proxmox_<name>")
+  2. the value saved in Admin > ATLAS (CTF's config table, keys "proxmox_<name>")
   3. the default below
 
-The API token secret is stored encrypted (Fernet, key derived from CTFd's SECRET_KEY) and is
+The API token secret is stored encrypted (Fernet, key derived from CTF's SECRET_KEY) and is
 never sent back to the browser. If SECRET_KEY changes, re-enter the secret.
 """
 import base64
@@ -314,7 +314,7 @@ class Settings:
                 out.append("%s is not set." % label)
         if _db_raw("token_secret") and not env("TOKEN_SECRET") \
                 and self.token_secret is None:
-            out.append("The saved API token secret can no longer be read (CTFd's SECRET_KEY "
+            out.append("The saved API token secret can no longer be read (CTF's SECRET_KEY "
                        "changed?). Enter it again.")
         if self.vmid_min and self.vmid_max and self.vmid_min >= self.vmid_max:
             out.append("VM ID range: the minimum must be lower than the maximum.")

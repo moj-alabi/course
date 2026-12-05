@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from CTFd.models import Challenges, db
 
 ACTIVE_STATUSES = ("provisioning", "running", "stopping")
-# "attention": CTFd refused to delete because the hypervisor no longer matches what it created.
+# "attention": CTF refused to delete because the hypervisor no longer matches what it created.
 NEEDS_ADMIN_STATUSES = ("attention",)
 
 
@@ -148,14 +148,14 @@ class AtlasAnswer(db.Model):
     provided = db.Column(db.String(400))
     ip = db.Column(db.String(46))
     date = db.Column(db.DateTime, default=utcnow)
-    award_id = db.Column(db.Integer)                                 # the CTFd award for the points
+    award_id = db.Column(db.Integer)                                 # the CTF award for the points
     # "<question>:<account>" on the one correct answer that earned the points, NULL otherwise.
     # Unique, so the points can never be given twice, even for simultaneous submissions.
     solved_key = db.Column(db.String(64), unique=True, nullable=True)
 
 
 class AtlasHintLink(db.Model):
-    """Shows a CTFd hint inside one question instead of in the challenge header."""
+    """Shows a CTF hint inside one question instead of in the challenge header."""
     __tablename__ = "atlas_hint_links"
     hint_id = db.Column(db.Integer, db.ForeignKey("hints.id", ondelete="CASCADE"), primary_key=True)
     question_id = db.Column(db.Integer, db.ForeignKey("atlas_questions.id", ondelete="CASCADE"),
