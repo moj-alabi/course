@@ -250,11 +250,131 @@
     };
   }
 
+  /* ---------------- challenge page tabs: reviews, writeups, activity; favorite heart ---------------- */
+  function when(iso) {
+    if (!iso) return "";
+    var d = new Date(iso), s = (Date.now() - d.getTime()) / 1000;
+    if (s < 90) return "just now";
+    if (s < 5400) return Math.round(s / 60) + " min ago";
+    if (s < 86400) return Math.round(s / 3600) + " h ago";
+    if (s < 86400 * 14) return Math.round(s / 86400) + " days ago";
+    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+
+  function reviewsComponent(cid) {
+    return {
+      data: null, loading: false, loaded: false, value: 0, review: "", busy: false, message: "", when: when,
+      load: function () {
+        if (this.loaded) return; this.loaded = true;
+        var self = this; self.loading = true;
+        api("GET", "challenge/" + cid + "/reviews").then(function (r) {
+          self.loading = false;
+          if (!r.success) { self.loaded = false; return; }
+          self.data = r;
+          if (r.mine) { self.value = r.mine.value; self.review = r.mine.review; }
+        });
+      },
+      save: function () {
+        var self = this; self.busy = true; self.message = "";
+        fetch("/api/v1/challenges/" + cid + "/ratings", { method: "PUT", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "CSRF-Token": csrf() }, body: JSON.stringify({ value: self.value, review: self.review }) })
+          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            self.busy = false;
+            if (!r.success) { self.message = (r.errors && Object.values(r.errors)[0]) || "Could not save."; return; }
+            self.message = "Thanks! Saved."; self.loaded = false; self.load();
+          });
+      }
+    };
+  }
+
+  function writeupsComponent(cid) {
+    return {
+      data: null, loading: false, loaded: false, editing: false, busy: false, error: "", when: when,
+      form: { id: null, title: "", body: "", link: "", official: false },
+      load: function (force) {
+        if (this.loaded && !force) return; this.loaded = true;
+        var self = this; self.loading = true;
+        api("GET", "challenge/" + cid + "/writeups").then(function (r) {
+          self.loading = false;
+          if (!r.success) { self.loaded = false; return; }
+          (r.writeups || []).forEach(function (w, i) { w.open = w.official || i === 0 || w.mine; });
+          self.data = r;
+        });
+      },
+      start: function () { this.form = { id: null, title: "", body: "", link: "", official: !!(this.data && this.data.admin) }; this.error = ""; this.editing = true; },
+      edit: function (w) { this.form = { id: w.id, title: w.title, body: w.body || "", link: w.link || "", official: w.official }; this.error = ""; this.editing = true; },
+      save: function () {
+        var self = this; self.busy = true; self.error = "";
+        api("POST", "challenge/" + cid + "/writeups" + (self.form.id ? "/" + self.form.id : ""), self.form).then(function (r) {
+          self.busy = false;
+          if (!r.success) { self.error = r.error || "Could not save."; return; }
+          self.editing = false; self.load(true);
+        });
+      },
+      remove: function (w) {
+        if (!confirm("Delete the writeup \"" + w.title + "\"?")) return;
+        var self = this;
+        api("POST", "writeups/" + w.id + "/delete", {}).then(function () { self.load(true); });
+      },
+      status: function (w, st) {
+        var self = this, note = st === "rejected" ? (prompt("Why is it not accepted? (shown to the author)") || "") : "";
+        fetch("/plugins/atlas/admin/writeups/" + w.id + "/status", { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "CSRF-Token": csrf() }, body: JSON.stringify({ status: st, note: note }) })
+          .then(function () { self.load(true); });
+      }
+    };
+  }
+
+  function activityComponent(cid) {
+    return {
+      data: null, loading: false, loaded: false, view: "mine", when: when,
+      load: function () {
+        if (this.loaded) return; this.loaded = true;
+        var self = this; self.loading = true;
+        api("GET", "challenge/" + cid + "/activity").then(function (r) { self.loading = false; if (r.success) self.data = r; else self.loaded = false; });
+      }
+    };
+  }
+
+  var favCache = null;
+  function favorites() {
+    if (!favCache) favCache = api("GET", "favorites").then(function (r) { return r.success ? r.favorites.map(function (f) { return f.id; }) : []; });
+    return favCache;
+  }
+  function favoriteComponent(cid) {
+    return {
+      on: false, busy: false,
+      init: function () { var self = this; favorites().then(function (ids) { self.on = ids.indexOf(cid) >= 0; }); },
+      toggle: function () {
+        var self = this; self.busy = true;
+        api("POST", "favorites/" + cid, {}).then(function (r) {
+          self.busy = false;
+          if (r.success) { self.on = r.favorite; favCache = null; }
+        });
+      }
+    };
+  }
+
+  function favoritesListComponent() {
+    return {
+      rows: null,
+      init: function () { var self = this; api("GET", "favorites").then(function (r) { self.rows = r.success ? r.favorites : []; }); },
+      unfav: function (f) { var self = this; api("POST", "favorites/" + f.id, {}).then(function () { self.rows = self.rows.filter(function (x) { return x.id !== f.id; }); favCache = null; }); },
+      link: function (f) { return "/challenges#" + encodeURIComponent(f.name + "-" + f.id); }
+    };
+  }
+
   function register() {
     Alpine.data("labMachine", component);
     Alpine.data("atlasQuestions", questionsComponent);
     Alpine.data("atlasProgress", progressComponent);
     Alpine.data("atlasTracker", trackerComponent);
+    Alpine.data("atlasReviews", reviewsComponent);
+    Alpine.data("atlasWriteups", writeupsComponent);
+    Alpine.data("atlasActivity", activityComponent);
+    Alpine.data("atlasFavorite", favoriteComponent);
+    Alpine.data("atlasFavoritesList", favoritesListComponent);
   }
   if (window.Alpine) register(); else document.addEventListener("alpine:init", register);
 })();

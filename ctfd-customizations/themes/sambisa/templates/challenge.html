@@ -1,3 +1,4 @@
+{% from "plugins/atlas/templates/challenge_tabs.html" import tabs_open, tabs_close %}
 {%- set info = {"labels": [], "difficulty": 1} -%}
 {%- set difficultyMapping = {
 Configs.theme_settings["tag_difficulty_1"]: 1,
@@ -41,6 +42,16 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
       {% endfor %}
     </div>
     {%- set share = atlas_share_url(challenge) if atlas_share_url is defined else None -%}
+    {% if atlas_share_url is defined %}
+    <button type="button" class="atlasFav" x-data="atlasFavorite({{ challenge.id }})" @click="toggle()" :disabled="busy" :class="{ 'on': on }"
+            :title="on ? 'Remove from your favorites' : 'Add to your favorites (listed on your profile)'" :aria-pressed="on" aria-label="Favorite">
+      <iconify-icon :icon="on ? 'mdi:heart' : 'mdi:heart-outline'" inline></iconify-icon>
+    </button>
+    <style>
+      .atlasFav { margin-left: auto; border: 0; background: transparent; font-size: 1.35rem; line-height: 1; color: #e5484d; cursor: pointer; padding: .1rem .3rem; }
+      .atlasFav:hover { transform: scale(1.15); } .atlasFav + .atlasShare { margin-left: .2rem; }
+    </style>
+    {% endif %}
     {% if share %}
     {%- set u = share | urlencode -%}
     {%- set tx = ("Can you solve \"" ~ challenge.name ~ "\"? Try it here:") | urlencode -%}
@@ -57,7 +68,7 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
       </div>
     </details>
     <style>
-      .atlasShare { position: relative; margin-left: auto; }
+      .atlasShare { position: relative; margin-left: auto; } .atlasFav ~ .atlasShare { margin-left: .2rem; }
       .atlasShareBtn { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; font-weight: 700;
         padding: .25rem .7rem; border-radius: 1rem; background: #001253; color: #fff; user-select: none; }
       .atlasShareBtn::-webkit-details-marker { display: none; }
@@ -70,6 +81,8 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
     </style>
     {% endif %}
   </div>
+  {%- set lf_own_tabs = challenge.type != 'atlas' -%}
+  {% if lf_own_tabs %}{{ tabs_open(challenge) }}{% endif %}
   <div class="challenge-desc">{% block description %}{{ challenge.html }}{% endblock %}</div>
 
   {% if challenge.connection_info %}
@@ -137,6 +150,7 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
     <span>{{ gettext('%(attempts)s/%(max)s attempt', attempts=attempts, max=max_attempts) }}</span>
   </div>
   {% endif %}
+  {% if lf_own_tabs %}{{ tabs_close(challenge) }}{% endif %}
 
   <div class="filler"></div>
 

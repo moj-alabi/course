@@ -139,6 +139,32 @@
     };
     render();
   }
+  /* A row of filters. fields: any of from, to, user, challenge, ip, kind. Calls onChange(querystring, values). */
+  function filterBar(el, fields, onChange, extra) {
+    var labels = { from: "From", to: "To", user: "User", challenge: "Challenge", ip: "IP address", kind: "What" };
+    el.innerHTML = '<div class="atlasFilters">' + fields.map(function (f) {
+      if (f === "from" || f === "to") return '<label><span>' + labels[f] + '</span><input type="date" class="form-control form-control-sm" data-f="' + f + '"></label>';
+      if (f === "kind") return '<label><span>' + labels[f] + '</span><select class="form-control form-control-sm" data-f="kind"><option value="">Everything</option>' +
+        (extra && extra.kinds || []).map(function (k) { return '<option value="' + k[0] + '">' + esc(k[1]) + "</option>"; }).join("") + "</select></label>";
+      var ph = { user: "name", challenge: "name", ip: "e.g. 102.89." }[f];
+      return '<label><span>' + labels[f] + '</span><input class="form-control form-control-sm" data-f="' + f + '" placeholder="' + ph + '"></label>';
+    }).join("") + '<button type="button" class="btn btn-sm btn-outline-secondary" data-f-clear>Clear</button></div>';
+    var timer = null;
+    function fire() {
+      var v = {}, qs = [];
+      el.querySelectorAll("[data-f]").forEach(function (i) { v[i.getAttribute("data-f")] = i.value.trim(); if (i.value.trim()) qs.push(i.getAttribute("data-f") + "=" + encodeURIComponent(i.value.trim())); });
+      onChange(qs.join("&"), v);
+    }
+    el.addEventListener("input", function (e) { if (e.target.matches("input:not([type=date])")) { clearTimeout(timer); timer = setTimeout(fire, 300); } });
+    el.addEventListener("change", function (e) { if (e.target.matches("[type=date], select")) fire(); });
+    el.querySelector("[data-f-clear]").onclick = function () { el.querySelectorAll("[data-f]").forEach(function (i) { i.value = ""; }); fire(); };
+  }
+  function inRange(iso, v) {           // v.from / v.to are YYYY-MM-DD (UTC days, both included)
+    if (!v.from && !v.to) return true;
+    var d = (iso || "").slice(0, 10);
+    if (!d) return false;
+    return (!v.from || d >= v.from) && (!v.to || d <= v.to);
+  }
   function lookupLink(kind, value, label) {
     return '<a href="#lookup" class="atlasLookup" data-' + kind + '="' + esc(value) + '" title="Open in User lookup">' + (label || esc(value)) + "</a>";
   }
@@ -202,7 +228,9 @@
         if (kind === "print") { document.body.classList.add("atlasPrinting"); window.print(); setTimeout(function () { document.body.classList.remove("atlasPrinting"); }, 500); return; }
         var secs = opts.exportFor[current];
         if (!secs) { alert("This tab has no export. Use Print, or the CSV button on each table."); return; }
-        location.href = API + "reports/download?format=" + kind + "&period=all&name=" + encodeURIComponent((tabs.filter(function (t) { return t.id === current; })[0] || { label: firstLabel }).label.replace(/&amp;/g, "and").replace(/<[^>]+>/g, "")) + "&sections=" + secs.join(",");
+        var fb = (panes[current] || document).querySelector(".atlasFilters"), extraQs = "";
+        if (fb) fb.querySelectorAll('[data-f="from"],[data-f="to"]').forEach(function (i) { if (i.value) extraQs += "&" + i.getAttribute("data-f") + "=" + i.value; });
+        location.href = API + "reports/download?format=" + kind + extraQs + "&period=all&name=" + encodeURIComponent((tabs.filter(function (t) { return t.id === current; })[0] || { label: firstLabel }).label.replace(/&amp;/g, "and").replace(/<[^>]+>/g, "")) + "&sections=" + secs.join(",");
         return;
       }
       var a = e.target.closest("[data-tab]"); if (!a) return;
@@ -229,8 +257,11 @@
         ['', 'correct', 'incorrect'].map(function (t) { return '<button type="button" class="btn btn-sm btn-outline-primary" data-type="' + t + '">' + (t ? t.charAt(0).toUpperCase() + t.slice(1) : "All") + ' <span class="badge badge-light" data-count="' + (t || "all") + '"></span></button>'; }).join("") +
         '</div><input class="form-control form-control-sm" id="atlasQSearch" placeholder="Search user, challenge, question, answer or IP" style="max-width:380px">' +
         '<a class="btn btn-sm btn-outline-secondary ml-auto" id="atlasQCsv" href="#">Download CSV</a></div></div>' +
+        '<div id="atlasQFilters"></div>' +
         '<p class="small text-muted">Answers to questions inside ATLAS challenges. Final flags are in the first tab. Points are shown for the answer that earned them.</p>' +
         '<div id="atlasQTable"></div><nav id="atlasQPages" class="mt-2"></nav>';
+      state.filters = "";
+      filterBar(pane.querySelector("#atlasQFilters"), ["from", "to", "user", "challenge", "ip"], function (qs) { state.filters = qs; state.page = 1; load(); });
       var timer = null;
       pane.querySelector("#atlasQSearch").addEventListener("input", function (e) {
         clearTimeout(timer); timer = setTimeout(function () { state.q = e.target.value; state.page = 1; load(); }, 300);
@@ -242,7 +273,7 @@
         var b = e.target.closest("[data-page]"); if (!b) return; e.preventDefault(); state.page = +b.getAttribute("data-page"); load();
       });
       function load() {
-        var qs = "type=" + encodeURIComponent(state.type) + "&q=" + encodeURIComponent(state.q);
+        var qs = "type=" + encodeURIComponent(state.type) + "&q=" + encodeURIComponent(state.q) + (state.filters ? "&" + state.filters : "");
         pane.querySelector("#atlasQCsv").href = API + "question-submissions.csv?" + qs;
         pane.querySelectorAll("#atlasQType [data-type]").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-type") === state.type); });
         get(API + "question-submissions?" + qs + "&page=" + state.page).then(function (d) {
@@ -446,6 +477,8 @@
         '<button class="btn btn-outline-primary" data-view="ips">By address</button></div>' +
         '<input class="form-control form-control-sm" id="atlasIpQ" placeholder="Filter: user, IP, city or country" style="max-width:300px">' +
         '<select class="form-control form-control-sm" id="atlasIpCountry" style="max-width:220px"><option value="">All countries</option></select>' +
+        '<label class="mb-0 small">Last seen from <input type="date" class="form-control form-control-sm d-inline-block" id="atlasIpFrom" style="width:auto"></label>' +
+        '<label class="mb-0 small">to <input type="date" class="form-control form-control-sm d-inline-block" id="atlasIpTo" style="width:auto"></label>' +
         '<label class="mb-0 small"><input type="checkbox" id="atlasIpShared"> Shared addresses only</label>' +
         '<label class="mb-0 small"><input type="checkbox" id="atlasIpPrivate"> Hide private addresses</label>' +
         '<small class="text-muted ml-auto">Click a column to sort. Click a user or address to see everything they did.</small></div>' +
@@ -455,10 +488,12 @@
         if (!data) return;
         var q = pane.querySelector("#atlasIpQ").value.trim().toLowerCase(), ctry = pane.querySelector("#atlasIpCountry").value;
         var shared = pane.querySelector("#atlasIpShared").checked, hidePriv = pane.querySelector("#atlasIpPrivate").checked;
+        var dr = { from: pane.querySelector("#atlasIpFrom").value, to: pane.querySelector("#atlasIpTo").value };
         var body = pane.querySelector("#atlasIpBody");
         if (view === "ips") {
           var rows = data.rows.filter(function (r) {
             if (shared && (r.accounts.length < 2 || r.private)) return false;
+            if (!inRange(r.last, dr)) return false;
             if (hidePriv && r.private) return false;
             if (ctry && r.country !== ctry) return false;
             if (q && (r.ip + " " + (r.city || "") + " " + (r.country_name || "") + " " + r.accounts.map(function (a) { return a.name; }).join(" ")).toLowerCase().indexOf(q) < 0) return false;
@@ -479,6 +514,7 @@
           var byIp = {}; data.rows.forEach(function (r) { byIp[r.ip] = r; });
           var players = data.players.filter(function (p) {
             if (shared && !p.shared_with.length) return false;
+            if (!inRange(p.last, dr)) return false;
             if (ctry && p.countries.indexOf(ctry) < 0) return false;
             if (q && (p.name + " " + p.ips.join(" ") + " " + p.shared_with.map(function (a) { return a.name; }).join(" ")).toLowerCase().indexOf(q) < 0) return false;
             return true;
@@ -510,7 +546,7 @@
       });
       var timer = null;
       pane.querySelector("#atlasIpQ").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(draw, 200); });
-      ["#atlasIpCountry", "#atlasIpShared", "#atlasIpPrivate"].forEach(function (sel) { pane.querySelector(sel).addEventListener("change", draw); });
+      ["#atlasIpCountry", "#atlasIpShared", "#atlasIpPrivate", "#atlasIpFrom", "#atlasIpTo"].forEach(function (sel) { pane.querySelector(sel).addEventListener("change", draw); });
       pane.querySelector("#atlasIpView").addEventListener("click", function (e) {
         var b = e.target.closest("[data-view]"); if (!b) return; view = b.getAttribute("data-view");
         pane.querySelectorAll("#atlasIpView .btn").forEach(function (x) { x.classList.toggle("active", x === b); }); draw();
@@ -566,7 +602,8 @@
             section("Activity", '<div class="d-flex flex-wrap mb-2" style="gap:.4rem" id="atlasLkKinds">' +
               '<button class="btn btn-sm btn-outline-primary active" data-kind="">All (' + d.feed_total + ")</button>" +
               kinds.map(function (k) { return '<button class="btn btn-sm btn-outline-primary" data-kind="' + esc(k) + '">' + esc(k) + " (" + c[k] + ")</button>"; }).join("") +
-              '<input class="form-control form-control-sm" id="atlasLkFeedQ" placeholder="Filter by challenge, IP or text" style="max-width:260px"></div><div id="atlasLkFeed"></div>',
+              '<input class="form-control form-control-sm" id="atlasLkFeedQ" placeholder="Filter by challenge, IP or text" style="max-width:260px">' +
+              '<input type="date" class="form-control form-control-sm" id="atlasLkFrom" title="From" style="width:auto"><input type="date" class="form-control form-control-sm" id="atlasLkTo" title="To" style="width:auto"></div><div id="atlasLkFeed"></div>',
               d.feed_total > d.feed.length ? "latest " + d.feed.length + " of " + d.feed_total : "newest first");
           window.atlasHeatmap(box.querySelector("#atlasLkCal"), d.calendar, { noun: "login or visit", nouns: "logins and visits" });
           window.atlasHeatmap(box.querySelector("#atlasLkAct"), d.activity, { noun: "action", nouns: "actions", colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
@@ -584,8 +621,9 @@
             login: "success", registered: "info", visit: "light", "failed login": "danger", opened: "secondary", machine: "dark" };
           function feed() {
             var fq = box.querySelector("#atlasLkFeedQ").value.trim().toLowerCase();
+            var dr = { from: box.querySelector("#atlasLkFrom").value, to: box.querySelector("#atlasLkTo").value };
             var rows = d.feed.filter(function (f) {
-              return (!kind || f.kind === kind) && (!fq || (f.text + " " + (f.ip || "") + " " + (f.where || "") + " " + (f.extra || "")).toLowerCase().indexOf(fq) >= 0);
+              return (!kind || f.kind === kind) && inRange(f.date, dr) && (!fq || (f.text + " " + (f.ip || "") + " " + (f.where || "") + " " + (f.extra || "")).toLowerCase().indexOf(fq) >= 0);
             });
             sortable(box.querySelector("#atlasLkFeed"), [
               { key: "date", label: "When", html: function (f) { return '<span title="' + esc(f.date) + ' UTC">' + esc(when(f.date)) + "</span>"; } },
@@ -601,6 +639,7 @@
           });
           var t2 = null;
           box.querySelector("#atlasLkFeedQ").addEventListener("input", function () { clearTimeout(t2); t2 = setTimeout(feed, 200); });
+          box.querySelector("#atlasLkFrom").addEventListener("change", feed); box.querySelector("#atlasLkTo").addEventListener("change", feed);
           feed();
           if (history.replaceState) history.replaceState(null, "", "#lookup?uid=" + uid);
         });
@@ -613,8 +652,14 @@
       if (m) show(+m[1]); else if (mq) search(decodeURIComponent(mq[1]));
     }
 
-    function solvesTab(pane) {
-      get(API + "stats/solves").then(function (d) {
+    function solvesTab(pane, qs) {
+      if (!pane.querySelector("#atlasSolvesFilters")) {
+        pane.innerHTML = '<div id="atlasSolvesFilters"></div><div id="atlasSolvesBody"><p class="text-muted">Loading...</p></div>';
+        filterBar(pane.querySelector("#atlasSolvesFilters"), ["from", "to", "challenge"], function (q) { solvesTab(pane, q); });
+      }
+      var outer = pane;
+      pane = outer.querySelector("#atlasSolvesBody");
+      get(API + "stats/solves" + (qs ? "?" + qs : "")).then(function (d) {
         var hours = []; for (var h = 0; h < 24; h++) hours.push((h < 10 ? "0" : "") + h);
         pane.innerHTML = kpis([["Solves", d.total, "final flags, users only"], ["Challenges", d.challenges.length, d.challenges.filter(function (c) { return c.solves; }).length + " solved at least once"]]) +
           section("Solves calendar", '<div class="btn-group btn-group-sm mb-2" id="atlasSolveCalMode">' +
@@ -655,10 +700,12 @@
         '<strong id="atlasLoginWho">All users</strong>' +
         '<input class="form-control form-control-sm" id="atlasLoginUser" placeholder="Show one user: type a name or email" style="max-width:320px" autocomplete="off">' +
         '<button class="btn btn-sm btn-outline-secondary" id="atlasLoginAll" style="display:none">Back to all users</button>' +
-        '<div class="list-group atlasSuggest" id="atlasLoginSuggest"></div></div><div id="atlasLoginBody"><p class="text-muted">Loading...</p></div>';
+        '<div class="list-group atlasSuggest" id="atlasLoginSuggest"></div></div><div id="atlasLoginFilters"></div><div id="atlasLoginBody"><p class="text-muted">Loading...</p></div>';
       var timer = null;
+      var current = null, lqs = "";
       function load(uid) {
-        get(API + "stats/logins" + (uid ? "?user_id=" + uid : "")).then(function (d) {
+        current = uid;
+        get(API + "stats/logins?" + (uid ? "user_id=" + uid + "&" : "") + lqs).then(function (d) {
           pane.querySelector("#atlasLoginWho").innerHTML = d.user ? userLink(d.user.id, d.user.name) : "All users";
           pane.querySelector("#atlasLoginAll").style.display = d.user ? "" : "none";
           var t = d.totals, days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -676,7 +723,7 @@
             '</div><div class="col-lg-5">' + section("Failed logins by address (30 days)", table(["IP address", "#Tries"], d.failed_ips.map(function (r) {
               return ["<code>" + esc(r.ip) + "</code> " + flag(r.country), "" + r.n]; }), "No failed logins.")) +
             section("Failed logins by name tried (30 days)", table(["Name", "#Tries"], d.failed_names.map(function (r) { return [esc(r.name || "(blank)"), "" + r.n]; }), "No failed logins.")) + "</div></div>" +
-            section("Latest logins", table(["When", "What", "User", "IP address", "Location", "Browser"], d.recent.map(function (r) {
+            section("Latest logins" + (lqs ? " (filtered)" : ""), table(["When", "What", "User", "IP address", "Location", "Browser"], d.recent.map(function (r) {
               var k = r.kind === "failed" ? '<span class="badge badge-danger">failed</span>' : r.kind === "register" ? '<span class="badge badge-info">registered</span>' :
                 r.kind === "visit" ? '<span class="badge badge-light">visit</span>' : '<span class="badge badge-success">login</span>';
               return [esc(when(r.date)), k, r.user_id ? lookupLink("uid", r.user_id, esc(r.name)) : esc(r.name || "-"), r.ip ? lookupLink("q", r.ip, "<code>" + esc(r.ip) + "</code>") : "-",
@@ -686,6 +733,8 @@
           if (window.atlasHeatmap) window.atlasHeatmap(pane.querySelector("#atlasLoginCal"), d.calendar, { noun: "login or visit", nouns: "logins and visits" });
         });
       }
+      filterBar(pane.querySelector("#atlasLoginFilters"), ["from", "to", "user", "ip", "kind"], function (q) { lqs = q; load(current); },
+        { kinds: [["login", "Logins"], ["visit", "Visits"], ["register", "Registrations"], ["failed", "Failed logins"]] });
       var input = pane.querySelector("#atlasLoginUser"), box = pane.querySelector("#atlasLoginSuggest");
       input.addEventListener("input", function () {
         clearTimeout(timer);
@@ -867,6 +916,9 @@
       ".atlasRepSections{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:.2rem 1rem}" +
       ".atlasCard .atlasCsv{padding:0 .3rem;font-size:.8rem}.atlasCard:not(:has(table)) .atlasCsv{display:none}" +
       "@media print{.navbar,.atlasTabsBar,.atlasCsv,.atlasOriginal,footer,.jumbotron{display:none!important}.atlasTableWrap,.atlasHBars{max-height:none!important;overflow:visible!important}.card{break-inside:avoid}}" +
+      ".atlasFilters{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;margin:.2rem 0 .7rem;padding:.5rem .6rem;background:#fff8f4;border:1px solid #f0dcd0;border-radius:.5rem}" +
+      ".atlasFilters label{display:flex;flex-direction:column;margin:0;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#6c757d}" +
+      ".atlasFilters label input,.atlasFilters label select{min-width:9.5rem;font-weight:400;text-transform:none;letter-spacing:0}" +
       ".atlasSuggest{position:absolute;top:100%;left:7rem;z-index:20;min-width:260px;box-shadow:0 6px 18px rgba(0,0,0,.12)}";
     document.head.appendChild(st);
   }

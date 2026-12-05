@@ -1,4 +1,5 @@
 {% extends "challenge.html" %}
+{% from "plugins/atlas/templates/challenge_tabs.html" import tabs_open, tabs_close %}
 {% set lf_pts = atlas_points(challenge) if atlas_points is defined else {"flag": challenge.value, "questions": 0, "total": challenge.value} %}
 
 {# Header badge: the challenge's full worth (final flag + questions) #}
@@ -179,7 +180,8 @@
 {% endif %}
 </div>
 
-{# 2. Description #}
+{# 2. Tabs: Play (description and questions) | Reviews | Writeups | Activity #}
+{{ tabs_open(challenge) }}
 <div class="lf-desc">{{ super() }}</div>
 
 {# 3. Questions, each with its own submit #}
@@ -242,6 +244,7 @@
   </template>
   <p class="lf-final-note"><small>Submit the final flag below to complete the challenge ({{ lf_pts.flag }} points). Questions and flag together: {{ lf_pts.total }} points.</small></p>
 </div>
+{{ tabs_close(challenge) }}
 
 <style>
   [x-cloak]{display:none !important}

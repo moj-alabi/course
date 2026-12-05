@@ -176,6 +176,23 @@
 					<small class="form-text text-muted lab-src" data-for="share_enabled"></small>
 				</div>
 
+				<h5 class="mt-4">Writeups</h5>
+				<div class="form-row">
+					<div class="form-group col-md-4"><div class="form-check mt-2">
+						<input class="form-check-input" type="checkbox" id="f-writeups_enabled" data-field="writeups_enabled">
+						<label class="form-check-label" for="f-writeups_enabled">Writeups tab on challenges</label></div>
+						<small class="form-text text-muted lab-src" data-for="writeups_enabled"></small></div>
+					<div class="form-group col-md-4"><div class="form-check mt-2">
+						<input class="form-check-input" type="checkbox" id="f-writeups_need_approval" data-field="writeups_need_approval">
+						<label class="form-check-label" for="f-writeups_need_approval">An admin approves each user writeup first</label></div>
+						<small class="form-text text-muted lab-src" data-for="writeups_need_approval"></small></div>
+					<div class="form-group col-md-4"><label for="f-writeups_visibility">Who can read writeups</label>
+						<select class="form-control" id="f-writeups_visibility" data-field="writeups_visibility">
+							<option value="solvers">Only users who solved the challenge</option><option value="everyone">Every logged-in user</option></select>
+						<small class="form-text text-muted lab-src" data-for="writeups_visibility"></small></div>
+				</div>
+				<p class="text-muted small">Users who solved a challenge can share a writeup on its Writeups tab. Admins can write official ones there. Reviews use the platform's own ratings (Admin &gt; Config &gt; Challenges &gt; Challenge ratings).</p>
+
 				<h5 class="mt-4">Discord</h5>
 				<p class="text-muted small mb-2">Paste a webhook URL for each channel you want (Discord: channel settings &gt; Integrations &gt; Webhooks &gt; New webhook &gt; Copy URL). Leave a channel blank to send nothing there. Saved URLs are encrypted and never shown again.</p>
 				{% for ch, label, help in [
@@ -235,6 +252,8 @@
 					<option value="all">All, including finished</option>
 				</select>
 				<input class="form-control form-control-sm" id="m-q" placeholder="Search user, team, challenge, VM, IP" style="width:260px">
+				<input class="form-control form-control-sm" id="m-from" type="date" title="Started on or after" style="width:auto">
+				<input class="form-control form-control-sm" id="m-to" type="date" title="Started on or before" style="width:auto">
 			</div>
 		</div>
 		<div class="card-body p-0">
@@ -256,12 +275,30 @@
 		</div>
 	</div>
 
+	<div class="card mb-4" id="writeups-card">
+		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
+			<strong>Writeups</strong> <span class="badge badge-warning" id="w-pending">0 waiting</span>
+			<div class="ml-auto d-flex" style="gap:.5rem">
+				<select class="form-control form-control-sm" id="w-status" style="width:auto"><option value="pending">Waiting for approval</option><option value="">All</option><option value="approved">Approved</option><option value="rejected">Not accepted</option></select>
+				<input class="form-control form-control-sm" id="w-q" placeholder="Filter: title, author, challenge" style="width:220px">
+			</div>
+		</div>
+		<div class="card-body p-0" style="max-height:24rem;overflow:auto">
+			<table class="table table-sm table-striped mb-0">
+				<thead class="thead-light"><tr><th>Submitted</th><th>Challenge</th><th>Title</th><th>Author</th><th>Status</th><th style="width:1%"></th></tr></thead>
+				<tbody id="w-rows"><tr><td colspan="6" class="p-3">Loading...</td></tr></tbody>
+			</table>
+		</div>
+		<div class="card-footer small text-muted">Open a writeup on the challenge's Writeups tab to read it in full. Approve it here or there.</div>
+	</div>
+
 	<div class="card mb-4" id="progress-card">
 		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
 			<strong>Question progress</strong>
 			<small class="text-muted">Questions answered correctly and final flags found, per user/team and challenge</small>
 			<div class="ml-auto d-flex" style="gap:.5rem">
 				<select class="form-control form-control-sm" id="p-chal" style="width:auto"><option value="">All ATLAS challenges</option></select>
+				<input class="form-control form-control-sm" id="p-user" placeholder="Filter by user or team" style="width:200px">
 				<button class="btn btn-sm btn-outline-secondary" id="p-refresh">Refresh</button>
 				<a class="btn btn-sm btn-outline-secondary" id="p-csv" href="/plugins/atlas/admin/progress.csv">Download CSV</a>
 			</div>
@@ -291,7 +328,12 @@
 				<div class="col-md-2 mb-2"><select class="form-control form-control-sm" id="l-action"><option value="">All actions</option></select></div>
 				<div class="col-md-3 mb-2"><select class="form-control form-control-sm" id="l-chal"><option value="">All challenges</option></select></div>
 				<div class="col-md-2 mb-2"><input class="form-control form-control-sm" id="l-inst" type="number" placeholder="Instance #"></div>
-				<div class="col-md-3 mb-2"><input class="form-control form-control-sm" id="l-q" placeholder="Search user, team, text, IP"></div>
+				<div class="col-md-3 mb-2"><input class="form-control form-control-sm" id="l-q" placeholder="Search any text"></div>
+				<div class="col-md-2 mb-2"><label class="small mb-0 text-muted" for="l-from">From</label><input class="form-control form-control-sm" id="l-from" type="date"></div>
+				<div class="col-md-2 mb-2"><label class="small mb-0 text-muted" for="l-to">To</label><input class="form-control form-control-sm" id="l-to" type="date"></div>
+				<div class="col-md-3 mb-2"><label class="small mb-0 text-muted" for="l-user">User or team</label><input class="form-control form-control-sm" id="l-user" placeholder="name"></div>
+				<div class="col-md-3 mb-2"><label class="small mb-0 text-muted" for="l-ip">IP address</label><input class="form-control form-control-sm" id="l-ip" placeholder="e.g. 102.89."></div>
+				<div class="col-md-2 mb-2 d-flex align-items-end"><button type="button" class="btn btn-sm btn-outline-secondary w-100" id="l-reset">Clear filters</button></div>
 			</form>
 			<div id="l-filter-note" class="small text-muted mb-1"></div>
 		</div>
@@ -486,7 +528,8 @@
 	function load() {
 		if (editing !== null) return; // do not wipe an open edit form
 		var scope = document.getElementById("m-scope").value, q = document.getElementById("m-q").value;
-		call("GET", BASE + "instances?scope=" + encodeURIComponent(scope) + "&q=" + encodeURIComponent(q)).then(function (d) {
+		call("GET", BASE + "instances?scope=" + encodeURIComponent(scope) + "&q=" + encodeURIComponent(q) +
+			"&from=" + document.getElementById("m-from").value + "&to=" + document.getElementById("m-to").value).then(function (d) {
 			ROWS = d.instances || [];
 			var ids = {}; ROWS.forEach(function (r) { ids[r.id] = 1; });
 			Object.keys(selected).forEach(function (k) { if (!ids[k]) delete selected[k]; });
@@ -502,6 +545,7 @@
 	}
 	function byId(id) { return ROWS.filter(function (r) { return String(r.id) === String(id); })[0]; }
 	document.getElementById("m-scope").onchange = load;
+	document.getElementById("m-from").onchange = load; document.getElementById("m-to").onchange = load;
 	var qTimer; document.getElementById("m-q").oninput = function () { clearTimeout(qTimer); qTimer = setTimeout(load, 300); };
 	document.getElementById("m-all").onchange = function (e) {
 		document.querySelectorAll("[data-sel]").forEach(function (cb) { cb.checked = e.target.checked; selected[cb.getAttribute("data-sel")] = e.target.checked; });
@@ -561,7 +605,8 @@
 	perSel.onchange = function () { localStorage.setItem("labLogPerPage", perSel.value); LOG.page = 1; loadLog(); };
 	function logParams() {
 		var p = { page: LOG.page, per_page: perSel.value, level: document.getElementById("l-level").value, action: document.getElementById("l-action").value,
-			challenge_id: document.getElementById("l-chal").value, instance_id: document.getElementById("l-inst").value, q: document.getElementById("l-q").value };
+			challenge_id: document.getElementById("l-chal").value, instance_id: document.getElementById("l-inst").value, q: document.getElementById("l-q").value,
+			from: document.getElementById("l-from").value, to: document.getElementById("l-to").value, user: document.getElementById("l-user").value, ip: document.getElementById("l-ip").value };
 		return Object.keys(p).filter(function (k) { return p[k] !== "" && p[k] != null; }).map(function (k) { return k + "=" + encodeURIComponent(p[k]); }).join("&");
 	}
 	function fillSelect(id, items, label) {
@@ -604,7 +649,12 @@
 		});
 	}
 	["l-level", "l-action", "l-chal"].forEach(function (id) { document.getElementById(id).onchange = function () { LOG.page = 1; loadLog(); }; });
-	var lTimer; ["l-q", "l-inst"].forEach(function (id) { document.getElementById(id).oninput = function () { clearTimeout(lTimer); lTimer = setTimeout(function () { LOG.page = 1; loadLog(); }, 300); }; });
+	["l-from", "l-to"].forEach(function (id) { document.getElementById(id).onchange = function () { LOG.page = 1; loadLog(); }; });
+	document.getElementById("l-reset").onclick = function () {
+		["l-level", "l-action", "l-chal", "l-inst", "l-q", "l-from", "l-to", "l-user", "l-ip"].forEach(function (id) { document.getElementById(id).value = ""; });
+		LOG.page = 1; loadLog();
+	};
+	var lTimer; ["l-q", "l-inst", "l-user", "l-ip"].forEach(function (id) { document.getElementById(id).oninput = function () { clearTimeout(lTimer); lTimer = setTimeout(function () { LOG.page = 1; loadLog(); }, 300); }; });
 	document.getElementById("l-prev").onclick = function () { if (LOG.page > 1) { LOG.page--; loadLog(); } };
 	document.getElementById("l-next").onclick = function () { if (LOG.page < LOG.pages) { LOG.page++; loadLog(); } };
 	document.addEventListener("click", function (e) {
@@ -640,6 +690,30 @@
 		});
 	};
 	loadSettings(); load(); loadLog(); setInterval(load, 10000);
+	// ---- writeups
+	var WROWS = [];
+	function drawWriteups() {
+		var st = document.getElementById("w-status").value, q = document.getElementById("w-q").value.trim().toLowerCase();
+		var rows = WROWS.filter(function (w) { return (!st || w.status === st) && (!q || (w.title + " " + w.author + " " + w.challenge).toLowerCase().indexOf(q) >= 0); });
+		document.getElementById("w-pending").textContent = WROWS.filter(function (w) { return w.status === "pending"; }).length + " waiting";
+		var label = { pending: '<span class="badge badge-warning">waiting</span>', approved: '<span class="badge badge-success">approved</span>', rejected: '<span class="badge badge-danger">not accepted</span>' };
+		document.getElementById("w-rows").innerHTML = rows.length ? rows.map(function (w) {
+			return "<tr><td>" + esc(new Date(w.created_at).toLocaleString()) + '</td><td><a href="/challenges#' + encodeURIComponent(w.challenge + "-" + w.challenge_id) + '" target="_blank">' + esc(w.challenge) + "</a></td>" +
+				"<td>" + (w.official ? '<span class="badge badge-primary">official</span> ' : "") + esc(w.title) + "</td><td>" + esc(w.author || "") + "</td><td>" + (label[w.status] || esc(w.status)) + "</td>" +
+				'<td class="text-nowrap">' + (w.status !== "approved" ? '<button class="btn btn-sm btn-success" data-w="' + w.id + '" data-st="approved">Approve</button> ' : "") +
+				(w.status !== "rejected" ? '<button class="btn btn-sm btn-outline-danger" data-w="' + w.id + '" data-st="rejected">Reject</button>' : "") + "</td></tr>";
+		}).join("") : '<tr><td colspan="6" class="p-3">No writeups match.</td></tr>';
+	}
+	function loadWriteups() { call("GET", BASE + "writeups").then(function (d) { if (d.success) { WROWS = d.writeups; drawWriteups(); } }); }
+	document.getElementById("w-status").onchange = drawWriteups;
+	document.getElementById("w-q").oninput = drawWriteups;
+	document.getElementById("w-rows").onclick = function (e) {
+		var b = e.target.closest("[data-w]"); if (!b) return;
+		var note = b.getAttribute("data-st") === "rejected" ? (prompt("Why is it not accepted? (shown to the author)") || "") : "";
+		call("POST", BASE + "writeups/" + b.getAttribute("data-w") + "/status", { status: b.getAttribute("data-st"), note: note }).then(loadWriteups);
+	};
+	loadWriteups();
+
 	// ---- question progress
 	(function () {
 		var sel = document.getElementById("p-chal"), filled = false;
@@ -654,7 +728,10 @@
 				}
 				var tb = document.getElementById("p-rows");
 				if (!r.rows.length) { tb.innerHTML = '<tr><td colspan="7" class="p-3">Nobody has answered a question or found a flag yet.</td></tr>'; return; }
-				tb.innerHTML = r.rows.map(function (x) {
+				var pu = (document.getElementById("p-user").value || "").trim().toLowerCase();
+				var rows = pu ? r.rows.filter(function (x) { return JSON.stringify(x).toLowerCase().indexOf(pu) >= 0; }) : r.rows;
+				if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="p-3">No rows match the filter.</td></tr>'; return; }
+				tb.innerHTML = rows.map(function (x) {
 					return "<tr><td>" + (x.url ? '<a href="' + esc(x.url) + '" target="_blank">' + esc(x.name) + "</a>" : esc(x.name)) + "</td>" +
 						"<td>" + esc(x.challenge_name) + "</td>" +
 						"<td>" + x.answered + " / " + x.questions + "</td>" +
@@ -667,6 +744,7 @@
 		}
 		sel.onchange = loadProgress;
 		document.getElementById("p-refresh").onclick = loadProgress;
+		var puT; document.getElementById("p-user").oninput = function () { clearTimeout(puT); puT = setTimeout(loadProgress, 250); };
 		loadProgress();
 	})();
 	// ---- VPN configuration file

@@ -40,6 +40,10 @@ FIELDS = {
     "connect_box_name": ("str", "SLCA Connect"),
     "connect_box_url": ("str", "https://practice.sheflabs.com"),
     "connect_notes": ("str", ""),
+    # Writeups: who may read them, and whether an admin approves each one first
+    "writeups_enabled": ("bool", True),
+    "writeups_need_approval": ("bool", True),
+    "writeups_visibility": ("str", "solvers"),       # solvers | everyone
     # Public share page for each challenge (title, picture, description; no flags or machines)
     "share_enabled": ("bool", True),
     # Discord webhooks (stored encrypted, like the token secret)
@@ -189,6 +193,10 @@ def validate(field, value):
     if field == "token_secret":
         if len(value) > 200 or any(c.isspace() for c in value):
             return None, "does not look like a hypervisor token secret"
+        return value, None
+    if field == "writeups_visibility":
+        if value not in ("solvers", "everyone"):
+            return None, "must be solvers or everyone"
         return value, None
     if field.startswith("discord_") and field.endswith("_url"):
         from .notify import WEBHOOK_RE

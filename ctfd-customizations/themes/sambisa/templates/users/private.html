@@ -10,6 +10,7 @@
 <button class="tab active" data-target="tabSolves">{% trans %}Insights &amp; activity{% endtrans %}</button>
 <button class="tab" data-target="tabBreakdown">{% trans %}Solve rate &amp; categories{% endtrans %}</button>
 <button class="tab" data-target="tabTimeline">{% trans %}Timeline{% endtrans %}</button>
+{% if atlas_asset_url is defined %}<button class="tab" data-target="tabFavorites">{% trans %}Favorites{% endtrans %}</button>{% endif %}
 {% endblock %}
 {% block framedContent %}
 {% if request.args.get("embed") == "1" %}{{ stacked_profile_style() }}{% else %}{{ profile_tabs_style() }}{% endif %}
@@ -215,6 +216,42 @@
   </div>
   {% if atlas_asset_url is defined and not (request.args.get("embed") == "1") %}{{ profile_calendars(user.id, true) }}{% endif %}
 </div>
+{% if atlas_asset_url is defined %}
+<div class="tabPane hidden" id="tabFavorites">
+  <div class="frameContentWrapper">
+    <h3 class="sectionTitle">{% trans %}Favorite challenges{% endtrans %}</h3>
+    <p class="labHint"><small>{% trans %}Challenges you marked with the heart. Click one to open it.{% endtrans %}</small></p>
+    <div id="lfFavList"><div class="info" style="justify-content:center">Loading...</div></div>
+  </div>
+  <script>
+    (function () {
+      var box = document.getElementById("lfFavList");
+      function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+      function nonce() { return (window.init && init.csrfNonce) || ""; }
+      function draw(rows) {
+        if (!rows.length) { box.innerHTML = '<div class="info" style="justify-content:center">{% trans %}No favorites yet. Press the heart on a challenge to keep it here.{% endtrans %}</div>'; return; }
+        box.innerHTML = rows.map(function (f) {
+          return '<div class="listItem lfFav"><a class="listItemDetails" href="/challenges#' + encodeURIComponent(f.name + "-" + f.id) + '">' +
+            '<div class="listItemDetailsPrimary"><span class="lfKind ' + (f.solved ? "lfKindFlag" : "lfKindQ") + '">' + (f.solved ? "Solved" : "To do") + "</span> " + esc(f.name) + "</div>" +
+            "<div>" + esc(f.category) + " &middot; " + esc(f.value) + " points</div></a>" +
+            '<button type="button" class="lfFavBtn" data-id="' + f.id + '" title="Remove from favorites" aria-label="Remove from favorites"><iconify-icon icon="mdi:heart" inline></iconify-icon></button></div>';
+        }).join("");
+      }
+      function load() {
+        fetch("/plugins/atlas/api/favorites", { credentials: "same-origin" }).then(function (r) { return r.json(); })
+          .then(function (d) { draw(d.success ? d.favorites : []); })
+          .catch(function () { box.innerHTML = '<div class="info">Could not load favorites.</div>'; });
+      }
+      box.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-id]"); if (!b) return;
+        fetch("/plugins/atlas/api/favorites/" + b.getAttribute("data-id"), { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "CSRF-Token": nonce() }, body: "{}" }).then(load);
+      });
+      load();
+    })();
+  </script>
+</div>
+{% endif %}
 </div>
 {#% if awards %}
 <div class="row">
@@ -239,6 +276,12 @@
 {% endblock %}
 
 {% block scripts %}
+<style>
+  .lfFav { display: flex; align-items: center; } .lfFav .listItemDetails { flex: 1; color: inherit; text-decoration: none; }
+  .lfFavBtn { border: 0; background: transparent; color: #e5484d; font-size: 1.4rem; cursor: pointer; padding: 0 .6rem; }
+  .lfKind { display: inline-block; font-size: .7em; font-weight: 700; text-transform: uppercase; padding: .1em .45em; border-radius: .3em; color: #fff; }
+  .lfKindFlag { background: #2e9e5b; } .lfKindQ { background: #3b82f6; }
+</style>
 {{ super() }}
 {{ Assets.js("assets/js/userProfile.js") }}
 {% endblock %}

@@ -44,7 +44,7 @@ def _cn(code):
 # --------------------------------------------------------------------------
 # Sections. Each returns a list of tables: {"title", "headers", "rows", "numeric", "note"}
 # --------------------------------------------------------------------------
-def s_summary(since):
+def s_summary(since, until=None):
     o = stats.overview()["totals"]
     rows = [["Users", o["users"]], ["Teams", o["teams"] if o["teams"] is not None else "-"],
             ["IP addresses seen", o["ips"]], ["Visible challenges", o["challenges"]],
@@ -59,7 +59,7 @@ def s_summary(since):
              "note": "Totals for the whole event (not limited to the period)."}]
 
 
-def s_rankings(since):
+def s_rankings(since, until=None):
     rows = insights.rankings("global")
     team = insights.teams_mode()
     out = [{"title": "Rankings" + (" (teams)" if team else ""),
@@ -74,7 +74,7 @@ def s_rankings(since):
     return out
 
 
-def s_institutions(since):
+def s_institutions(since, until=None):
     out = []
     for view, label in (("institutions", "Institutions"), ("countries", "Countries")):
         rows = insights.rankings(view)
@@ -85,7 +85,7 @@ def s_institutions(since):
     return out
 
 
-def s_challenges(since):
+def s_challenges(since, until=None):
     d = stats.solves()
 
     def dur(s):
@@ -102,27 +102,30 @@ def s_challenges(since):
              "numeric": [3, 4, 5, 9]}]
 
 
-def s_submissions(since):
+def s_submissions(since, until=None):
     q = db.session.query(Submissions, Users.name, Challenges.name).outerjoin(Users, Users.id == Submissions.user_id) \
         .outerjoin(Challenges, Challenges.id == Submissions.challenge_id)
     if since:
         q = q.filter(Submissions.date >= since)
+    if until:
+        q = q.filter(Submissions.date < until)
     rows = [[_d(s.date), un or "", cn or "", s.type, (s.provided or "")[:200], s.ip or ""]
             for s, un, cn in q.order_by(Submissions.date.desc()).limit(20000).all()]
     return [{"title": "Flag submissions", "headers": ["Date (UTC)", "User", "Challenge", "Result", "Submitted", "IP"],
              "rows": rows}]
 
 
-def s_answers(since):
+def s_answers(since, until=None):
     data = stats.question_submissions("", "", 1, per_page=100000)
     rows = [[r["date"][:16].replace("T", " "), r["user"] or "", r["team"] or "", r["challenge"], "Q%s" % (r["number"] or "?"),
              (r["provided"] or "")[:200], "correct" if r["correct"] else "incorrect", r["points"], r["ip"] or ""]
-            for r in data["rows"] if not since or r["date"] >= since.strftime("%Y-%m-%dT%H:%M:%SZ")]
+            for r in data["rows"] if (not since or r["date"] >= since.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            and (not until or r["date"] < until.strftime("%Y-%m-%dT%H:%M:%SZ"))]
     return [{"title": "Question answers", "headers": ["Date (UTC)", "User", "Team", "Challenge", "Question", "Answer",
                                                       "Result", "Points", "IP"], "rows": rows, "numeric": [7]}]
 
 
-def s_users(since):
+def s_users(since, until=None):
     last = dict(db.session.query(Tracking.user_id, db.func.max(Tracking.date)).filter(Tracking.type.is_(None))
                 .group_by(Tracking.user_id).all())
     teams = dict(db.session.query(Teams.id, Teams.name).all()) if insights.teams_mode() else {}
@@ -134,7 +137,7 @@ def s_users(since):
                                            "Last seen (UTC)", "Verified", "Status"], "rows": rows}]
 
 
-def s_geolocation(since):
+def s_geolocation(since, until=None):
     g = stats.geography()
     return [{"title": "Countries", "headers": ["Country", "Users (by IP)", "Users (profile)", "IP addresses", "Logins", "Failed logins"],
              "rows": [[c["name"] or c["code"], c["ip_players"], c["profile_players"], c["ips"], c["logins"], c["failed"]]
@@ -146,7 +149,7 @@ def s_geolocation(since):
              "rows": [[m["name"], m["profile_name"] or m["profile"], ", ".join(_cn(c) for c in m["seen"])] for m in g["mismatch"]]}]
 
 
-def s_ips(since):
+def s_ips(since, until=None):
     d = stats.ips()
     return [{"title": "IP addresses", "headers": ["IP address", "Location", "Accounts", "Logins", "Failed", "First seen", "Last seen"],
              "rows": [[r["ip"], "private network" if r["private"] else ", ".join(x for x in (r["city"], r["country_name"]) if x),
@@ -158,10 +161,12 @@ def s_ips(since):
                       for p in d["players"] if p["shared_with"]]}]
 
 
-def s_logins(since):
+def s_logins(since, until=None):
     q = AtlasLogin.query
     if since:
         q = q.filter(AtlasLogin.date >= since)
+    if until:
+        q = q.filter(AtlasLogin.date < until)
     rows = [[_d(r.date), r.kind, r.name or "", r.ip or "", ", ".join(x for x in (r.city, _cn(r.country)) if x),
              (r.user_agent or "")[:90]] for r in q.order_by(AtlasLogin.date.desc()).limit(20000).all()]
     failed = [r for r in rows if r[1] == "failed"]
@@ -170,11 +175,13 @@ def s_logins(since):
             {"title": "Failed logins", "headers": ["Date (UTC)", "What", "Name tried", "IP", "Location", "Browser"], "rows": failed}]
 
 
-def s_machines(since):
+def s_machines(since, until=None):
     q = db.session.query(ProxmoxInstance, Users.name, Challenges.name).outerjoin(Users, Users.id == ProxmoxInstance.user_id) \
         .outerjoin(Challenges, Challenges.id == ProxmoxInstance.challenge_id)
     if since:
         q = q.filter(ProxmoxInstance.created_at >= since)
+    if until:
+        q = q.filter(ProxmoxInstance.created_at < until)
     from .insights import machine_seconds
     now = utcnow()
     rows = [[_d(i.created_at), un or "", cn or "", i.status, i.ip or "", _d(i.ended_at),
@@ -184,10 +191,12 @@ def s_machines(since):
                                                   "Minutes up", "Extensions"], "rows": rows, "numeric": [6, 7]}]
 
 
-def s_events(since):
+def s_events(since, until=None):
     q = ProxmoxEvent.query
     if since:
         q = q.filter(ProxmoxEvent.created_at >= since)
+    if until:
+        q = q.filter(ProxmoxEvent.created_at < until)
     rows = [[_d(e.created_at), e.level, e.action, e.message, e.user_name or "", e.challenge_name or "",
              ("user" if e.actor_kind == "student" else e.actor_kind or "") + (": " + e.actor_name if e.actor_name else ""), e.actor_ip or ""]
             for e in q.order_by(ProxmoxEvent.created_at.desc()).limit(20000).all()]
@@ -216,12 +225,13 @@ TIMED = {"submissions", "answers", "logins", "machines", "events"}
 # --------------------------------------------------------------------------
 # Building files
 # --------------------------------------------------------------------------
-def build_tables(section_keys, period):
-    since = _since(period)
+def build_tables(section_keys, period, since=None, until=None):
+    if since is None and until is None:
+        since = _since(period)
     tables = []
     for key, label, fn in SECTIONS:
         if key in section_keys:
-            for t in fn(since if key in TIMED else None):
+            for t in (fn(since, until) if key in TIMED else fn(None, None)):
                 t.setdefault("section", label)
                 tables.append(t)
     return tables
@@ -241,12 +251,19 @@ def to_csv(table):
     return buf.getvalue().encode("utf-8-sig")
 
 
-def to_pdf(name, tables, period):
+def _period_text(period, since=None, until=None):
+    if since or until:
+        return "%s to %s" % (since.strftime("%Y-%m-%d") if since else "the start",
+                             (until - timedelta(days=1)).strftime("%Y-%m-%d") if until else "now")
+    return PERIODS.get(period, PERIODS["7d"])[0]
+
+
+def to_pdf(name, tables, period, since=None, until=None):
     from CTFd.utils import get_config
     from .pdf import Report
     ctf = (get_config("ctf_name") or "CTF").replace("CTFd", "CTF")
     rep = Report("%s: %s" % (ctf, name), "Generated %s UTC. Period for dated results: %s." % (
-        utcnow().strftime("%Y-%m-%d %H:%M"), PERIODS.get(period, PERIODS["7d"])[0]))
+        utcnow().strftime("%Y-%m-%d %H:%M"), _period_text(period, since, until)))
     for t in tables:
         rep.heading(t["title"])
         if t.get("note"):
@@ -259,14 +276,14 @@ def to_pdf(name, tables, period):
     return rep.output()
 
 
-def build_file(name, section_keys, period, formats):
-    """Returns (filename, mime, bytes)."""
-    tables = build_tables(section_keys, period)
+def build_file(name, section_keys, period, formats, since=None, until=None):
+    """Returns (filename, mime, bytes). since/until (datetimes) override the period."""
+    tables = build_tables(section_keys, period, since, until)
     stamp = utcnow().strftime("%Y%m%d-%H%M")
     base = "%s-%s" % (_slug(name), stamp)
     files = []
     if "pdf" in formats:
-        files.append((base + ".pdf", to_pdf(name, tables, period)))
+        files.append((base + ".pdf", to_pdf(name, tables, period, since, until)))
     if "csv" in formats:
         for t in tables:
             files.append(("%s-%s.csv" % (base, _slug(t["title"])), to_csv(t)))

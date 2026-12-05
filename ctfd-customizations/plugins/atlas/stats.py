@@ -215,7 +215,7 @@ def geography():
 # --------------------------------------------------------------------------
 # Solves and timing
 # --------------------------------------------------------------------------
-def solves():
+def solves(since=None, until=None, challenge=None):
     now = utcnow()
     chals = {c.id: c for c in Challenges.query.all()}
     hidden = {u.id for u in Users.query.filter(db.or_(Users.hidden.is_(True), Users.banned.is_(True),
@@ -236,7 +236,12 @@ def solves():
     per = defaultdict(list)
     recent, by_hour, by_day = [], Counter(), Counter()
     day0 = (now - timedelta(days=29)).date()
-    for s in Solves.query.order_by(Solves.date).all():
+    sq = Solves.query
+    if since:
+        sq = sq.filter(Solves.date >= since)
+    if until:
+        sq = sq.filter(Solves.date < until)
+    for s in sq.order_by(Solves.date).all():
         if s.user_id in hidden or s.challenge_id not in chals:
             continue
         start = opened.get((s.user_id, s.challenge_id))
@@ -264,6 +269,8 @@ def solves():
             "median_seconds": int(median(times)) if times else None,
             "fastest_seconds": min(times) if times else None,
         })
+    if challenge:
+        rows = [r for r in rows if challenge.lower() in r["name"].lower()]
     rows.sort(key=lambda r: (-r["solves"], r["name"].lower()))
     since = now - timedelta(days=CAL_DAYS)
     flag_days = Counter(d.date() for (uid, d) in db.session.query(Solves.user_id, Solves.date)
@@ -394,7 +401,8 @@ def activity_calendar(user_id):
     return _day_list(counts)
 
 
-def logins(user_id=None):
+def logins(user_id=None, filters=None):
+    f = filters or {}
     now = utcnow()
     base = AtlasLogin.query
     if user_id is not None:
@@ -416,7 +424,18 @@ def logins(user_id=None):
                     .filter(AtlasLogin.kind == "failed", AtlasLogin.date >= now - timedelta(days=30))
                     .group_by(AtlasLogin.name).order_by(db.func.count(AtlasLogin.id).desc()).limit(15).all())
     first = db.session.query(db.func.min(AtlasLogin.date)).scalar()
-    recent = base.order_by(AtlasLogin.date.desc()).limit(100).all()
+    rq = base
+    if f.get("since"):
+        rq = rq.filter(AtlasLogin.date >= f["since"])
+    if f.get("until"):
+        rq = rq.filter(AtlasLogin.date < f["until"])
+    if _like(f.get("user")):
+        rq = rq.filter(AtlasLogin.name.ilike(_like(f["user"])))
+    if _like(f.get("ip")):
+        rq = rq.filter(AtlasLogin.ip.ilike(_like(f["ip"])))
+    if f.get("kind") in ("login", "failed", "register", "visit"):
+        rq = rq.filter(AtlasLogin.kind == f["kind"])
+    recent = rq.order_by(AtlasLogin.date.desc()).limit(300).all()
     return {
         "since": _iso(first),
         "totals": {
@@ -468,7 +487,13 @@ def record_login(kind, user=None, name=None):
 # --------------------------------------------------------------------------
 # Question submissions (Admin > Submissions > Questions)
 # --------------------------------------------------------------------------
-def question_submissions(kind="", q="", page=1, per_page=50):
+def _like(v):
+    v = (v or "").strip()[:100].replace("%", "").replace("_", "")
+    return "%" + v + "%" if v else None
+
+
+def question_submissions(kind="", q="", page=1, per_page=50, filters=None):
+    f = filters or {}
     from CTFd.models import Challenges as C
     query = (db.session.query(AtlasAnswer, AtlasQuestion, C.name, Users.name)
              .join(AtlasQuestion, AtlasQuestion.id == AtlasAnswer.question_id)
@@ -483,6 +508,16 @@ def question_submissions(kind="", q="", page=1, per_page=50):
         like = "%" + q.replace("%", "").replace("_", "") + "%"
         query = query.filter(db.or_(Users.name.ilike(like), C.name.ilike(like), AtlasAnswer.provided.ilike(like),
                                     AtlasQuestion.prompt.ilike(like), AtlasAnswer.ip.ilike(like)))
+    if f.get("since"):
+        query = query.filter(AtlasAnswer.date >= f["since"])
+    if f.get("until"):
+        query = query.filter(AtlasAnswer.date < f["until"])
+    if _like(f.get("user")):
+        query = query.filter(Users.name.ilike(_like(f["user"])))
+    if _like(f.get("challenge")):
+        query = query.filter(C.name.ilike(_like(f["challenge"])))
+    if _like(f.get("ip")):
+        query = query.filter(AtlasAnswer.ip.ilike(_like(f["ip"])))
     total = query.count()
     page = max(1, int(page or 1))
     rows = query.order_by(AtlasAnswer.date.desc()).offset((page - 1) * per_page).limit(per_page).all()

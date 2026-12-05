@@ -70,6 +70,8 @@ round. The main steps:
    country, a radar of strengths, and per-user insights.
 9. **Reaching people**: share pages for social media and Discord channels for the leaderboard, activity and
    security events.
+12. **Community and finding things**: tabs on every challenge (play, reviews, writeups, activity), favorites, and
+   date / user / challenge / IP filters across the admin pages.
 11. **Reporting**: every result exportable as PDF or CSV, and scheduled reports sent to Discord or by email;
    clearer Overview charts.
 10. **Seeing the whole event**: question answers next to final flags in Submissions, and statistics tabs for
@@ -128,6 +130,19 @@ round. The main steps:
   challenge list, and "N players answering" next to "N solves".
 * **Share**: a button on every challenge to post it to X, LinkedIn, Facebook or WhatsApp, copy the link, or use
   the phone's share menu. The link opens a public page (section 4.5).
+
+### Challenge tabs
+
+Under the machine box (or the title, for other challenge types) each challenge has four tabs:
+
+| Tab | What users find there |
+|---|---|
+| Play | The challenge: description, questions, files. The flag box stays at the bottom of the page. |
+| Reviews | Share of users who liked it and written reviews. After solving, a user rates it and can write a review. |
+| Writeups | Walkthroughs by users who solved it, and official ones by admins (shown first). Only users who solved it can read them (unless an admin allows everyone); others see how many are waiting. |
+| Activity | **You**: everything you or your team did on this challenge, with what you typed. **Everyone**: first blood, solves and right answers (never what anyone typed). |
+
+The **heart** next to Share adds the challenge to the user's **Favorites** tab on their profile.
 
 ### Time limits
 
@@ -195,6 +210,14 @@ uses the site while still logged in. Calendars count logins, registrations and v
 (flags, answers, challenges opened) but nothing recorded, such as days before version 1.1.0, count once and
 are drawn with a dotted outline.
 
+**Filters.** The event log, user machines, question progress, question answers, logins, solves, IP addresses
+and user lookup can be narrowed with a date range (From / To date pickers), a user, a challenge and an IP
+address. Exports from a filtered tab use the same dates.
+
+**Writeups.** Admin > ATLAS > Writeups lists writeups waiting for approval (and all others) with Approve and
+Reject (with a note to the author). Settings: Writeups tab on/off, approval on/off, readable by solvers only or
+by every logged-in user. Reviews use the platform's own ratings setting (Admin > Config > Challenges).
+
 ### 4.2 Creating a lab challenge
 
 Admin > Challenges > Create > **atlas**. The editor has tabs: **Basics**, **Description**, **Lab machine**
@@ -261,6 +284,8 @@ All in CTFd's database, in tables starting with `atlas_`:
 | `atlas_art` | Challenge pictures |
 | `atlas_kv` | Small shared state between workers (leaderboard schedule) |
 | `atlas_logins` | Every login, failed login, registration and daily visit: account, name used, IP address, country, city, browser, time |
+| `atlas_writeups` | Writeups: challenge, author, title, Markdown text, link, official, status, admin note |
+| `atlas_favorites` | Which challenges each user marked with the heart |
 | `atlas_reports`, `atlas_report_runs` | Saved reports (results, period, formats, schedule, where to send) and the files they produced |
 
 Settings are in CTFd's `config` table with keys starting `proxmox_` (kept from the first version so upgrades
@@ -304,6 +329,7 @@ ctfd-customizations/
     notify.py            Discord messages
     stats.py             Admin > Statistics tabs, player lookup, calendars, visits, question submissions
     geo.py               IP address -> country, city, coordinates (bundled city database)
+    community.py         challenge tabs: reviews, writeups, activity; favorites
     reports.py           report sections, PDF/CSV files, schedule, Discord and email delivery
     pdf.py               small PDF writer for reports (no extra software)
     branding.py          white label

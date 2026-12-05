@@ -1,0 +1,185 @@
+{#
+  Tabs on the challenge page: Play | Reviews | Writeups | Activity.
+    {{ tabs_open(challenge) }}  ...the challenge itself (description, questions)...  {{ tabs_close(challenge) }}
+  The other panes load when first opened (scripts: plugins/atlas/assets/instance.js).
+#}
+{% macro tabs_open(challenge) %}
+{%- set ratings_on = (Configs.challenge_ratings or 'public') != 'disabled' -%}
+{%- set writeups_on = atlas_writeups_enabled() if atlas_writeups_enabled is defined else false -%}
+<div class="lf-tabs" x-data="{ tab: 'play' }">
+  <div class="lf-tabbar" role="tablist" aria-label="Challenge sections">
+    <button type="button" role="tab" :class="{ 'on': tab === 'play' }" :aria-selected="tab === 'play'" @click="tab = 'play'">
+      <iconify-icon icon="mdi:flag-variant" inline></iconify-icon> Play</button>
+    {% if ratings_on %}<button type="button" role="tab" :class="{ 'on': tab === 'reviews' }" :aria-selected="tab === 'reviews'" @click="tab = 'reviews'">
+      <iconify-icon icon="mdi:star-outline" inline></iconify-icon> Reviews</button>{% endif %}
+    {% if writeups_on %}<button type="button" role="tab" :class="{ 'on': tab === 'writeups' }" :aria-selected="tab === 'writeups'" @click="tab = 'writeups'">
+      <iconify-icon icon="mdi:book-open-page-variant-outline" inline></iconify-icon> Writeups</button>{% endif %}
+    <button type="button" role="tab" :class="{ 'on': tab === 'activity' }" :aria-selected="tab === 'activity'" @click="tab = 'activity'">
+      <iconify-icon icon="mdi:history" inline></iconify-icon> Activity</button>
+  </div>
+  <div class="lf-pane" x-show="tab === 'play'">
+{% endmacro %}
+
+{% macro tabs_close(challenge) %}
+{%- set ratings_on = (Configs.challenge_ratings or 'public') != 'disabled' -%}
+{%- set writeups_on = atlas_writeups_enabled() if atlas_writeups_enabled is defined else false -%}
+  </div>
+
+  {% if ratings_on %}
+  <div class="lf-pane" x-show="tab === 'reviews'" x-cloak x-data="atlasReviews({{ challenge.id }})" x-init="$watch('tab', v => v === 'reviews' && load())">
+    <p class="lf-muted" x-show="loading && !data">Loading...</p>
+    <template x-if="data">
+      <div>
+        <div class="lf-rate-summary" x-show="data.summary">
+          <span class="lf-big" x-text="data.summary && data.summary.liked !== null ? data.summary.liked + '%' : '-'"></span>
+          <span x-text="data.summary ? (data.summary.count ? 'liked it, from ' + data.summary.count + (data.summary.count === 1 ? ' rating' : ' ratings') : 'No ratings yet') : ''"></span>
+          <span class="lf-thumbs"><iconify-icon icon="mdi:thumb-up" inline></iconify-icon> <span x-text="data.summary ? data.summary.up : 0"></span>
+            &nbsp;<iconify-icon icon="mdi:thumb-down" inline></iconify-icon> <span x-text="data.summary ? data.summary.down : 0"></span></span>
+        </div>
+        <div class="lf-card" x-show="data.can_rate">
+          <strong x-text="data.mine ? 'Your rating' : 'Rate this challenge'"></strong>
+          <div class="lf-rate-buttons">
+            <button type="button" class="lab-btn" :class="{ 'lf-picked': value === 1 }" @click="value = 1"><iconify-icon icon="mdi:thumb-up" inline></iconify-icon> Liked it</button>
+            <button type="button" class="lab-btn" :class="{ 'lf-picked lf-bad': value === -1 }" @click="value = -1"><iconify-icon icon="mdi:thumb-down" inline></iconify-icon> Not for me</button>
+          </div>
+          <textarea class="lf-textarea" rows="3" maxlength="2000" x-model="review" placeholder="Optional: what did you think? No spoilers, please."></textarea>
+          <div class="lf-row"><button type="button" class="lab-btn lab-primary" :disabled="!value || busy" @click="save()" x-text="data.mine ? 'Update rating' : 'Send rating'"></button>
+            <small class="lf-muted" x-text="message"></small></div>
+        </div>
+        <p class="lf-note" x-show="!data.can_rate">Solve the challenge to rate it.</p>
+        <p class="lf-note" x-show="data.mode === 'private'">Ratings are only shown to the organisers.</p>
+        <template x-for="r in data.reviews" :key="r.name + r.date">
+          <div class="lf-review" :class="{ 'is-mine': r.mine }">
+            <div class="lf-review-head"><iconify-icon :icon="r.value > 0 ? 'mdi:thumb-up' : 'mdi:thumb-down'" :class="r.value > 0 ? 'lf-good' : 'lf-bad'" inline></iconify-icon>
+              <strong x-text="r.mine ? 'You' : r.name"></strong><small class="lf-muted" x-text="when(r.date)"></small></div>
+            <p x-show="r.review" x-text="r.review"></p>
+          </div>
+        </template>
+        <p class="lf-muted" x-show="data.summary && !data.reviews.length">No written reviews yet.</p>
+      </div>
+    </template>
+  </div>
+  {% endif %}
+
+  {% if writeups_on %}
+  <div class="lf-pane" x-show="tab === 'writeups'" x-cloak x-data="atlasWriteups({{ challenge.id }})" x-init="$watch('tab', v => v === 'writeups' && load())">
+    <p class="lf-muted" x-show="loading && !data">Loading...</p>
+    <template x-if="data">
+      <div>
+        <div class="lf-card lf-locked" x-show="!data.can_read">
+          <iconify-icon icon="mdi:lock-outline" inline></iconify-icon>
+          <span x-text="data.count ? data.count + (data.count === 1 ? ' writeup is' : ' writeups are') + ' waiting for you' + (data.official_count ? ', including an official one' : '') + '. Solve the challenge to read them.' : 'Solve the challenge to read and share writeups.'"></span>
+        </div>
+        <div class="lf-row" x-show="data.can_write && !editing">
+          <button type="button" class="lab-btn lab-primary" @click="start()"><iconify-icon icon="mdi:pencil" inline></iconify-icon>
+            <span x-text="data.admin ? 'Write a writeup' : 'Share your writeup'"></span></button>
+          <small class="lf-muted" x-show="data.need_approval && !data.admin">An organiser checks each writeup before others can read it.</small>
+        </div>
+        <div class="lf-card" x-show="editing">
+          <input class="lf-input" type="text" maxlength="200" x-model="form.title" placeholder="Title, e.g. From open port to root in four steps">
+          <textarea class="lf-textarea" rows="10" maxlength="50000" x-model="form.body" placeholder="How you solved it. Markdown works: **bold**, `code`, lists, ```code blocks```, links."></textarea>
+          <input class="lf-input" type="url" maxlength="500" x-model="form.link" placeholder="Optional link to a blog post or video (https://...)">
+          <label class="lf-check" x-show="data.admin"><input type="checkbox" x-model="form.official"> Official writeup (shown first, marked Official)</label>
+          <div class="lf-row"><button type="button" class="lab-btn lab-primary" :disabled="busy" @click="save()">Save</button>
+            <button type="button" class="lab-btn" @click="editing = false">Cancel</button><small class="lf-bad" x-text="error"></small></div>
+        </div>
+        <template x-for="w in data.writeups" :key="w.id">
+          <article class="lf-writeup" :class="{ 'is-official': w.official }">
+            <header class="lf-writeup-head" @click="w.open = !w.open">
+              <span class="lf-badge lf-official" x-show="w.official">Official</span>
+              <span class="lf-badge" x-show="w.status !== 'approved'" :class="w.status === 'rejected' ? 'lf-rejected' : 'lf-pending'" x-text="w.status === 'rejected' ? 'Not accepted' : 'Waiting for approval'"></span>
+              <strong x-text="w.title"></strong>
+              <small class="lf-muted" x-text="'by ' + (w.mine ? 'you' : w.author) + ', ' + when(w.created_at)"></small>
+              <iconify-icon :icon="w.open ? 'mdi:chevron-up' : 'mdi:chevron-down'" inline></iconify-icon>
+            </header>
+            <div x-show="w.open">
+              <p class="lf-note lf-bad" x-show="w.note" x-text="'Organiser note: ' + w.note"></p>
+              <div class="lf-writeup-body" x-html="w.html"></div>
+              <p x-show="w.link"><a :href="w.link" target="_blank" rel="noopener nofollow ugc" x-text="w.link"></a></p>
+              <div class="lf-row">
+                <button type="button" class="lab-btn" x-show="w.mine || data.admin" @click="edit(w)">Edit</button>
+                <button type="button" class="lab-btn" x-show="w.mine || data.admin" @click="remove(w)">Delete</button>
+                <template x-if="data.admin">
+                  <span class="lf-row">
+                    <button type="button" class="lab-btn lab-primary" x-show="w.status !== 'approved'" @click="status(w, 'approved')">Approve</button>
+                    <button type="button" class="lab-btn" x-show="w.status !== 'rejected'" @click="status(w, 'rejected')">Reject</button>
+                  </span>
+                </template>
+              </div>
+            </div>
+          </article>
+        </template>
+        <p class="lf-muted" x-show="data.can_read && !data.writeups.length">No writeups yet.</p>
+      </div>
+    </template>
+  </div>
+  {% endif %}
+
+  <div class="lf-pane" x-show="tab === 'activity'" x-cloak x-data="atlasActivity({{ challenge.id }})" x-init="$watch('tab', v => v === 'activity' && load())">
+    <p class="lf-muted" x-show="loading && !data">Loading...</p>
+    <template x-if="data">
+      <div>
+        <div class="lf-subtabs">
+          <button type="button" :class="{ 'on': view === 'mine' }" @click="view = 'mine'" x-text="(data.team ? 'Your team' : 'You') + ' (' + data.mine.length + ')'"></button>
+          <button type="button" :class="{ 'on': view === 'everyone' }" @click="view = 'everyone'" x-text="'Everyone (' + data.everyone.length + ')'"></button>
+          <small class="lf-muted" x-text="data.opened_by + (data.opened_by === 1 ? ' user has' : ' users have') + ' opened this challenge'"></small>
+        </div>
+        <ol class="lf-log">
+          <template x-for="(e, i) in (view === 'mine' ? data.mine : data.everyone)" :key="i">
+            <li :class="'k-' + e.kind.replace(/ /g, '-')">
+              <span class="lf-log-kind" x-text="e.kind"></span>
+              <span class="lf-log-text"><strong x-show="e.who" x-text="e.who + ' '"></strong><span x-text="e.text"></span>
+                <code x-show="e.extra" x-text="e.extra"></code></span>
+              <time class="lf-muted" :title="e.date" x-text="when(e.date)"></time>
+            </li>
+          </template>
+        </ol>
+        <p class="lf-muted" x-show="!(view === 'mine' ? data.mine : data.everyone).length" x-text="view === 'mine' ? 'Nothing yet. Start the challenge on the Play tab.' : 'Nobody has solved anything here yet.'"></p>
+        <p class="lf-note" x-show="view === 'everyone'">Shows solves and right answers. What others typed is never shown.</p>
+      </div>
+    </template>
+  </div>
+</div>
+<style>
+  [x-cloak] { display: none !important; }
+  .lf-tabbar { display: flex; gap: .3rem; flex-wrap: wrap; border-bottom: 2px solid #f0dcd0; margin: .6rem 0 .8rem; }
+  .lf-tabbar button { border: 0; background: transparent; padding: .45rem .85rem; font: inherit; font-weight: 700; font-size: .9rem; color: #001253;
+    opacity: .7; border-bottom: 3px solid transparent; margin-bottom: -2px; cursor: pointer; border-radius: .4rem .4rem 0 0; }
+  .lf-tabbar button:hover { opacity: 1; background: #fff3ec; }
+  .lf-tabbar button.on { opacity: 1; border-bottom-color: #ec672c; color: #ec672c; }
+  .lf-muted { opacity: .65; } .lf-note { font-size: .85rem; opacity: .8; margin: .4rem 0; }
+  .lf-good { color: #2e9e5b; } .lf-bad { color: #c0392b; }
+  .lf-card { border: 1px solid #f0dcd0; border-radius: .7rem; padding: .7rem .85rem; margin: .5rem 0 .8rem; background: #fffaf7; display: flex; flex-direction: column; gap: .5rem; }
+  .lf-locked { flex-direction: row; align-items: center; gap: .5rem; }
+  .lf-row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .lf-textarea, .lf-input { width: 100%; font: inherit; font-size: .9rem; padding: .5rem .6rem; border: 2px solid #f0c7b2; border-radius: .5rem; background: #fff; color: #001253; }
+  .lf-textarea:focus, .lf-input:focus { outline: none; border-color: #ec672c; }
+  .lf-check { font-size: .88rem; display: flex; gap: .4rem; align-items: center; }
+  .lf-rate-summary { display: flex; gap: .8rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .4rem; }
+  .lf-big { font-size: 1.8rem; font-weight: 800; color: #001253; } .lf-thumbs { opacity: .8; }
+  .lf-rate-buttons { display: flex; gap: .5rem; }
+  .lab-btn.lf-picked { background: #2e9e5b; color: #fff; border-color: #2e9e5b; } .lab-btn.lf-picked.lf-bad { background: #c0392b; border-color: #c0392b; }
+  .lf-review { border-top: 1px solid rgba(128,128,128,.2); padding: .5rem 0; }
+  .lf-review.is-mine { background: #fff7f2; }
+  .lf-review-head { display: flex; gap: .4rem; align-items: center; } .lf-review p { margin: .3rem 0 0; white-space: pre-wrap; }
+  .lf-writeup { border: 1px solid #f0dcd0; border-radius: .7rem; margin: .5rem 0; background: #fff; overflow: hidden; }
+  .lf-writeup.is-official { border-color: #ec672c; box-shadow: 0 0 0 1px #ec672c inset; }
+  .lf-writeup-head { display: flex; gap: .5rem; align-items: center; padding: .6rem .8rem; cursor: pointer; flex-wrap: wrap; }
+  .lf-writeup-head small { margin-left: auto; } .lf-writeup > div { padding: 0 .9rem .8rem; }
+  .lf-writeup-body { line-height: 1.55; } .lf-writeup-body pre { background: #0d1b3e; color: #e8eefc; padding: .6rem; border-radius: .4rem; overflow: auto; }
+  .lf-writeup-body img { max-width: 100%; }
+  .lf-badge { font-size: .68rem; font-weight: 800; text-transform: uppercase; padding: .1rem .45rem; border-radius: .3rem; color: #fff; background: #8d9cc3; }
+  .lf-official { background: #ec672c; } .lf-pending { background: #d4a017; } .lf-rejected { background: #c0392b; }
+  .lf-subtabs { display: flex; gap: .4rem; align-items: center; margin-bottom: .5rem; flex-wrap: wrap; }
+  .lf-subtabs button { border: 1px solid #f0c7b2; background: #fff; border-radius: 1rem; padding: .2rem .7rem; font: inherit; font-size: .85rem; cursor: pointer; color: #001253; }
+  .lf-subtabs button.on { background: #001253; color: #fff; border-color: #001253; }
+  .lf-subtabs small { margin-left: auto; }
+  .lf-log { list-style: none; padding: 0; margin: 0; max-height: 420px; overflow: auto; }
+  .lf-log li { display: grid; grid-template-columns: 7.5rem 1fr auto; gap: .6rem; align-items: baseline; padding: .35rem .2rem; border-bottom: 1px solid rgba(128,128,128,.15); font-size: .88rem; }
+  .lf-log-kind { font-size: .68rem; font-weight: 800; text-transform: uppercase; color: #fff; background: #8d9cc3; border-radius: .3rem; padding: .1rem .4rem; text-align: center; }
+  .lf-log .k-final-flag .lf-log-kind, .lf-log .k-first-blood .lf-log-kind { background: #2e9e5b; } .lf-log .k-first-blood .lf-log-kind { background: #d4a017; }
+  .lf-log .k-wrong-flag .lf-log-kind, .lf-log .k-wrong-answer .lf-log-kind { background: #c0392b; } .lf-log .k-answer .lf-log-kind { background: #3b82f6; }
+  .lf-log .k-hint .lf-log-kind { background: #e5484d; } .lf-log .k-machine .lf-log-kind { background: #001253; } .lf-log .k-writeup .lf-log-kind, .lf-log .k-review .lf-log-kind { background: #a855f7; }
+  .lf-log code { font-size: .8em; margin-left: .3rem; word-break: break-all; }
+</style>
+{% endmacro %}

@@ -443,6 +443,11 @@ def admin_instances():
         query = query.filter(db.or_(
             ProxmoxInstance.status.in_(ACTIVE_STATUSES + ("attention",)),
             ProxmoxInstance.cooldown_until > service.utcnow()))
+    since, until = _date_range(request.args)
+    if since:
+        query = query.filter(ProxmoxInstance.created_at >= since)
+    if until:
+        query = query.filter(ProxmoxInstance.created_at < until)
     rows = query.order_by(ProxmoxInstance.id.desc()).limit(500).all()
 
     users = {u.id: u for u in Users.query.filter(Users.id.in_({r.user_id for r in rows} or {0})).all()}
@@ -712,6 +717,25 @@ def admin_test_connection():
 # ----------------------------------------------------------------------------
 # Admin: event log
 # ----------------------------------------------------------------------------
+def _date_range(args):
+    """from=YYYY-MM-DD, to=YYYY-MM-DD (both days included; UTC) -> (since, until) datetimes or None."""
+    from datetime import datetime, timedelta
+    out = []
+    for key, add in (("from", 0), ("to", 1)):
+        v = (args.get(key) or "").strip()[:10]
+        try:
+            out.append(datetime.strptime(v, "%Y-%m-%d") + timedelta(days=add) if v else None)
+        except ValueError:
+            out.append(None)
+    return out[0], out[1]
+
+
+def _filters(args):
+    since, until = _date_range(args)
+    return {"since": since, "until": until, "user": args.get("user"), "challenge": args.get("challenge"),
+            "ip": args.get("ip"), "kind": args.get("kind")}
+
+
 def _event_query():
     a = request.args
     q = ProxmoxEvent.query
@@ -727,6 +751,16 @@ def _event_query():
                 q = q.filter(getattr(ProxmoxEvent, field) == int(a[field]))
             except ValueError:
                 pass
+    since, until = _date_range(a)
+    if since:
+        q = q.filter(ProxmoxEvent.created_at >= since)
+    if until:
+        q = q.filter(ProxmoxEvent.created_at < until)
+    for arg, cols in (("user", (ProxmoxEvent.user_name, ProxmoxEvent.actor_name, ProxmoxEvent.team_name)),
+                      ("ip", (ProxmoxEvent.actor_ip,)), ("challenge", (ProxmoxEvent.challenge_name,))):
+        val = (a.get(arg) or "").strip()[:100].replace("%", "").replace("_", "")
+        if val:
+            q = q.filter(db.or_(*[c.ilike("%" + val + "%") for c in cols]))
     text_q = (a.get("q") or "").strip()[:100]
     if text_q:
         like = "%" + text_q.replace("%", "").replace("_", "") + "%"
@@ -1244,6 +1278,7 @@ def _discord_hooks(state):
     app.jinja_env.globals["atlas_share_url"] = share_url
     app.jinja_env.globals["atlas_can_see_logins"] = can_see_logins
     app.jinja_env.globals["atlas_asset_url"] = asset_url
+    app.jinja_env.globals["atlas_writeups_enabled"] = lambda: bool(cfg.get("writeups_enabled"))
 
     static_prefixes = ("/themes/", "/plugins/atlas/assets/", "/files/", "/static/", "/plugins/atlas/v/")
 
@@ -1343,10 +1378,11 @@ def admin_stats(section):
     if section == "ips":
         return _ok(**stats.ips(request.args.get("q", ""), request.args.get("shared") == "1"))
     if section == "solves":
-        return _ok(**stats.solves())
+        f = _filters(request.args)
+        return _ok(**stats.solves(f["since"], f["until"], (f["challenge"] or "").strip() or None))
     if section == "logins":
         uid = request.args.get("user_id", type=int)
-        data = stats.logins(uid)
+        data = stats.logins(uid, _filters(request.args))
         if uid:
             u = Users.query.get(uid)
             data["user"] = {"id": uid, "name": u.name if u else "#%d" % uid}
@@ -1412,7 +1448,7 @@ def admin_stats_player(user_id):
 def admin_question_submissions():
     from . import stats
     return _ok(**stats.question_submissions(request.args.get("type", ""), request.args.get("q", ""),
-                                            request.args.get("page", 1, type=int)))
+                                            request.args.get("page", 1, type=int), filters=_filters(request.args)))
 
 
 @bp.route("/admin/question-submissions.csv", methods=["GET"])
@@ -1422,7 +1458,8 @@ def admin_question_submissions_csv():
     import io
     from flask import Response
     from . import stats
-    data = stats.question_submissions(request.args.get("type", ""), request.args.get("q", ""), 1, per_page=100000)
+    data = stats.question_submissions(request.args.get("type", ""), request.args.get("q", ""), 1, per_page=100000,
+                                      filters=_filters(request.args))
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["id", "date_utc", "user", "team", "challenge", "question", "prompt", "answer", "correct", "points", "ip"])
@@ -1533,6 +1570,125 @@ def admin_report_download():
     fmt = request.args.get("format", "pdf")
     formats = [f for f in fmt.split(",") if f in reports.FORMATS] or ["pdf"]
     name = (request.args.get("name") or "Export")[:80]
-    filename, mime, data = reports.build_file(name, keys, period, formats)
+    since, until = _date_range(request.args)
+    filename, mime, data = reports.build_file(name, keys, period, formats, since, until)
     events.record("report_download", "Exported %s (%s)" % (", ".join(keys), ", ".join(formats)))
     return _file_response(filename, mime, data)
+
+
+# ----------------------------------------------------------------------------
+# Challenge page tabs: reviews, writeups, activity; favourites
+# ----------------------------------------------------------------------------
+def _community_chal(challenge_id):
+    from . import community
+    user = get_current_user()
+    try:
+        return user, community.challenge_for(user, challenge_id), None
+    except community.NotAllowed as exc:
+        return user, None, _error(str(exc), 404)
+
+
+@bp.route("/api/challenge/<int:challenge_id>/reviews", methods=["GET"])
+@authed_only
+def challenge_reviews(challenge_id):
+    from . import community
+    user, chal, err = _community_chal(challenge_id)
+    return err or _ok(**community.reviews(chal, user))
+
+
+@bp.route("/api/challenge/<int:challenge_id>/writeups", methods=["GET"])
+@authed_only
+def challenge_writeups(challenge_id):
+    from . import community
+    user, chal, err = _community_chal(challenge_id)
+    return err or _ok(**community.writeups(chal, user))
+
+
+@bp.route("/api/challenge/<int:challenge_id>/writeups", methods=["POST"])
+@bp.route("/api/challenge/<int:challenge_id>/writeups/<int:writeup_id>", methods=["POST"])
+@authed_only
+@require_verified_emails
+@ratelimit(method="POST", limit=10, interval=60)
+def challenge_writeup_save(challenge_id, writeup_id=None):
+    from . import community, notify
+    user, chal, err = _community_chal(challenge_id)
+    if err:
+        return err
+    try:
+        w = community.save_writeup(chal, user, request.get_json(silent=True) or {}, writeup_id)
+    except community.NotAllowed as exc:
+        return _error(str(exc), 403)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    events.record("writeup_saved", "Writeup %s: %s (%s)" % ("edited" if writeup_id else "submitted", w.title[:80], w.status),
+                  challenge=chal, user=user)
+    if not is_admin() and not writeup_id and notify.enabled("activity"):
+        notify.send("activity", {"title": "Writeup submitted",
+                                 "description": "**%s** shared a writeup for **%s**%s." % (
+                                     notify.md(user.name, 60), notify.md(chal.name),
+                                     " (waiting for approval)" if w.status == "pending" else ""),
+                                 "color": notify.COLORS["question"]})
+    return _ok(writeup=community.writeup_dict(w, user))
+
+
+@bp.route("/api/writeups/<int:writeup_id>/delete", methods=["POST"])
+@authed_only
+def writeup_delete(writeup_id):
+    from .models import AtlasWriteup
+    user = get_current_user()
+    w = AtlasWriteup.query.get(writeup_id)
+    if w is None or (w.user_id != user.id and not is_admin()):
+        return _error("Writeup not found", 404)
+    title = w.title
+    db.session.delete(w)
+    db.session.commit()
+    events.record("writeup_deleted", "Writeup deleted: %s" % title[:80], user=user)
+    return _ok()
+
+
+@bp.route("/admin/writeups", methods=["GET"])
+@admins_only
+def admin_writeups():
+    from . import community
+    return _ok(writeups=community.pending_writeups())
+
+
+@bp.route("/admin/writeups/<int:writeup_id>/status", methods=["POST"])
+@admins_only
+def admin_writeup_status(writeup_id):
+    from . import community
+    from .models import AtlasWriteup
+    w = AtlasWriteup.query.get_or_404(writeup_id)
+    data = request.get_json(silent=True) or {}
+    try:
+        community.set_status(w, data.get("status"), data.get("note"), get_current_user())
+    except ValueError as exc:
+        return _error(str(exc))
+    events.record("writeup_reviewed", "Writeup %s: %s" % (w.status, w.title[:80]))
+    return _ok(writeup=community.writeup_dict(w, get_current_user()))
+
+
+@bp.route("/api/challenge/<int:challenge_id>/activity", methods=["GET"])
+@authed_only
+def challenge_activity(challenge_id):
+    from . import community
+    user, chal, err = _community_chal(challenge_id)
+    return err or _ok(**community.activity(chal, user))
+
+
+@bp.route("/api/favorites", methods=["GET"])
+@authed_only
+def favorites_list():
+    from . import community
+    return _ok(favorites=community.favorites(get_current_user()))
+
+
+@bp.route("/api/favorites/<int:challenge_id>", methods=["POST"])
+@authed_only
+@ratelimit(method="POST", limit=60, interval=60)
+def favorites_toggle(challenge_id):
+    from . import community
+    user, chal, err = _community_chal(challenge_id)
+    if err:
+        return err
+    return _ok(favorite=community.toggle_favorite(user, chal))

@@ -2037,3 +2037,152 @@ def test_schedule_times():
     m = AtlasReport(schedule="monthly", hour=9, monthday=25)
     assert reports.last_due(m, now) == datetime(2026, 2, 25, 9) and reports.next_due(m, now) == datetime(2026, 3, 25, 9)
     assert reports.last_due(AtlasReport(schedule="manual"), now) is None
+
+
+def test_challenge_tabs_heart_and_favorites(app):
+    from tests.helpers import gen_challenge
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        cid, ids = _setup_questions(app)
+        std = gen_challenge(app.db, name="Crypto 1", category="Crypto", value=50).id
+        register_user(app)
+        c = login_as_user(app)
+        for chal in (cid, std):
+            view = c.get("/api/v1/challenges/%d" % chal).get_json()["data"]["view"]
+            assert view.count('class="lf-tabbar"') == 1, chal                  # one tab bar, never nested
+            assert "atlasReviews(%d)" % chal in view and "atlasWriteups(%d)" % chal in view and "atlasActivity(%d)" % chal in view
+            assert 'atlasFavorite(%d)' % chal in view
+        assert c.post("/plugins/atlas/api/favorites/%d" % cid, json={}).get_json()["favorite"] is True
+        assert c.post("/plugins/atlas/api/favorites/%d" % std, json={}).get_json()["favorite"] is True
+        favs = c.get("/plugins/atlas/api/favorites").get_json()["favorites"]
+        assert [f["name"] for f in favs] == ["Crypto 1", "Box"] and favs[0]["solved"] is False
+        assert c.post("/plugins/atlas/api/favorites/%d" % std, json={}).get_json()["favorite"] is False
+        assert [f["id"] for f in c.get("/plugins/atlas/api/favorites").get_json()["favorites"]] == [cid]
+        assert 'data-target="tabFavorites"' in c.get("/user").get_data(as_text=True)
+        assert c.post("/plugins/atlas/api/favorites/99999", json={}).status_code == 404
+        set_config("challenge_ratings", "disabled")
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        assert "atlasReviews(" not in view and "atlasWriteups(" in view
+
+
+def test_reviews_after_solving(app):
+    from CTFd.utils import set_config
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        d = alice.get("/plugins/atlas/api/challenge/%d/reviews" % cid).get_json()
+        assert d["mode"] == "public" and d["can_rate"] is False and d["summary"]["count"] == 0
+        assert alice.put("/api/v1/challenges/%d/ratings" % cid, json={"value": 1, "review": "x"}).status_code == 403
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        assert alice.put("/api/v1/challenges/%d/ratings" % cid, json={"value": 1, "review": "Great lab, learned a lot"}).get_json()["success"]
+        d = bob.get("/plugins/atlas/api/challenge/%d/reviews" % cid).get_json()
+        assert d["summary"] == {"up": 1, "down": 0, "count": 1, "liked": 100} and d["reviews"][0]["review"] == "Great lab, learned a lot"
+        assert d["reviews"][0]["name"] == "alice" and not d["reviews"][0]["mine"]
+        set_config("challenge_ratings", "private")
+        d = bob.get("/plugins/atlas/api/challenge/%d/reviews" % cid).get_json()
+        assert d["summary"] is None and d["reviews"] == []
+        assert alice.get("/plugins/atlas/api/challenge/%d/reviews" % cid).get_json()["reviews"][0]["mine"]
+
+
+def test_writeups_need_a_solve_and_approval(app):
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        for n in ("alice", "bob", "carol"):
+            register_user(app, name=n, email=n + "@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        carol = login_as_user(app, name="carol", password="pw123456")
+        admin = login_as_user(app, name="admin", password="password")
+        body = {"title": "How I did it", "body": "First scan the ports with nmap, then log in with the found password."}
+        assert alice.post("/plugins/atlas/api/challenge/%d/writeups" % cid, json=body).status_code == 403   # not solved
+        for u in (alice, bob):
+            u.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        bad = alice.post("/plugins/atlas/api/challenge/%d/writeups" % cid, json={"title": "x", "body": "short"})
+        assert bad.status_code == 400
+        w = alice.post("/plugins/atlas/api/challenge/%d/writeups" % cid, json=body).get_json()["writeup"]
+        assert w["status"] == "pending" and w["mine"]
+        assert bob.get("/plugins/atlas/api/challenge/%d/writeups" % cid).get_json()["writeups"] == []     # not approved yet
+        mine = alice.get("/plugins/atlas/api/challenge/%d/writeups" % cid).get_json()["writeups"]
+        assert len(mine) == 1 and mine[0]["status"] == "pending"
+        pend = admin.get("/plugins/atlas/admin/writeups").get_json()["writeups"]
+        assert pend[0]["title"] == "How I did it" and pend[0]["challenge"] == "Box"
+        assert admin.post("/plugins/atlas/admin/writeups/%d/status" % w["id"], json={"status": "approved"}).get_json()["success"]
+        seen = bob.get("/plugins/atlas/api/challenge/%d/writeups" % cid).get_json()
+        assert seen["can_read"] and seen["writeups"][0]["author"] == "alice" and "<p>" in seen["writeups"][0]["html"]
+        assert seen["writeups"][0]["body"] is None                                   # raw text only for author/admin
+        off = admin.post("/plugins/atlas/api/challenge/%d/writeups" % cid,
+                         json={"title": "Official solution", "body": "The intended path: <script>alert(1)</script> **nmap** then ssh.", "official": True}).get_json()["writeup"]
+        assert off["official"] and off["status"] == "approved" and "<script>" not in off["html"] and "<strong>nmap</strong>" in off["html"]
+        locked = carol.get("/plugins/atlas/api/challenge/%d/writeups" % cid).get_json()
+        assert locked["can_read"] is False and locked["writeups"] == [] and locked["count"] == 2 and locked["official_count"] == 1
+        admin.post("/plugins/atlas/admin/settings", json={"writeups_visibility": "everyone"})
+        assert len(carol.get("/plugins/atlas/api/challenge/%d/writeups" % cid).get_json()["writeups"]) == 2
+        bobs = bob.post("/plugins/atlas/api/challenge/%d/writeups" % cid, json=dict(body, title="Bob's way")).get_json()["writeup"]
+        admin.post("/plugins/atlas/admin/writeups/%d/status" % bobs["id"], json={"status": "rejected", "note": "Too short, add the steps"})
+        bw = [x for x in bob.get("/plugins/atlas/api/challenge/%d/writeups" % cid).get_json()["writeups"] if x["id"] == bobs["id"]][0]
+        assert bw["status"] == "rejected" and bw["note"] == "Too short, add the steps"
+        assert alice.post("/plugins/atlas/api/writeups/%d/delete" % bobs["id"], json={}).status_code == 404   # not hers
+        assert bob.post("/plugins/atlas/api/writeups/%d/delete" % bobs["id"], json={}).get_json()["success"]
+        assert alice.post("/plugins/atlas/api/challenge/%d/writeups/%d" % (cid, off["id"]), json=body).status_code == 403
+
+
+def test_challenge_activity_tab(app):
+    from CTFd.models import Users
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        alice.get("/api/v1/challenges/%d" % cid)
+        qapi(alice, ids[1], "wrongpass"); qapi(alice, ids[1], "Sup3rSecret")
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{guess}"})
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        mine = alice.get("/plugins/atlas/api/challenge/%d/activity" % cid).get_json()
+        kinds = [e["kind"] for e in mine["mine"]]
+        assert {"opened", "wrong answer", "answer", "wrong flag", "final flag"} <= set(kinds)
+        assert [e for e in mine["mine"] if e["kind"] == "wrong flag"][0]["extra"] == "flag{guess}"
+        other = bob.get("/plugins/atlas/api/challenge/%d/activity" % cid).get_json()
+        assert other["mine"] == [] and other["everyone"][0]["who"] == "alice"
+        assert {e["kind"] for e in other["everyone"]} == {"first blood", "answer"}
+        assert "Sup3rSecret" not in str(other) and "flag{final}" not in str(other) and "wrongpass" not in str(other)
+        u = Users.query.filter_by(name="alice").first(); u.hidden = True; db.session.commit()
+        assert bob.get("/plugins/atlas/api/challenge/%d/activity" % cid).get_json()["everyone"] == []
+
+
+def test_admin_filters_by_date_user_ip_and_challenge(app):
+    from datetime import timedelta
+    from CTFd.plugins.atlas.models import ProxmoxEvent
+    with app.app_context():
+        cid, ids, a = _seed_activity(app)
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        b = _client_from(app, MTV); _login(b, "bob", "pw123456"); qapi(b, ids[0], 0)
+        old = ProxmoxEvent.query.order_by(ProxmoxEvent.id).first()
+        old.created_at = utcnow() - timedelta(days=40); db.session.commit()
+        admin = login_as_user(app, name="admin", password="password")
+        today = utcnow().date().isoformat()
+        ev = admin.get("/plugins/atlas/admin/events?from=%s&to=%s" % (today, today)).get_json()
+        assert ev["total"] >= 1 and all(e["time"][:10] == today for e in ev["events"])
+        assert admin.get("/plugins/atlas/admin/events?user=alice").get_json()["total"] >= 1
+        assert admin.get("/plugins/atlas/admin/events?user=nobody-here").get_json()["total"] == 0
+        assert admin.get("/plugins/atlas/admin/events?ip=102.89").get_json()["total"] >= 1
+        q = admin.get("/plugins/atlas/admin/question-submissions?user=bob").get_json()
+        assert q["total"] == 1 and q["rows"][0]["user"] == "bob"
+        assert admin.get("/plugins/atlas/admin/question-submissions?ip=102.89").get_json()["total"] == 1
+        assert admin.get("/plugins/atlas/admin/question-submissions?challenge=Box&from=%s" % today).get_json()["total"] == 2
+        assert admin.get("/plugins/atlas/admin/question-submissions?to=2000-01-01").get_json()["total"] == 0
+        lg = admin.get("/plugins/atlas/admin/stats/logins?kind=login&ip=8.8.8.8").get_json()
+        assert [r["name"] for r in lg["recent"]] == ["bob"]
+        assert admin.get("/plugins/atlas/admin/stats/solves?to=2000-01-01").get_json()["total"] == 0
+        assert admin.get("/plugins/atlas/admin/stats/solves?from=%s" % today).get_json()["total"] == 1
+        assert [c["name"] for c in admin.get("/plugins/atlas/admin/stats/solves?challenge=box").get_json()["challenges"]] == ["Box"]
+        pdf = admin.get("/plugins/atlas/admin/reports/download?sections=answers&format=csv&from=%s&to=%s&user=x" % (today, today))
+        assert pdf.status_code == 200 and pdf.data.count(b"\n") == 3                 # header + 2 answers today
+        none = admin.get("/plugins/atlas/admin/reports/download?sections=answers&format=csv&to=2000-01-01")
+        assert none.data.count(b"\n") == 1
+        mach = admin.get("/plugins/atlas/admin/instances?scope=all&to=2000-01-01").get_json()
+        assert mach["success"] and mach["instances"] == []

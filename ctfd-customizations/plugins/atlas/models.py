@@ -232,3 +232,29 @@ class AtlasReportRun(db.Model):
     mime = db.Column(db.String(64))
     size = db.Column(db.Integer)
     data = db.Column(db.LargeBinary(length=2 ** 24))
+
+
+class AtlasWriteup(db.Model):
+    """A walkthrough of a challenge, by a user who solved it or an official one by an admin."""
+    __tablename__ = "atlas_writeups"
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, index=True)
+    author_name = db.Column(db.String(128))                   # copied, so it reads correctly if the user goes
+    title = db.Column(db.String(200), nullable=False)
+    body = db.Column(db.Text, nullable=False)                 # Markdown
+    link = db.Column(db.String(500))                          # optional link to a blog post / video
+    official = db.Column(db.Boolean, nullable=False, default=False)
+    status = db.Column(db.String(10), nullable=False, default="pending", index=True)   # pending | approved | rejected
+    note = db.Column(db.String(500))                          # admin's note when rejecting
+    reviewed_by = db.Column(db.String(128))
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+
+class AtlasFavorite(db.Model):
+    """A challenge a user marked with the heart, listed on their profile."""
+    __tablename__ = "atlas_favorites"
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    challenge_id = db.Column(db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"), primary_key=True)
+    created_at = db.Column(db.DateTime, default=utcnow)

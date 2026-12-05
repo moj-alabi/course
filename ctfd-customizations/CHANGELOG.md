@@ -19,19 +19,49 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.1
+## What's new in 1.2.2
 
-* **Reports**: export any results as PDF or CSV, now or on a schedule (daily, weekly, monthly), sent to a
-  Discord channel and/or by email. Admin > Statistics > Reports.
-* **Export buttons everywhere in Statistics**: PDF / CSV / Print for the whole tab, and CSV on every table.
-* **New Overview charts**: roomy horizontal bars and a clear score histogram instead of the cramped pie charts
-  (the platform's original page is still there, closed, at the bottom).
-* **Geolocation and Map are one tab**: the map sits on top of the country and city tables.
-* **"Students" are now "users"** everywhere in ATLAS and its admin pages.
+* **Challenge tabs**: under the machine box every challenge now has **Play** (the challenge and its questions),
+  **Reviews** (ratings and reviews, after solving), **Writeups** (users' walkthroughs and official ones) and
+  **Activity** (everything you did on it, and everyone's solves).
+* **Favorites**: a heart on every challenge; your favorites are listed on your profile.
+* **Filters on the admin pages**: date pickers (from / to), user, challenge and IP filters on the event log,
+  machines, question answers, logins, solves, IP addresses and user lookup; exports follow the chosen dates.
 
 ---
 
-## 1.2.1 (2026-12-05)
+## 1.2.2 (2026-12-05)
+
+* **Added** tabs on the challenge page, under the machine box (lab challenges) or the title (other challenges):
+  * **Play**: the challenge as before (description, questions, files); the flag box stays at the bottom.
+  * **Reviews**: the platform's own challenge ratings. After solving, a user rates it (liked it / not for me) and
+    can write a review; everyone sees the share who liked it and the reviews. Follows Admin > Config >
+    Challenges > Challenge ratings (Public, Private: only admins see them, Disabled: the tab is hidden).
+  * **Writeups**: users who solved the challenge can share a walkthrough (Markdown, optional link). An admin
+    approves each one first (setting), and admins can post **official** writeups, shown first. By default only
+    users who solved the challenge can read them; others see how many are waiting. Rejected writeups show the
+    admin's note to the author. Markdown is cleaned of scripts before display.
+  * **Activity**: "You" (or your team): opened, machine started/ready/extended/stopped, answers and wrong
+    answers, wrong flags (with what was typed), hints, the solve, ratings and writeups. "Everyone": first blood,
+    solves and right answers, never what anyone typed; hidden accounts left out; hidden when scores are private
+    to admins.
+* **Added** a **heart** (favorite) next to Share on every challenge, and a **Favorites** tab on the user's own
+  profile listing them (solved or to do) with a link to each.
+* **Added** filters on the admin pages:
+  * Admin > ATLAS > Event log: **From / To dates**, **user or team**, **IP address** (plus level, action,
+    challenge, instance and text) and **Clear filters**; the CSV download follows the filters.
+  * Admin > ATLAS > User machines: started **From / To**; Question progress: filter by **user or team**.
+  * Admin > ATLAS > **Writeups**: waiting / approved / not accepted, search, approve and reject.
+  * Admin > Submissions > Question answers: **From / To**, **user**, **challenge**, **IP**.
+  * Admin > Statistics: Logins (From / To, user, IP, what: logins, visits, registrations, failed); Solves &
+    timing (From / To, challenge); IP addresses (last seen From / To); User lookup activity (From / To).
+    The tab's PDF / CSV export uses the chosen dates; report downloads accept `from` and `to`.
+* **Added** settings in Admin > ATLAS > Writeups: tab on/off, approval on/off, who can read (solvers or everyone).
+* New tables `atlas_writeups` and `atlas_favorites` are created on start.
+
+Upgrade: nothing to do. Ratings already given in the platform show up in the Reviews tab.
+
+## 1.2.1 (2026-12-05), commit `c6d648e`
 
 * **Added** reports (Admin > Statistics > **Reports**):
   * Choose any of: summary totals, rankings, institutions and countries, challenges (solves, solve rate, first
