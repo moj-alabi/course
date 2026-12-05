@@ -78,7 +78,11 @@ pveum user token add ctfd@pve students --privsep 1     # prints the secret ONCE.
 pveum acl modify /pool/ctf-students --users ctfd@pve --tokens 'ctfd@pve!students' --roles CTFdStudents
 pveum acl modify /vms/9001 --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVETemplateUser   # one line per template (built-in role: view + clone)
 pveum acl modify /storage/local-lvm --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVEDatastoreUser
-# if you use an SDN VNet:  pveum acl modify /sdn/zones/<zone>/<vnet> --tokens 'ctfd@pve!students' --roles PVESDNUser
+# Required: permission to put clones on the bridge the template uses. Plain Linux bridges (vmbr0, vmbr1, ...)
+# are checked under the built-in 'localnetwork' zone; without this, cloning fails with
+# "Permission check failed (/sdn/zones/localnetwork/vmbr1, SDN.Use)".
+pveum acl modify /sdn/zones/localnetwork --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVESDNUser   # all bridges
+# (for an SDN VNet instead: /sdn/zones/<zone>/<vnet>)
 ```
 
 The token can only touch the pool, the listed templates and the storage. It cannot reach other VMs.
