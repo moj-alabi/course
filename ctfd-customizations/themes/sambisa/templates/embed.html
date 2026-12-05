@@ -2,7 +2,7 @@
     Solves | Breakdown | Timeline side by side, sized to fit on one screen. -#}
 {% extends "base.html" %}
 {% block content %}
-<script>window.PVE_EMBED = true; /* charts skip their intro animation inside the panel */</script>
+<script>window.LAB_EMBED = true; /* charts skip their intro animation inside the panel */</script>
 <div class="embedProfile">
   {% block framedContent %}{% endblock framedContent %}
 </div>
@@ -41,7 +41,7 @@
 
   /* the scoreboard row above already shows name, rank and score; the full profile has the rest */
   .embedProfile #tabMembers, .embedProfile .profileDetailGroup, .embedProfile .totalScore,
-  .embedProfile .pveBreakdown, .embedProfile .pveHint { display: none !important; }
+  .embedProfile .labBreakdown, .embedProfile .labHint { display: none !important; }
 
   .embedProfile .sectionTitle { font-size: 1rem; margin: 0 0 .4rem; }
 
@@ -72,7 +72,7 @@
   .embedProfile .radarKeyHead { font-size: .68rem; }
 
   /* Timeline */
-  .embedProfile .chartContainer.pveTimeline { height: 290px !important; max-width: none; }
+  .embedProfile .chartContainer.labTimeline { height: 290px !important; max-width: none; }
 
   /* medium panels: keep the 2 x 2 grid, put the key under the radar */
   @media (max-width: 960px) {
@@ -80,7 +80,7 @@
     .embedProfile .radarWithKey { flex-wrap: wrap; }
     .embedProfile [x-ref="categoryRadar"] { flex-basis: 100% !important; height: 240px !important; min-height: 240px !important; }
     .embedProfile .radarKey { flex-basis: 100%; max-height: 120px; }
-    .embedProfile .chartContainer.pveTimeline { height: 230px !important; }
+    .embedProfile .chartContainer.labTimeline { height: 230px !important; }
   }
   /* phones: one column, same order */
   @media (max-width: 600px) {

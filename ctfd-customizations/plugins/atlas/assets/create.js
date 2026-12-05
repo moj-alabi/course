@@ -1,14 +1,14 @@
-// Fills the template dropdown from Proxmox and mirrors the choice into hidden inputs.
+// Fills the template dropdown from the hypervisor and mirrors the choice into hidden inputs.
 CTFd.plugin.run(function () {
-  var sel = document.getElementById("pve-template");
+  var sel = document.getElementById("lab-template");
   if (!sel) return;
-  var msg = document.getElementById("pve-template-msg");
+  var msg = document.getElementById("lab-template-msg");
   var saved = { vmid: sel.dataset.vmid, type: sel.dataset.type, node: sel.dataset.node, name: sel.dataset.name };
   function set(t) {
-    document.getElementById("pve-guest-type").value = t ? t.type : "";
-    document.getElementById("pve-template-node").value = t ? t.node : "";
-    document.getElementById("pve-template-vmid").value = t ? t.vmid : "";
-    document.getElementById("pve-template-name").value = t ? t.name : "";
+    document.getElementById("lab-guest-type").value = t ? t.type : "";
+    document.getElementById("lab-template-node").value = t ? t.node : "";
+    document.getElementById("lab-template-vmid").value = t ? t.vmid : "";
+    document.getElementById("lab-template-name").value = t ? t.name : "";
   }
   function label(t) { return (t.type === "lxc" ? "LXC" : "VM") + " | " + t.name + " (id " + t.vmid + ", " + t.node + ")"; }
   fetch("/plugins/atlas/admin/templates", { credentials: "same-origin" })
@@ -27,7 +27,7 @@ CTFd.plugin.run(function () {
         sel.appendChild(o);
       });
       if (saved.vmid && !matched) {
-        // Keep the saved choice even if Proxmox is unreachable right now.
+        // Keep the saved choice even if the hypervisor is unreachable right now.
         var o = document.createElement("option");
         o.value = "saved"; o.selected = true;
         o.textContent = "(saved) " + (saved.name || "template") + " (id " + saved.vmid + ")";

@@ -1,21 +1,21 @@
 <div class="form-group">
-	<label>Proxmox template<br>
+	<label>Hypervisor template<br>
 		<small class="form-text text-muted">
-			Read live from Proxmox. Every student gets a clone of this template.
+			Read live from the hypervisor. Every student gets a clone of this template.
 		</small>
 	</label>
-	<select class="form-control" id="pve-template"
+	<select class="form-control" id="lab-template"
 		data-vmid="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}"
 		data-type="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}"
 		data-node="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}"
 		data-name="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
 		<option value="">Loading templates...</option>
 	</select>
-	<small class="form-text" id="pve-template-msg"></small>
-	<input type="hidden" name="guest_type" id="pve-guest-type" value="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}">
-	<input type="hidden" name="template_node" id="pve-template-node" value="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}">
-	<input type="hidden" name="template_vmid" id="pve-template-vmid" value="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}">
-	<input type="hidden" name="template_name" id="pve-template-name" value="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
+	<small class="form-text" id="lab-template-msg"></small>
+	<input type="hidden" name="guest_type" id="lab-guest-type" value="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}">
+	<input type="hidden" name="template_node" id="lab-template-node" value="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}">
+	<input type="hidden" name="template_vmid" id="lab-template-vmid" value="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}">
+	<input type="hidden" name="template_name" id="lab-template-name" value="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
 </div>
 <div class="form-row">
 	<div class="form-group col-md-6">

@@ -1,4 +1,4 @@
-// Player widget for Proxmox challenges. Works with any CTFd theme that uses Alpine.
+// Player widget for the hypervisor challenges. Works with any CTFd theme that uses Alpine.
 (function () {
   var base = (window.init && window.init.urlRoot || "") + "/plugins/atlas/api/";
   function csrf() { return (window.init && window.init.csrfNonce) || (window.CTFd && CTFd.config && CTFd.config.csrfNonce) || ""; }
@@ -251,7 +251,7 @@
   }
 
   function register() {
-    Alpine.data("proxmoxInstance", component);
+    Alpine.data("labMachine", component);
     Alpine.data("atlasQuestions", questionsComponent);
     Alpine.data("atlasProgress", progressComponent);
     Alpine.data("atlasTracker", trackerComponent);

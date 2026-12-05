@@ -1,5 +1,5 @@
 """
-Thin Proxmox VE API client (QEMU VMs and LXC containers) plus an in-memory mock.
+Thin Hypervisor API client (QEMU VMs and LXC containers) plus an in-memory mock.
 
 Only the calls this plugin needs are implemented. All requests use an API token
 (`Authorization: PVEAPIToken=USER@REALM!TOKENID=SECRET`), never a password.
@@ -58,10 +58,10 @@ class ProxmoxClient:
                 method, self.base + path, timeout=self.timeout,
                 verify=self.verify, **kwargs)
         except requests.RequestException as exc:
-            raise ProxmoxError("Cannot reach Proxmox: %s" % exc.__class__.__name__)
+            raise ProxmoxError("Cannot reach the hypervisor: %s" % exc.__class__.__name__)
         if not resp.ok:
-            # Proxmox puts the reason in the HTTP status line / body.
-            raise ProxmoxError("Proxmox %s %s failed: %s %s" % (
+            # Hypervisor puts the reason in the HTTP status line / body.
+            raise ProxmoxError("Hypervisor %s %s failed: %s %s" % (
                 method, path, resp.status_code, resp.text[:200]))
         return resp.json().get("data")
 
@@ -146,10 +146,10 @@ class ProxmoxClient:
             data = self._req("GET", "/nodes/%s/tasks/%s/status" % (node, upid)) or {}
             if data.get("status") == "stopped":
                 if data.get("exitstatus") != "OK":
-                    raise ProxmoxError("Proxmox task failed: %s" % data.get("exitstatus"))
+                    raise ProxmoxError("Hypervisor task failed: %s" % data.get("exitstatus"))
                 return
             time.sleep(interval)
-        raise ProxmoxError("Timed out waiting for a Proxmox task")
+        raise ProxmoxError("Timed out waiting for a hypervisor task")
 
     def get_ips(self, guest_type, node, vmid):
         """IPv4 addresses reported by the guest (empty list until it is up)."""
@@ -171,7 +171,7 @@ class ProxmoxClient:
 
 
 class MockClient:
-    """In-memory stand-in so the whole flow can be tested without Proxmox."""
+    """In-memory stand-in so the whole flow can be tested without Hypervisor."""
 
     _lock = threading.Lock()
 
@@ -292,7 +292,7 @@ def client_from(url, token_id, token_secret, verify_tls=True, ca_bundle=None):
     """Client for explicit values (used by the admin 'Test connection' button)."""
     if settings.provider == "mock":
         return get_client()
-    missing = [n for n, v in (("Proxmox URL", url), ("API token ID", token_id),
+    missing = [n for n, v in (("Hypervisor URL", url), ("API token ID", token_id),
                               ("API token secret", token_secret)) if not v]
     if missing:
         raise ProxmoxError("Fill in: " + ", ".join(missing))

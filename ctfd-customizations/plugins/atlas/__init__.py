@@ -1,6 +1,6 @@
 """
 ATLAS (Automated Training Lab Allocation System): give each student their own LXC container or QEMU VM,
-cloned from a Proxmox template chosen on the challenge.
+cloned from a hypervisor template chosen on the challenge.
 """
 import contextlib
 import hashlib
@@ -35,9 +35,9 @@ def _validate(data, exc, creating):
     """Check the plugin's own fields before CTFd writes them."""
     if creating or "guest_type" in data:
         if data.get("guest_type") not in ("qemu", "lxc"):
-            raise exc("Pick a Proxmox template (guest type must be qemu or lxc).")
+            raise exc("Pick a hypervisor template (guest type must be qemu or lxc).")
     if creating and not data.get("template_vmid"):
-        raise exc("Pick a Proxmox template for this challenge.")
+        raise exc("Pick a hypervisor template for this challenge.")
     for field, (lo, hi) in INT_RANGES.items():
         if field in data and data[field] not in (None, ""):
             try:
@@ -106,6 +106,10 @@ class ProxmoxChallengeType(BaseChallenge):
     def read(cls, challenge):
         challenge = ProxmoxChallenge.query.filter_by(id=challenge.id).first()
         data = super().read(challenge)
+        from CTFd.utils.user import is_admin
+        if not is_admin():
+            # Players never see which template, node or guest type sits behind a challenge.
+            return data
         data.update({
             "guest_type": challenge.guest_type,
             "template_node": challenge.template_node,

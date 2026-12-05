@@ -3,7 +3,7 @@ Instance lifecycle: start (clone + boot + find IP), stop (stop + destroy),
 renew, admin edits, expiry reaper and orphan cleanup.
 
 DELETION SAFETY. The pool may hold machines CTFd did not create, so a guest is only
-ever stopped/deleted through destroy_exact(), which re-reads it from Proxmox and
+ever stopped/deleted through destroy_exact(), which re-reads it from the hypervisor and
 refuses unless ALL of these match what CTFd recorded when it created the clone:
   * the VM ID
   * the exact name
@@ -94,7 +94,7 @@ def clear_cooldown(account_id, challenge_id):
 
 
 class SafetyRefusal(ProxmoxError):
-    """The guest in Proxmox is not provably the one CTFd created. Nothing was touched."""
+    """The guest in the hypervisor is not provably the one CTFd created. Nothing was touched."""
 
 
 def make_key(account_id, challenge_id):
@@ -141,7 +141,6 @@ def serialize(inst, challenge, admin=False):
         "label": challenge.service_label,
         "hint": hint if running else "",
         "url": url,
-        "guest_type": inst.guest_type,
         "expires_at": _iso(inst.expires_at) if running else None,
         "seconds_left": left,
         "renewals_left": max(0, (challenge.max_renewals or 0) - (inst.renewals or 0)),
@@ -152,7 +151,7 @@ def serialize(inst, challenge, admin=False):
     }
     if admin:
         data.update({
-            "id": inst.id, "account_id": inst.account_id, "user_id": inst.user_id,
+            "id": inst.id, "account_id": inst.account_id, "user_id": inst.user_id, "guest_type": inst.guest_type,
             "challenge_id": inst.challenge_id, "node": inst.node, "vmid": inst.vmid,
             "name": inst.name, "detail": inst.error, "ip": inst.ip,
             "renewals": inst.renewals or 0, "max_renewals": challenge.max_renewals or 0,
@@ -170,7 +169,7 @@ def serialize(inst, challenge, admin=False):
 # --------------------------------------------------------------------------
 def verify_exact(client, vmid, name, marker, node=None):
     """
-    Return the guest dict if Proxmox VM `vmid` is provably the clone CTFd made,
+    Return the guest dict if the hypervisor VM `vmid` is provably the clone CTFd made,
     None if no guest with that ID exists, or raise SafetyRefusal explaining the mismatch.
     """
     if not vmid or not name or not marker:
@@ -305,7 +304,7 @@ def _provision(app, instance_id):
                         chal.guest_type, node, chal.template_vmid, candidate, name,
                         settings.pool, full=settings.full_clone, storage=settings.storage,
                         description=description_for(inst.marker, inst.account_id, chal.id))
-                    inst.vmid = candidate   # only recorded once Proxmox accepted the clone
+                    inst.vmid = candidate   # only recorded once Hypervisor accepted the clone
                     db.session.commit()
                     cloned = True
                     events.record("cloned", "Cloning template %s to VM %s '%s' on %s" % (
@@ -313,7 +312,7 @@ def _provision(app, instance_id):
                     break
                 except ProxmoxError as exc:
                     if "already exist" in str(exc).lower() and attempt < 4:
-                        events.record("vmid_taken", "VM ID %s was taken in Proxmox, trying another" % candidate,
+                        events.record("vmid_taken", "VM ID %s was taken in the hypervisor, trying another" % candidate,
                                       level="warning", inst=inst, challenge=chal, vmid=candidate, detail=str(exc))
                         time.sleep(random.uniform(0.2, 1.0))
                         continue
@@ -352,7 +351,7 @@ def _provision(app, instance_id):
             inst = ProxmoxInstance.query.get(instance_id)
             if inst is not None:
                 detail = str(exc)
-                cleanup = "nothing was created in Proxmox"
+                cleanup = "nothing was created in the hypervisor"
                 if cloned and inst.vmid:
                     try:
                         destroy_exact(client or get_client(), inst.vmid, inst.name,
@@ -418,7 +417,7 @@ def destroy_instance(instance_id, final_status="stopped"):
                       "%s VM %s '%s'" % (what, inst.vmid, inst.name) if inst.vmid else what + " (no VM was created)",
                       inst=inst)
     except SafetyRefusal as exc:
-        # Proxmox no longer matches what we created. Never retry automatically.
+        # Hypervisor no longer matches what we created. Never retry automatically.
         db.session.rollback()
         inst = ProxmoxInstance.query.get(instance_id)
         inst.status = "attention"
@@ -426,9 +425,9 @@ def destroy_instance(instance_id, final_status="stopped"):
         inst.cooldown_until = None   # not the student's doing: they may start a new machine now
         inst.error = str(exc)[:900]
         db.session.commit()
-        events.record("delete_refused", "Did not delete VM %s: Proxmox no longer matches what CTFd created" % inst.vmid,
+        events.record("delete_refused", "Did not delete VM %s: the hypervisor no longer matches what CTFd created" % inst.vmid,
                       level="error", inst=inst, detail=str(exc))
-    except Exception as exc:  # noqa: BLE001 - e.g. Proxmox unreachable; reaper retries
+    except Exception as exc:  # noqa: BLE001 - e.g. Hypervisor unreachable; reaper retries
         db.session.rollback()
         inst = ProxmoxInstance.query.get(instance_id)
         inst.status = "stopping"
@@ -482,14 +481,14 @@ def admin_edit(inst, minutes_left=None, reset_extensions=False):
 
 
 def forget_instance(inst):
-    """Admin: drop CTFd's record only. Proxmox is not touched."""
+    """Admin: drop CTFd's record only. The hypervisor is not touched."""
     if inst.status in ("provisioning",):
         raise InstanceStateError("Wait until the machine has finished starting.")
     inst.status = "forgotten"
     inst.active_key = None
-    inst.error = ((inst.error or "") + " | removed from CTFd by an admin; Proxmox untouched").strip(" |")[:900]
+    inst.error = ((inst.error or "") + " | removed from CTFd by an admin; hypervisor untouched").strip(" |")[:900]
     db.session.commit()
-    events.record("forgotten", "Record removed from CTFd by an admin; VM %s in Proxmox was not touched" % inst.vmid,
+    events.record("forgotten", "Record removed from CTFd by an admin; VM %s in the hypervisor was not touched" % inst.vmid,
                   level="warning", inst=inst)
 
 
@@ -548,18 +547,18 @@ _last_prune = 0.0
 # Live view and orphans
 # --------------------------------------------------------------------------
 def live_state(instances):
-    """Compare CTFd's records with Proxmox in one listing call. vmid -> short status text."""
+    """Compare CTFd's records with the hypervisor in one listing call. vmid -> short status text."""
     try:
         guests = {g["vmid"]: g for g in get_client().list_guests()}
     except Exception as exc:  # noqa: BLE001
-        return {"_error": "Could not reach Proxmox: %s" % exc}
+        return {"_error": "Could not reach the hypervisor: %s" % exc}
     out = {}
     for inst in instances:
         if not inst.vmid:
             continue
         g = guests.get(inst.vmid)
         if g is None:
-            out[inst.vmid] = "not in Proxmox"
+            out[inst.vmid] = "not in the hypervisor"
         elif g.get("name") != inst.name or g.get("pool") != settings.pool:
             out[inst.vmid] = "MISMATCH: VM %s is now %r in pool %r" % (inst.vmid, g.get("name"), g.get("pool"))
         else:

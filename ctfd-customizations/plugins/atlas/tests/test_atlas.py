@@ -1279,3 +1279,30 @@ def test_hints_can_belong_to_a_question(app):
         assert data[0]["hint_ids"] == [h2id] and data[1]["hint_ids"] == []
         admin_api(app, "post", "questions/q/%d/delete" % ids[0])
         assert all(q["hint_ids"] == [] for q in admin_api(app, "get", "questions/%d" % cid).get_json()["questions"])
+
+
+def test_private_scores_and_no_hypervisor_details_for_players(app):
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        set_config("score_visibility", "private"); set_config("account_visibility", "private")
+        cid = make_challenge(name="Box")
+        register_user(app)
+        anon = app.test_client()
+        for path in ("/scoreboard", "/users/2", "/api/v1/scoreboard", "/api/v1/scoreboard/top/10"):
+            assert anon.get(path).status_code in (302, 403), path
+        c = login_as_user(app)
+        assert c.get("/scoreboard").status_code == 200
+        assert c.get("/api/v1/scoreboard/top/10").status_code == 200
+        # nothing a player receives names the hypervisor, its templates or nodes
+        chal = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]
+        for key in ("template_vmid", "template_node", "template_name", "guest_type"):
+            assert key not in chal, key
+        api(c, "post", "start", {"challenge_id": cid})
+        inst = wait_for(c, cid, "running")["instance"]
+        assert "guest_type" not in inst and "vmid" not in inst and "node" not in inst
+        blobs = [chal["view"].lower(), str(inst).lower(),
+                 c.get("/plugins/atlas/assets/instance.js").get_data(as_text=True).lower(),
+                 c.get("/challenges").get_data(as_text=True).lower()]
+        for b in blobs:
+            assert "proxmox" not in b and "pve" not in b and "qemu" not in b

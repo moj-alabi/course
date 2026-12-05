@@ -6,7 +6,7 @@
 #}
 {% macro profile_extras_style() %}
 <style>
-  .pveBreakdown, .pveAudit { width: 100%; }
+  .labBreakdown, .labAudit { width: 100%; }
   .catBreak { margin: .5rem 0; border: 1px solid rgba(128,128,128,.35); border-radius: .4rem; padding: .35rem .75rem; }
   .radarWithKey { display: flex; gap: 1.25rem; align-items: stretch; flex-wrap: wrap; width: 100%; }
   .radarKey { flex: 0 1 240px; display: flex; flex-direction: column; gap: .3rem; max-height: 380px; overflow-y: auto; padding-right: .25rem; align-self: center; }
@@ -14,7 +14,7 @@
     background: transparent; border: 1px solid rgba(128,128,128,.35); border-radius: .35rem; padding: .3rem .5rem; color: inherit; font: inherit; cursor: pointer; }
   .radarKeyRow:hover:not(:disabled) { border-color: currentColor; }
   .radarKeyRow:disabled { cursor: default; opacity: .6; }
-  .listItem.pveFiltered { display: none !important; }
+  .listItem.labFiltered { display: none !important; }
   .radarKeyRow.is-filter { border-color: currentColor; background: rgba(84,112,198,.12); }
   .radarKeyHead { display: flex; justify-content: space-between; font-size: .75rem; opacity: .7; padding: 0 .5rem; }
   .radarKeyName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -37,9 +37,9 @@
 {% macro category_points(solves) %}
 {% if solves %}
 {{ profile_extras_style() }}
-<div class="progressBarChart pveBreakdown">
+<div class="progressBarChart labBreakdown">
   <h3 class="sectionTitle">{% trans %}Where the points came from{% endtrans %}</h3>
-  <p class="pveHint"><small>{% trans %}Open a category to see its challenges.{% endtrans %}</small></p>
+  <p class="labHint"><small>{% trans %}Open a category to see its challenges.{% endtrans %}</small></p>
   {% for category, items in solves | groupby('challenge.category') %}
   <details class="catBreak" data-category="{{ category }}">
     <summary>
@@ -65,7 +65,7 @@
 {% if solves %}
 {{ profile_extras_style() }}
 {% set run = namespace(total=0) %}
-<div class="pveAudit auditWrap">
+<div class="labAudit auditWrap">
   <table class="auditTable">
     <thead>
       <tr>
@@ -106,8 +106,8 @@
   .tabPane { height: auto !important; }
   .tabPane + .tabPane { margin-top: 1.5rem; }
   .tabPane .frameContentWrapper { min-height: 0 !important; }
-  .chartContainer.pveTimeline { height: 420px !important; max-width: 800px; margin: 0 auto; }
-  .chartContainer.pveTimeline > div { height: 100% !important; }
+  .chartContainer.labTimeline { height: 420px !important; max-width: 800px; margin: 0 auto; }
+  .chartContainer.labTimeline > div { height: 100% !important; }
 </style>
 <script>
   // Charts are drawn once their data arrives, sometimes while their box is still hidden

@@ -197,7 +197,7 @@ def admin_console():
 @bp.route("/admin/templates", methods=["GET"])
 @admins_only
 def admin_templates():
-    """Templates the challenge editor can choose from (read live from Proxmox)."""
+    """Templates the challenge editor can choose from (read live from the hypervisor)."""
     problems = settings.problems()
     if problems:
         return jsonify({"success": False, "error": " ".join(problems), "templates": []})
@@ -213,7 +213,7 @@ def admin_templates():
 @bp.route("/admin/instances", methods=["GET"])
 @admins_only
 def admin_instances():
-    """Machines with who started them and what Proxmox currently reports for each."""
+    """Machines with who started them and what the hypervisor currently reports for each."""
     scope = request.args.get("scope", "active")
     q = (request.args.get("q") or "").strip().lower()[:100]
     query = ProxmoxInstance.query
@@ -257,7 +257,7 @@ def admin_instances():
         "cooldown": ProxmoxInstance.query.filter(ProxmoxInstance.cooldown_until > service.utcnow()).count(),
     }
     return jsonify({"success": True, "instances": out, "counts": counts,
-                    "proxmox_error": live.get("_error")})
+                    "hypervisor_error": live.get("_error")})
 
 
 def _admin_delete(inst):
@@ -337,10 +337,10 @@ def admin_edit(instance_id):
 @bp.route("/admin/instances/<int:instance_id>/forget", methods=["POST"])
 @admins_only
 def admin_forget(instance_id):
-    """Drop CTFd's record without touching Proxmox (for machines already removed by hand)."""
+    """Drop CTFd's record without touching the hypervisor (for machines already removed by hand)."""
     inst = ProxmoxInstance.query.get_or_404(instance_id)
     if inst.status == "running":
-        return _error("Stop it instead. Removing a running machine from CTFd would leave it running in Proxmox.", 409)
+        return _error("Stop it instead. Removing a running machine from CTFd would leave it running in the hypervisor.", 409)
     try:
         service.forget_instance(inst)
     except service.InstanceStateError as exc:

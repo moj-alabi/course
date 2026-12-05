@@ -164,6 +164,15 @@ CTFd behind a Cloudflare tunnel:
   over your VPN, but anyone who registers could otherwise start machines and use up capacity.
   The per-account and total limits are your safety net.
 
+### Who can see scores
+In **Admin > Config > Visibility** set **Score Visibility** and **Account Visibility** to **Private**. Then the
+scoreboard, player/team pages, their solves and the timeline graphs are only shown to people who are logged in;
+anyone else is sent to the login page. (Challenges are already private by default.)
+
+### What players see of the lab
+Players never see which hypervisor runs their machine: the challenge page, its scripts and the API answers
+contain no hypervisor name, template, node, VM ID or guest type. The admin pages call it "the hypervisor" too.
+
 ## 4. Use it
 
 1. **Admin > Challenges > Create > "atlas"**.

@@ -3,7 +3,7 @@ Plugin settings.
 
 Each setting is read from, in order:
   1. the PROXMOX_* environment variable, if set (lets ops pin values; shown read-only in the panel)
-  2. the value saved in Admin > Proxmox (CTFd's config table, keys "proxmox_<name>")
+  2. the value saved in Admin > ATLAS (CTFd's config table, keys "proxmox_<name>")
   3. the default below
 
 The API token secret is stored encrypted (Fernet, key derived from CTFd's SECRET_KEY) and is
@@ -161,7 +161,7 @@ def validate(field, value):
         return value, None
     if field == "token_secret":
         if len(value) > 200 or any(c.isspace() for c in value):
-            return None, "does not look like a Proxmox token secret"
+            return None, "does not look like a hypervisor token secret"
         return value, None
     if field == "pool":
         if not _POOL_RE.match(value):
@@ -290,11 +290,11 @@ class Settings:
     def problems(self):
         """Human readable configuration problems (empty list when fine)."""
         if self.provider == "mock":
-            return [] if self.pool else ["Pick a pool in Admin > Proxmox."]
+            return [] if self.pool else ["Pick a pool in Admin > ATLAS."]
         out = []
         if self.provider != "proxmox":
             out.append("PROXMOX_PROVIDER must be 'proxmox' or 'mock'.")
-        for label, value in (("Proxmox URL", self.url), ("API token ID", self.token_id),
+        for label, value in (("Hypervisor URL", self.url), ("API token ID", self.token_id),
                              ("API token secret", self.token_secret), ("Pool", self.pool)):
             if not value:
                 out.append("%s is not set." % label)

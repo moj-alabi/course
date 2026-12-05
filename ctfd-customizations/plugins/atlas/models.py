@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from CTFd.models import Challenges, db
 
 ACTIVE_STATUSES = ("provisioning", "running", "stopping")
-# "attention": CTFd refused to delete because Proxmox no longer matches what it created.
+# "attention": CTFd refused to delete because the hypervisor no longer matches what it created.
 NEEDS_ADMIN_STATUSES = ("attention",)
 
 
@@ -19,7 +19,7 @@ class ProxmoxChallenge(Challenges):
         db.Integer, db.ForeignKey("challenges.id", ondelete="CASCADE"),
         primary_key=True)
 
-    # Which Proxmox template to clone for each student
+    # Which Hypervisor template to clone for each student
     guest_type = db.Column(db.String(8), default="qemu")   # qemu | lxc
     template_node = db.Column(db.String(64))
     template_vmid = db.Column(db.Integer)
@@ -56,7 +56,7 @@ class ProxmoxInstance(db.Model):
     vmid = db.Column(db.Integer, index=True)
     name = db.Column(db.String(128))
     ip = db.Column(db.String(64))
-    # Random ID written into the guest's Proxmox description at clone time
+    # Random ID written into the guest's Hypervisor description at clone time
     # ("ctfd-instance: <marker>"). A guest is only ever deleted if it still carries it.
     marker = db.Column(db.String(64), index=True)
 
