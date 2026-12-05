@@ -35,8 +35,8 @@
 {% endmacro %}
 
 {% macro category_points(solves) %}
-{% if solves %}
 {{ profile_extras_style() }}
+{% if solves %}
 <div class="progressBarChart labBreakdown">
   <h3 class="sectionTitle">{% trans %}Where the points came from{% endtrans %}</h3>
   <p class="labHint"><small>{% trans %}Open a category to see its challenges.{% endtrans %}</small></p>
@@ -197,7 +197,8 @@
         <div class="labKpi"><span>Accuracy</span><strong x-text="data.kpis.accuracy === null ? '-' : data.kpis.accuracy + '%'"></strong><small x-text="data.kpis.wrong + ' wrong tries'"></small></div>
         <div class="labKpi"><span>Hints used</span><strong x-text="data.kpis.hints"></strong><small x-text="data.kpis.hint_cost ? '-' + data.kpis.hint_cost + ' P' : 'no points spent'"></small></div>
         <div class="labKpi"><span>Average time to solve</span><strong x-text="dur(data.kpis.avg_solve_seconds)"></strong><small>first look to final flag</small></div>
-        <div class="labKpi"><span>Lab machine time</span><strong x-text="mins(data.kpis.machine_minutes)"></strong><small>machines running</small></div>
+        <div class="labKpi"><span>Lab machine time</span><strong x-text="data.kpis.machines ? dur(data.kpis.machine_seconds) : '-'"></strong>
+          <small x-text="data.kpis.running_now ? data.kpis.running_now + ' running now' : (data.kpis.machines ? 'total over ' + data.kpis.machines + (data.kpis.machines === 1 ? ' machine' : ' machines') : 'no machines started')"></small></div>
       </div>
       <p class="labStrength" x-show="data.strongest">
         <span><iconify-icon icon="mdi:arm-flex" inline></iconify-icon> Strongest: <strong x-text="data.strongest"></strong></span>
@@ -225,7 +226,8 @@
           <div class="n" :class="{'bad': r.wrong_flags + r.wrong_answers > 0}" :title="r.wrong_flags + ' wrong flags, ' + r.wrong_answers + ' wrong answers'" x-text="r.wrong_flags + r.wrong_answers"></div>
           <div class="n" x-text="r.hints ? r.hints + ' (-' + r.hint_cost + ')' : '0'"></div>
           <div class="n" :title="r.status === 'solved' ? 'From first opening it to the final flag' : 'Time since first opening it'" x-text="dur(r.status === 'solved' ? r.time_to_solve : r.time_spent)"></div>
-          <div class="n" x-text="mins(r.machine_minutes)"></div>
+          <div class="n" :title="r.machines ? r.machines + (r.machines === 1 ? ' machine' : ' machines') + (r.running_now ? ', one running now' : ', all stopped') : 'No machine started'">
+            <span x-text="r.machines ? dur(r.machine_seconds) : '-'"></span><small class="labLive" x-show="r.running_now"> running</small></div>
         </div>
       </template>
     </div>
@@ -281,6 +283,7 @@
   .labChal.is-solved .labStatus { background: #2e9e5b; } .labChal.is-progress .labStatus { background: #ec672c; }
   .labChal.is-solved .labBar > span { background: linear-gradient(90deg, #2e9e5b, #43c47a); }
   .labMuted { opacity: .7; }
+  .labLive { color: #2e9e5b; font-weight: 700; }
   @media (max-width: 800px) {
     .labChalHead { display: none; }
     .labChal { grid-template-columns: 1fr 1fr 1fr; }

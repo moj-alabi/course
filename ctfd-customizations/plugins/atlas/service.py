@@ -269,6 +269,7 @@ def _pick_vmid(client, attempt):
 
 def _fail(inst, message):
     inst.status = "failed"
+    inst.ended_at = inst.ended_at or utcnow()
     inst.error = (message or "")[:900]
     inst.active_key = None
     db.session.commit()
@@ -341,6 +342,7 @@ def _provision(app, instance_id):
 
             inst.ip = ip
             inst.status = "running"
+            inst.running_at = utcnow()
             inst.expires_at = utcnow() + timedelta(minutes=chal.ttl_minutes or 120)
             db.session.commit()
             events.record("running", "Running at %s:%s, expires in %s min" % (
@@ -408,6 +410,7 @@ def destroy_instance(instance_id, final_status="stopped"):
             destroy_exact(get_client(), inst.vmid, inst.name, inst.marker, inst.node)
         inst.status = final_status
         inst.active_key = None
+        inst.ended_at = inst.ended_at or utcnow()
         if final_status == "stopped":
             inst.error = None
         db.session.commit()
@@ -422,6 +425,7 @@ def destroy_instance(instance_id, final_status="stopped"):
         inst = ProxmoxInstance.query.get(instance_id)
         inst.status = "attention"
         inst.active_key = None
+        inst.ended_at = inst.ended_at or utcnow()
         inst.cooldown_until = None   # not the student's doing: they may start a new machine now
         inst.error = str(exc)[:900]
         db.session.commit()
@@ -486,6 +490,7 @@ def forget_instance(inst):
         raise InstanceStateError("Wait until the machine has finished starting.")
     inst.status = "forgotten"
     inst.active_key = None
+    inst.ended_at = inst.ended_at or utcnow()
     inst.error = ((inst.error or "") + " | removed from CTF by an admin; hypervisor untouched").strip(" |")[:900]
     db.session.commit()
     events.record("forgotten", "Record removed from CTF by an admin; VM %s in the hypervisor was not touched" % inst.vmid,

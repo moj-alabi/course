@@ -138,6 +138,27 @@ def rankings(view, admin=False):
 # --------------------------------------------------------------------------
 # Insights for one player or team
 # --------------------------------------------------------------------------
+def machine_seconds(inst, now=None):
+    """How long a machine was up: from becoming reachable to being stopped, expired or failed.
+
+    Starts that never became reachable count 0. Older rows without these times fall back to
+    created_at / expires_at so a machine is never counted past its own lifetime.
+    """
+    now = now or utcnow()
+    if inst.status == "provisioning":
+        return 0
+    start = inst.running_at or (inst.created_at if inst.status != "failed" else None)
+    if start is None:
+        return 0
+    if inst.ended_at:
+        end = inst.ended_at
+    elif inst.status in ("running", "stopping"):
+        end = now
+    else:   # ended before ended_at existed: never longer than its lifetime
+        end = min(x for x in (inst.updated_at, inst.expires_at, now) if x is not None)
+    return max(0, int((end - start).total_seconds()))
+
+
 def _rank_of(kind, account_id):
     from CTFd.utils.scores import get_standings, get_team_standings, get_user_standings
     if kind == "team":
@@ -222,9 +243,13 @@ def account_insights(kind, account_id, admin=False):
     for i in ProxmoxInstance.query.filter(inst_f).all():
         if i.challenge_id not in chals or not i.created_at:
             continue
-        end = now if i.status in ("provisioning", "running", "stopping") else (i.updated_at or i.created_at)
-        per[i.challenge_id]["machine_seconds"] += max(0, int((end - i.created_at).total_seconds()))
+        p = per[i.challenge_id]
+        if i.status in ("running", "stopping") and not i.ended_at:
+            p["running_now"] = p.get("running_now") or i.status == "running"
+        p["machines"] = p.get("machines", 0) + 1
+        p["machine_seconds"] += machine_seconds(i, now)
         touch(i.challenge_id, i.created_at)
+        touch(i.challenge_id, i.ended_at or (now if i.status in ("running", "stopping") else None))
 
     rows, cats = [], {}
     for cid, c in chals.items():
@@ -249,6 +274,7 @@ def account_insights(kind, account_id, admin=False):
             "questions": int(qcount.get(cid, 0) or 0), "answered": p["answered"],
             "wrong_flags": p["wrong_flags"], "wrong_answers": p["wrong_answers"],
             "hints": p["hints"], "hint_cost": p["hint_cost"], "machine_minutes": round(p["machine_seconds"] / 60),
+            "machine_seconds": p["machine_seconds"], "machines": p.get("machines", 0), "running_now": bool(p.get("running_now")),
             "first_seen": _iso(start), "solved_at": _iso(p["solved_at"]),
             "time_to_solve": int((p["solved_at"] - start).total_seconds()) if p["solved_at"] and start else None,
             "time_spent": int(((p["solved_at"] or p["last"]) - start).total_seconds()) if start else None,
@@ -273,7 +299,9 @@ def account_insights(kind, account_id, admin=False):
             "questions": answers_ok, "questions_total": int(sum(qcount.values()) or 0),
             "accuracy": int(round(100.0 * (flags_ok + answers_ok) / (flags_ok + answers_ok + wrong))) if (flags_ok + answers_ok + wrong) else None,
             "wrong": wrong, "hints": sum(r["hints"] for r in rows), "hint_cost": sum(r["hint_cost"] for r in rows),
-            "machine_minutes": sum(r["machine_minutes"] for r in rows),
+            "machine_minutes": round(sum(r["machine_seconds"] for r in rows) / 60),
+            "machine_seconds": sum(r["machine_seconds"] for r in rows),
+            "machines": sum(r["machines"] for r in rows), "running_now": sum(1 for r in rows if r["running_now"]),
             "avg_solve_seconds": int(sum(solve_times) / len(solve_times)) if solve_times else None,
         },
         "strongest": max(started, key=lambda c: c["percent"])["name"] if started else None,

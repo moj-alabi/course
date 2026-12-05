@@ -115,7 +115,7 @@ nav .navbar-brand:not(.lab-brand) { color: transparent !important; }
 /* ---- ATLAS challenge editor: tabs instead of one long page */
 .lab-edit-tabs { position: sticky; top: 56px; z-index: 5; background: var(--lab-bg); padding-top: .3rem; }
 .lab-edit-tabs .nav-link { cursor: pointer; }
-.lab-pane:not(.lab-active) { display: none; }
+.lab-tabs-ready .lab-pane:not(.lab-active) { display: none; }
 .lab-submit-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
   gap: 1rem; margin-top: 1rem; padding: .6rem 0; background: linear-gradient(180deg, rgba(255,247,242,0), var(--lab-bg) 35%); }
 .lab-submit-bar > div { order: 2; }
@@ -134,6 +134,6 @@ body:has(#challenge-update-container) .jumbotron h1 { font-size: 2rem; margin-bo
 body:has(#challenge-update-container) .jumbotron h2,
 body:has(#challenge-update-container) .jumbotron h3 { font-size: 1.05rem; display: inline-block; margin: 0 .5rem .3rem; opacity: .9; }
 body:has(#challenge-update-container) .jumbotron .fa-2x, body:has(#challenge-update-container) .jumbotron svg { font-size: 1.3rem; }
-.lab-pane[data-lab-pane="basics"].lab-active { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 0 1.25rem; }
+.lab-tabs-ready .lab-pane[data-lab-pane="basics"].lab-active { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 0 1.25rem; }
 .lab-pane .form-group { margin-bottom: .85rem; }
 .lab-pane label small.form-text { margin-top: .1rem; }

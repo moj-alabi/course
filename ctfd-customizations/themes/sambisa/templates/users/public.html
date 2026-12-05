@@ -15,7 +15,6 @@
   {% include "components/errors.html" %}
 </div>
 
-<div class="frameContentWrapper labInsightsWrap">{{ lab_insights("user", user.id) }}</div>
 <div class="tabPane" id="tabSolves">
   <div class="frameContentWrapper">
 
@@ -93,6 +92,7 @@
     </div>
     #}
 
+    <div class="labInsightsWrap">{{ lab_insights("user", user.id) }}</div>
     <h3 class="sectionTitle">{% trans %}Activity: final flags, questions and hints{% endtrans %}</h3>
     {{ activity_list(solves, awards) }}
 
@@ -135,7 +135,7 @@
     <div class="progressBarChart" :class="categoriesCount > 2 ? 'chart' : ''">
       <h3 class="sectionTitle">{% trans %}Category breakdown{% endtrans %}</h3>
       <div class="radarWithKey" x-show="categoriesCount > 2">
-      <div id="score-graph" x-ref="categoryRadar" style="flex: 1 1 360px; min-width: 0; min-height: 340px;">
+      <div id="score-graph" x-ref="categoryRadar" style="flex: 1 1 360px; min-width: 0; min-height: 290px; height: 290px;">
         Loading...
       </div>
       <div class="radarKey" x-data="{

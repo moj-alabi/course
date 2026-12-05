@@ -194,6 +194,16 @@ def admin_console():
         max_total=settings.max_active_total)
 
 
+@bp.route("/v/<version>/<any(create, update, view):name>.js", methods=["GET"])
+def versioned_asset(version, name):
+    """Challenge editor and view scripts under a path that changes with their content."""
+    import os
+    from flask import send_from_directory
+    resp = send_from_directory(os.path.join(os.path.dirname(__file__), "assets"), name + ".js",
+                               mimetype="application/javascript", max_age=86400 * 30)
+    return resp
+
+
 @bp.route("/admin/brand.js", methods=["GET"])
 @admins_only
 def admin_brand_js():

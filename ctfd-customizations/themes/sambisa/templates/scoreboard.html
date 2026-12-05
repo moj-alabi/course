@@ -23,7 +23,7 @@
     <div class="labRank" x-data="labRankings({{ teams_mode | tojson }})" x-init="load()">
       <div class="labRankBar">
         <div class="labRankViews" role="tablist">
-          <button type="button" role="tab" :class="{'active': view === 'global'}" @click="setView('global')"><iconify-icon icon="mdi:trophy" inline></iconify-icon> Hall of fame</button>
+          <button type="button" role="tab" :class="{'active': view === 'global'}" @click="setView('global')"><iconify-icon icon="mdi:trophy" inline></iconify-icon> {{ "Hall of fame (teams)" if teams_mode else "Hall of fame" }}</button>
           {% if teams_mode %}
           <button type="button" role="tab" :class="{'active': view === 'players'}" @click="setView('players')"><iconify-icon icon="mdi:account" inline></iconify-icon> Players</button>
           {% endif %}

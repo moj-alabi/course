@@ -184,36 +184,6 @@ CTFd.plugin.run(function () {
   load();
 });
 
-// ---- Tabs for the challenge edit form (see update.html)
-CTFd.plugin.run(function () {
-  var tabs = document.querySelectorAll("[data-lab-tab]");
-  if (!tabs.length) return;
-  var KEY = "lab.editTab";
-  function show(name) {
-    tabs.forEach(function (t) { t.classList.toggle("active", t.getAttribute("data-lab-tab") === name); });
-    document.querySelectorAll("[data-lab-pane]").forEach(function (p) {
-      p.classList.toggle("lab-active", p.getAttribute("data-lab-pane") === name);
-    });
-    try { localStorage.setItem(KEY, name); } catch (e) {}
-    // the description editor measures itself when it becomes visible
-    if (name === "description") document.querySelectorAll(".CodeMirror").forEach(function (cm) { if (cm.CodeMirror) cm.CodeMirror.refresh(); });
-  }
-  tabs.forEach(function (t) { t.addEventListener("click", function (e) { e.preventDefault(); show(t.getAttribute("data-lab-tab")); }); });
-  var saved = null;
-  try { saved = localStorage.getItem(KEY); } catch (e) {}
-  show(saved && document.querySelector('[data-lab-tab="' + saved + '"]') ? saved : "basics");
-  // A required field in a hidden tab would block Update without a visible message: open its tab.
-  var form = tabs[0].closest("form");
-  if (form) form.addEventListener("invalid", function (e) {
-    var pane = e.target.closest("[data-lab-pane]");
-    if (pane) show(pane.getAttribute("data-lab-pane"));
-  }, true);
-  // question count on the tab
-  var qc = document.getElementById("lab-q-count"), cid = (document.getElementById("lab-art-editor") || {}).dataset;
-  if (qc && cid && cid.challengeId) fetch("/plugins/atlas/admin/questions/" + cid.challengeId, { credentials: "same-origin" })
-    .then(function (r) { return r.json(); }).then(function (d) { qc.textContent = (d.questions || []).length || ""; }).catch(function () {});
-});
-
 // ---- Challenge art upload
 CTFd.plugin.run(function () {
   var box = document.getElementById("lab-art-editor");

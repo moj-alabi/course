@@ -1520,3 +1520,31 @@ def test_rankings_in_team_mode():
             assert t["kpis"]["solved"] == 1 and t["kpis"]["rank"] == 1
     finally:
         destroy_ctfd(app)
+
+
+def test_machine_time_is_running_time_only(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        inst = ProxmoxInstance.query.one()
+        assert inst.running_at is not None and inst.ended_at is None
+        inst.running_at = utcnow() - timedelta(minutes=10); db.session.commit()
+        live = c.get("/plugins/atlas/api/insights/me").get_json()
+        row = [r for r in live["challenges"] if r["id"] == cid][0]
+        assert row["running_now"] and 9 <= row["machine_minutes"] <= 11 and live["kpis"]["running_now"] == 1
+        api(c, "post", "stop", {"challenge_id": cid})
+        wait_for(c, cid, None)
+        db.session.expire_all()
+        inst = ProxmoxInstance.query.one()
+        assert inst.ended_at is not None
+        done = c.get("/plugins/atlas/api/insights/me").get_json()
+        row = [r for r in done["challenges"] if r["id"] == cid][0]
+        assert not row["running_now"] and 9 <= row["machine_minutes"] <= 11 and done["kpis"]["running_now"] == 0
+        # later changes to the record (e.g. an admin lifting the wait) do not add time
+        service.clear_cooldown(inst.account_id, cid)
+        ProxmoxInstance.query.update({"updated_at": utcnow() + timedelta(hours=5)}); db.session.commit()
+        again = c.get("/plugins/atlas/api/insights/me").get_json()
+        assert [r for r in again["challenges"] if r["id"] == cid][0]["machine_minutes"] == row["machine_minutes"]

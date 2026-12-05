@@ -103,11 +103,13 @@
       <small class="lab-muted" x-text="(inst.label ? inst.label + ' · ' : '') + 'port ' + (inst.port || '')"></small>
       <a class="lab-addr lab-link" x-show="inst.url" :href="inst.url || '#'" target="_blank" rel="noopener noreferrer"><code x-text="inst.url"></code> &#8599;</a>
       <button type="button" class="lab-btn" @click="copy()" x-text="copied ? 'Copied' : 'Copy'"></button>
-      <span class="lab-time">Time left <strong x-text="clock"></strong></span>
-      <button type="button" class="lab-btn" :disabled="busy || inst.renewals_left < 1" @click="renew()"
-        :title="inst.renewals_left < 1 ? 'No extensions left' : ''"
-        x-text="'Extend +' + inst.renew_minutes + ' min (' + inst.renewals_left + ' left)'"></button>
-      <button type="button" class="lab-btn lab-danger" :disabled="busy" @click="stop()" x-show="inst.can_stop">Stop</button>
+      <span class="lab-ctl">
+        <span class="lab-time">Time left <strong x-text="clock"></strong></span>
+        <button type="button" class="lab-btn" :disabled="busy || inst.renewals_left < 1" @click="renew()"
+          :title="inst.renewals_left < 1 ? 'No extensions left' : ''"
+          x-text="'Extend +' + inst.renew_minutes + ' min (' + inst.renewals_left + ' left)'"></button>
+        <button type="button" class="lab-btn lab-danger" :disabled="busy" @click="stop()" x-show="inst.can_stop">Stop</button>
+      </span>
     </div>
     <p class="lab-line" x-show="inst.hint"><code x-text="inst.hint"></code></p>
     <p class="lab-line lab-muted" x-show="inst.started_by && !inst.started_by_me">
@@ -270,7 +272,8 @@
   .lab-steps li{margin:.25rem 0}
   .lab-notes{white-space:pre-wrap}
   .lab-link{text-decoration:underline}
-  .lab-time{margin-left:.4rem;white-space:nowrap}
+  .lab-time{white-space:nowrap}
+  .lab-ctl{display:inline-flex;gap:.5rem;align-items:center;margin-left:auto;flex-wrap:wrap}
   .lab-muted{opacity:.7}
   .lab-wait{color:#b26a00}
   .lab-box small{font-size:.82rem}

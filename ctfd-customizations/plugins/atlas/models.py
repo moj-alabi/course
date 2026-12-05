@@ -68,6 +68,8 @@ class ProxmoxInstance(db.Model):
     created_at = db.Column(db.DateTime, default=utcnow)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     expires_at = db.Column(db.DateTime)
+    running_at = db.Column(db.DateTime)   # when it first became reachable
+    ended_at = db.Column(db.DateTime)     # when CTF stopped tracking it (stopped, expired, failed, ...)
     renewals = db.Column(db.Integer, default=0)
     # Set when the machine ends by the student's Stop or by running out of time: the same
     # account cannot start this challenge's machine again before then. An admin can clear it.

@@ -78,6 +78,11 @@ def clean_path(value, exc):
     return p
 
 
+def _asset_version(name):
+    with open(os.path.join(os.path.dirname(__file__), "assets", name), "rb") as fh:
+        return hashlib.sha1(fh.read()).hexdigest()[:8]
+
+
 class ProxmoxChallengeType(BaseChallenge):
     id = "atlas"
     name = "atlas"
@@ -86,10 +91,12 @@ class ProxmoxChallengeType(BaseChallenge):
         "update": "/plugins/atlas/assets/update.html",
         "view": "/plugins/atlas/assets/view.html",
     }
+    # The file hash is part of the path, so browsers never run an old copy after an update
+    # (served by routes.versioned_asset; a query string would be escaped by CTF's admin page).
     scripts = {
-        "create": "/plugins/atlas/assets/create.js",
-        "update": "/plugins/atlas/assets/update.js",
-        "view": "/plugins/atlas/assets/view.js",
+        "create": "/plugins/atlas/v/%s/create.js" % _asset_version("create.js"),
+        "update": "/plugins/atlas/v/%s/update.js" % _asset_version("update.js"),
+        "view": "/plugins/atlas/v/%s/view.js" % _asset_version("view.js"),
     }
     route = "/plugins/atlas/assets/"
     blueprint = Blueprint(
@@ -207,7 +214,8 @@ def _add_missing_columns():
     """Tiny forward-only migration for tables created by an earlier version of this plugin."""
     from sqlalchemy import inspect, text
     wanted = {
-        "atlas_instances": {"marker": "VARCHAR(64)", "cooldown_until": "DATETIME"},
+        "atlas_instances": {"marker": "VARCHAR(64)", "cooldown_until": "DATETIME",
+                            "running_at": "DATETIME", "ended_at": "DATETIME"},
         "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)",
                             "os_label": "VARCHAR(64)"},
     }

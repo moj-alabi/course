@@ -57,4 +57,39 @@
 	<small class="text-muted">Update saves every tab.</small>
 	{{ super() }}
 </div>
+<script>
+// Tabs for this form. Inline (not in a cached script file) so they always match the page.
+(function () {
+	var nav = document.querySelector(".lab-edit-tabs");
+	if (!nav || nav.dataset.ready) return;
+	nav.dataset.ready = "1";
+	var form = nav.closest("form"), KEY = "lab.editTab";
+	function show(name) {
+		nav.querySelectorAll("[data-lab-tab]").forEach(function (t) { t.classList.toggle("active", t.getAttribute("data-lab-tab") === name); });
+		form.querySelectorAll("[data-lab-pane]").forEach(function (p) { p.classList.toggle("lab-active", p.getAttribute("data-lab-pane") === name); });
+		try { localStorage.setItem(KEY, name); } catch (e) {}
+		if (name === "description") setTimeout(function () {
+			document.querySelectorAll(".CodeMirror").forEach(function (cm) { if (cm.CodeMirror) cm.CodeMirror.refresh(); });
+		}, 30);
+	}
+	nav.addEventListener("click", function (e) {
+		var t = e.target.closest("[data-lab-tab]");
+		if (!t) return;
+		e.preventDefault();
+		show(t.getAttribute("data-lab-tab"));
+	});
+	// a required field in a hidden tab would block Update without a visible message: open its tab
+	form.addEventListener("invalid", function (e) {
+		var pane = e.target.closest && e.target.closest("[data-lab-pane]");
+		if (pane) show(pane.getAttribute("data-lab-pane"));
+	}, true);
+	var saved = null;
+	try { saved = localStorage.getItem(KEY); } catch (e) {}
+	show(saved && nav.querySelector('[data-lab-tab="' + saved + '"]') ? saved : "basics");
+	form.classList.add("lab-tabs-ready");     // only now are the other tabs hidden
+	var qc = document.getElementById("lab-q-count");
+	if (qc) fetch("/plugins/atlas/admin/questions/{{ challenge.id }}", { credentials: "same-origin" })
+		.then(function (r) { return r.json(); }).then(function (d) { qc.textContent = (d.questions || []).length || ""; }).catch(function () {});
+})();
+</script>
 {% endblock %}
