@@ -9,6 +9,29 @@ This folder holds everything added on top of stock CTFd 3.8.x:
 
 No Docker images are used for student machines. Everything goes through the Proxmox API.
 
+## Quick install on a new Ubuntu server or Proxmox LXC
+
+One command sets up CTFd 3.8.9 with Docker (gevent workers, MariaDB, Redis, nginx), installs the theme and
+plugin, generates real passwords and a fixed `SECRET_KEY`, and optionally installs a Cloudflare tunnel:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/moj-alabi/course/main/ctfd-customizations/setup-ubuntu.sh -o setup-ubuntu.sh
+sudo bash setup-ubuntu.sh
+```
+
+* It asks for a Cloudflare tunnel token. Press Enter to skip, for example if your tunnel runs elsewhere.
+* **Proxmox LXC:** Docker inside the container needs two container options. On the Proxmox host run
+  `pct set <CTID> --features nesting=1,keyctl=1` and reboot the container. The script tells you if this is missing.
+* Installs to `/opt/ctfd`. Secrets are in `/opt/ctfd/.env` (root only) and data in `/opt/ctfd/.data` (back it up).
+* nginx listens on `127.0.0.1:80` when the tunnel runs on this server, otherwise on `0.0.0.0:80`.
+  Override with `CTFD_BIND` and `CTFD_PORT`. CTFd's port 8000 is not published.
+* Put the Proxmox CA at `/etc/ctfd/pve-root-ca.pem` and enter that path in Admin > Proxmox.
+* Run the same two commands again later to update CTFd, the theme and the plugin. Data and secrets are kept.
+* Sizing: 2 vCPU, 2 GB RAM and 10 GB disk is enough for a class.
+
+After it finishes: complete the CTFd setup page with the default theme, then pick **sambisa** under
+Admin > Config > Theme, and continue with section 3 below.
+
 ## 1. Install into a CTFd checkout
 
 ```bash

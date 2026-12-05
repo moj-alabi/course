@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# =============================================================================
+# One-time setup of CTFd + sambisa theme + Proxmox instances plugin
+# on a fresh Ubuntu 22.04 / 24.04 server or Proxmox LXC container.
+#
+#   curl -fsSL https://raw.githubusercontent.com/moj-alabi/course/main/ctfd-customizations/setup-ubuntu.sh -o setup-ubuntu.sh
+#   sudo bash setup-ubuntu.sh
+#
+# Re-run the same command later to update CTFd, the theme and the plugin.
+# Data (.data/) and secrets (.env) are kept.
+#
+# Optional settings (environment variables):
+#   CLOUDFLARE_TUNNEL_TOKEN  run a Cloudflare tunnel from this server (you are asked if unset)
+#   CTFD_BIND                address nginx listens on (default: 127.0.0.1 with a tunnel here,
+#                            0.0.0.0 without one, so a tunnel/proxy elsewhere can reach it)
+#   CTFD_PORT                port nginx listens on (default 80)
+#   CTFD_DIR                 install folder (default /opt/ctfd)
+#   CTFD_REF                 CTFd git commit/tag (default: the version these customizations were tested on)
+#   CUSTOM_REPO              repo holding ctfd-customizations/ (default github.com/moj-alabi/course)
+# =============================================================================
+set -euo pipefail
+
+CTFD_DIR="${CTFD_DIR:-/opt/ctfd}"
+CTFD_REPO="https://github.com/CTFd/CTFd.git"
+CTFD_REF="${CTFD_REF:-2a917e925f61682e1fb5fd453772025f7ab8c56d}"   # CTFd 3.8.9 (tested)
+CUSTOM_REPO="${CUSTOM_REPO:-https://github.com/moj-alabi/course.git}"
+CUSTOM_SUBDIR="ctfd-customizations"
+CTFD_PORT="${CTFD_PORT:-80}"
+CA_DIR="/etc/ctfd"
+
+say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*"; }
+die()  { printf '\033[1;31m[x] %s\033[0m\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "Run as root: sudo bash $0"
+. /etc/os-release
+[ "${ID:-}" = "ubuntu" ] || die "This script is for Ubuntu (found: ${PRETTY_NAME:-unknown})."
+case "${VERSION_ID:-}" in 22.04|24.04) ;; *) warn "Tested on Ubuntu 22.04 and 24.04; you have ${VERSION_ID:-unknown}. Continuing." ;; esac
+
+# ---------------------------------------------------------------- tunnel token
+if [ -z "${CLOUDFLARE_TUNNEL_TOKEN+x}" ] && [ -r /dev/tty ] && ! systemctl is-active --quiet cloudflared 2>/dev/null; then
+  printf 'Cloudflare tunnel token for this server (Enter to skip): ' > /dev/tty
+  read -rs CLOUDFLARE_TUNNEL_TOKEN < /dev/tty || true
+  echo > /dev/tty
+fi
+CLOUDFLARE_TUNNEL_TOKEN="${CLOUDFLARE_TUNNEL_TOKEN:-}"
+if [ -z "${CTFD_BIND:-}" ]; then
+  if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ] || systemctl is-active --quiet cloudflared 2>/dev/null; then CTFD_BIND=127.0.0.1; else CTFD_BIND=0.0.0.0; fi
+fi
+
+# ---------------------------------------------------------------- packages
+say "Installing base packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq ca-certificates curl git gnupg openssl >/dev/null
+
+say "Installing Docker Engine (official Docker repository)"
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
+    > /etc/apt/sources.list.d/docker.list
+  apt-get update -qq
+  apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+fi
+systemctl enable --now docker >/dev/null 2>&1 || true
+
+say "Checking that Docker can run containers here"
+if ! docker run --rm hello-world >/dev/null 2>&1; then
+  if [ "$(systemd-detect-virt -c 2>/dev/null || true)" = "lxc" ]; then
+    die "Docker cannot start containers inside this LXC container.
+    On the Proxmox host run (replace <CTID> with this container's ID), then reboot the container and re-run this script:
+        pct set <CTID> --features nesting=1,keyctl=1
+        pct reboot <CTID>"
+  fi
+  die "Docker cannot start containers. Check: systemctl status docker"
+fi
+COMPOSE_VER="$(docker compose version --short 2>/dev/null || echo 0)"
+if [ "$(printf '%s\n%s\n' 2.24.4 "$COMPOSE_VER" | sort -V | head -n1)" != "2.24.4" ]; then
+  die "docker compose $COMPOSE_VER is too old (need 2.24.4+). Run: apt-get install --only-upgrade docker-compose-plugin"
+fi
+
+# ---------------------------------------------------------------- CTFd
+say "Getting CTFd ($CTFD_REF) into $CTFD_DIR"
+if [ -d "$CTFD_DIR/.git" ]; then
+  git -C "$CTFD_DIR" fetch -q origin
+else
+  git clone -q "$CTFD_REPO" "$CTFD_DIR"
+fi
+git -C "$CTFD_DIR" -c advice.detachedHead=false checkout -q "$CTFD_REF"
+
+say "Installing the sambisa theme and Proxmox plugin"
+SRC="$(mktemp -d)"; trap 'rm -rf "$SRC"' EXIT
+git clone -q --depth 1 "$CUSTOM_REPO" "$SRC/repo"
+[ -x "$SRC/repo/$CUSTOM_SUBDIR/install.sh" ] || die "$CUSTOM_SUBDIR/install.sh not found in $CUSTOM_REPO (has it been pushed?)"
+bash "$SRC/repo/$CUSTOM_SUBDIR/install.sh" "$CTFD_DIR"
+
+# ---------------------------------------------------------------- secrets
+say "Writing secrets (kept on re-runs)"
+ENV_FILE="$CTFD_DIR/.env"
+touch "$ENV_FILE"; chmod 600 "$ENV_FILE"; chown root:root "$ENV_FILE"
+add_secret() { grep -q "^$1=" "$ENV_FILE" || echo "$1=$(openssl rand -hex 32)" >> "$ENV_FILE"; }
+add_secret CTFD_SECRET_KEY
+add_secret DB_PASSWORD
+add_secret DB_ROOT_PASSWORD
+sed -i '/^CTFD_BIND=/d;/^CTFD_PORT=/d' "$ENV_FILE"
+printf 'CTFD_BIND=%s\nCTFD_PORT=%s\n' "$CTFD_BIND" "$CTFD_PORT" >> "$ENV_FILE"
+mkdir -p "$CA_DIR"; chmod 755 "$CA_DIR"
+
+# Production settings layered over CTFd's own docker-compose.yml (which stays untouched).
+cat > "$CTFD_DIR/docker-compose.override.yml" <<'YAML'
+# Written by setup-ubuntu.sh. Values come from .env next to this file.
+services:
+  ctfd:
+    ports: !reset []            # only nginx is published
+    environment:
+      - SECRET_KEY=${CTFD_SECRET_KEY}
+      - DATABASE_URL=mysql+pymysql://ctfd:${DB_PASSWORD}@db/ctfd
+      - REVERSE_PROXY=true       # real client IPs behind nginx / Cloudflare
+      - WORKERS=1
+      - WORKER_CLASS=gevent      # required: pages hold a live connection open
+    volumes:
+      - /etc/ctfd:/etc/ctfd:ro   # put the Proxmox CA (pve-root-ca.pem) here
+  nginx:
+    ports: !override
+      - "${CTFD_BIND}:${CTFD_PORT}:80"
+  db:
+    environment:
+      - MARIADB_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+      - MARIADB_PASSWORD=${DB_PASSWORD}
+YAML
+
+# ---------------------------------------------------------------- start
+say "Building and starting CTFd (first build takes a few minutes)"
+cd "$CTFD_DIR"
+docker compose config -q
+docker compose up -d --build --remove-orphans
+
+say "Waiting for CTFd to answer"
+for _ in $(seq 1 90); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${CTFD_PORT}/" || true)"
+  case "$code" in 200|302) break ;; esac
+  sleep 2
+done
+case "${code:-000}" in 200|302) echo "CTFd is up (HTTP $code)." ;; *) warn "CTFd did not answer yet. Check: cd $CTFD_DIR && docker compose logs --tail=100 ctfd" ;; esac
+
+# ---------------------------------------------------------------- tunnel
+if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then
+  say "Installing the Cloudflare tunnel"
+  if ! command -v cloudflared >/dev/null 2>&1; then
+    mkdir -p --mode=0755 /usr/share/keyrings
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
+    echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
+      > /etc/apt/sources.list.d/cloudflared.list
+    apt-get update -qq && apt-get install -y -qq cloudflared >/dev/null
+  fi
+  if systemctl is-active --quiet cloudflared; then
+    echo "cloudflared is already running; leaving it as it is."
+  else
+    cloudflared service install "$CLOUDFLARE_TUNNEL_TOKEN" >/dev/null
+  fi
+fi
+
+# ---------------------------------------------------------------- done
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+cat <<EOF
+
+=============================================================================
+ CTFd is installed in $CTFD_DIR
+=============================================================================
+ Open:  $( [ "$CTFD_BIND" = "127.0.0.1" ] && echo "your Cloudflare hostname (tunnel -> http://localhost:${CTFD_PORT})" || echo "http://${IP}:${CTFD_PORT}/  (or your Cloudflare hostname)")
+
+ First time only:
+   1. Finish the CTFd setup page. Leave the theme as "core" during setup.
+   2. Admin > Config > Theme: choose "sambisa".
+   3. Admin > Config > Accounts: turn on email verification / restrict
+      registration to your students' email domain (the site is public).
+   4. Admin > Proxmox: enter the Proxmox URL and API token, press
+      "Test connection and load pools", pick the pool, Save.
+      For TLS, copy /etc/pve/pve-root-ca.pem from Proxmox to
+      $CA_DIR/pve-root-ca.pem here and enter that path as the CA bundle.
+ Cloudflare: point the tunnel's public hostname at http://localhost:${CTFD_PORT}
+             (on this server) or http://${IP}:${CTFD_PORT} (tunnel elsewhere).
+
+ Useful commands (run in $CTFD_DIR):
+   docker compose ps                    status
+   docker compose logs -f ctfd          live logs
+   docker compose restart ctfd          restart CTFd
+   sudo bash setup-ubuntu.sh            update CTFd + theme + plugin (data kept)
+ Secrets: $ENV_FILE (root only). Data: $CTFD_DIR/.data (back this up).
+=============================================================================
+EOF
