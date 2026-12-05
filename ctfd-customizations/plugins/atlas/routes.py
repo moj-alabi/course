@@ -1457,7 +1457,8 @@ def admin_stats_lookup():
 @admins_only
 def admin_stats_player(user_id):
     from . import stats
-    data = stats.player_detail(user_id)
+    since, until = _date_range(request.args)
+    data = stats.player_detail(user_id, since, until)
     return _ok(**data) if data else _error("No such player", 404)
 
 
@@ -1653,14 +1654,14 @@ def admin_report_download():
 @admins_only
 @ratelimit(method="GET", limit=30, interval=60)
 def admin_report_preview():
-    """The tables a report would contain, first rows of each, without making a file."""
+    """The tables a report would contain, without making a file. rows= caps each table (the page splits it into pages)."""
     from . import reports
     keys = [k for k in (request.args.get("sections") or "").split(",") if k in reports.SECTION_KEYS]
     if not keys:
         return _error("Choose at least one kind of result")
     period = request.args.get("period") if request.args.get("period") in reports.PERIODS else "all"
     since, until = _date_range(request.args)
-    limit = min(max(request.args.get("rows", 25, type=int), 1), 200)
+    limit = min(max(request.args.get("rows", 25, type=int), 1), 10000)
     tables = reports.build_tables(keys, period, since, until)
     return _ok(period=reports._period_text(period, since, until), total_rows=sum(len(t["rows"]) for t in tables),
                tables=[{"title": t["title"], "section": t.get("section"), "note": t.get("note"), "headers": t["headers"],

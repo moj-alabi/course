@@ -19,13 +19,31 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.7
-* **Search button and Enter on every filter.** Filters already updated as you type; now every filter bar has a
-  **Search** button and Enter searches at once, with a short hint under the filters.
-* **Charts match the dates you pick.** With From / To set, every chart and count on the Statistics tabs covers
-  that range, and a blue note says which dates are shown. Exported reports follow the same period.
+## What's new in 1.2.8
+* **Ranking of every user on the Overview** instead of the Top 20: choose All or Top 10 / 20 / 50 / 100 / 250,
+  search, sort by any column, and page through it.
+* **Pages in report previews**: every table is split into pages you pick by number, with rows per page.
+* **Date range for User lookup**: Activity from / to limits the whole profile.
 ---
-## 1.2.7 (2026-12-05)
+## 1.2.8 (2026-12-05)
+* **Changed** Statistics > Overview: the Top 20 card is replaced by **Ranking: every user**, full width. Every
+  user who is not hidden or banned is listed (users without points come last), with rank, country,
+  institution, points, challenges, questions, wrong flags, accuracy, hints, last solve and last seen.
+  **Show** picks All or Top 10, 20, 50, 100 or 250; a search box finds a user, country or institution; any
+  column sorts; **CSV (all rows)** exports every matching row. With From / To set it ranks by points earned in
+  the range.
+* **Added** pages to long tables: First / Previous / numbered pages / Next / Last, a **Page** list to jump to
+  any page, and **Rows per page** (10, 25, 50, 100, 250), with "Showing 26-50 of 60". Used by the Overview
+  ranking, the User lookup activity list and report previews.
+* **Changed** report **Preview**: each table now holds all its rows (up to 10,000 per table, was the first 25)
+  and is split into pages, with search and a CSV of all rows.
+* **Added** **Activity from / to** on Statistics > User lookup (with Search and Enter). It limits the whole
+  profile: IP addresses, counts, both calendars, the activity list, and the score earned in the range (shown
+  next to the total). It stays set when you open another user. The separate date boxes on the activity list
+  are gone.
+* **Changed** a card's CSV link on a table with pages exports every row, like **CSV (all rows)**.
+Upgrade: nothing to do.
+## 1.2.7 (2026-12-05), commit `5db9342`
 * **Added** a **Search** button (magnifier icon) and Enter-to-search to every filter: the Statistics tabs,
   Submissions (final flags and question answers), Admin > Users and the other admin tables, Notifications,
   Log stream, and the event log and writeups on Admin > ATLAS. Typing still updates the results after a short

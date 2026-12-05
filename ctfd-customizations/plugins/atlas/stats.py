@@ -453,17 +453,18 @@ def _prune_seen():
         db.session.rollback()
 
 
-def activity_calendar(user_id):
+def activity_calendar(user_id, since=None, until=None):
     """Things a player did per day: final flags, wrong flags, question answers and hints unlocked."""
     from CTFd.models import Unlocks
-    since = utcnow() - timedelta(days=CAL_DAYS)
+    days = _window(since, until, default=CAL_DAYS)
+    since = datetime.combine(days[0], datetime.min.time()) if days else utcnow()
     counts = Counter()
     for model in (Solves, Fails, Unlocks):
         for (d,) in db.session.query(model.date).filter(model.user_id == user_id, model.date >= since).all():
             counts[d.date()] += 1
     for (d,) in db.session.query(AtlasAnswer.date).filter(AtlasAnswer.user_id == user_id, AtlasAnswer.date >= since).all():
         counts[d.date()] += 1
-    return _day_list(counts)
+    return _day_list(counts, days=days)
 
 
 def logins(user_id=None, filters=None):
@@ -652,8 +653,10 @@ def lookup(q):
                                        "banned": bool(u.banned), "hidden": bool(u.hidden)} for u in users]}
 
 
-def player_detail(user_id):
-    """Everything about one account for an investigation: who, which addresses, and what they did when."""
+def player_detail(user_id, since=None, until=None):
+    """Everything about one account for an investigation: who, which addresses, and what they did when.
+
+    since / until limit addresses, activity, counts and calendars to that range (the account details stay)."""
     from CTFd.models import Awards, Hints, Unlocks
     from .models import ProxmoxEvent
     u = Users.query.get(user_id)
@@ -662,10 +665,12 @@ def player_detail(user_id):
     chal_names = dict(db.session.query(Challenges.id, Challenges.name).all())
 
     # addresses this account used, and who else used them
-    ip_rows = _ip_rows()
+    ip_rows = _ip_rows(since, until)
     mine = {ip: r for ip, r in ip_rows.items() if user_id in r["users"]}
     for model in (Solves, Fails, AtlasAnswer):
-        for (ip,) in db.session.query(model.ip).filter(model.user_id == user_id, model.ip.isnot(None)).distinct().all():
+        for (ip,) in db.session.query(model.ip).filter(model.user_id == user_id, model.ip.isnot(None),
+                                                       *([model.date >= since] if since else []),
+                                                       *([model.date < until] if until else [])).distinct().all():
             mine.setdefault(ip, ip_rows.get(ip) or {"users": {user_id: u.name}, "first": None, "last": None,
                                                      "logins": 0, "failed": 0, "admin": False})
     addresses = []
@@ -681,7 +686,7 @@ def player_detail(user_id):
     feed = []
 
     def add(kind, when, text, ip=None, challenge_id=None, extra=None):
-        if when is None:
+        if when is None or not _in(when, since, until):
             return
         g = geo.lookup(ip) if ip else None
         feed.append({"kind": kind, "date": _iso(when), "text": text, "ip": ip,
@@ -721,18 +726,23 @@ def player_detail(user_id):
     counts = Counter(x["kind"] for x in feed)
     team = Teams.query.get(u.team_id) if u.team_id else None
     values = dict(db.session.query(Challenges.id, Challenges.value).all())
-    score = sum(int(values.get(s_.challenge_id) or 0) for s_ in Solves.query.filter_by(user_id=user_id).all()) + \
-        sum(int(a.value or 0) for a in Awards.query.filter_by(user_id=user_id).all())
+    my_solves = Solves.query.filter_by(user_id=user_id).all()
+    my_awards = Awards.query.filter_by(user_id=user_id).all()
+    score = sum(int(values.get(s_.challenge_id) or 0) for s_ in my_solves) + sum(int(a.value or 0) for a in my_awards)
+    ranged = bool(since or until)
+    score_range = (sum(int(values.get(s_.challenge_id) or 0) for s_ in my_solves if _in(s_.date, since, until)) +
+                   sum(int(a.value or 0) for a in my_awards if _in(a.date, since, until))) if ranged else None
     return {
         "user": {"id": u.id, "name": u.name, "email": u.email, "country": u.country, "country_name": _cname(u.country),
                  "institution": u.affiliation, "team": team.name if team else None, "team_id": team.id if team else None,
                  "created": _iso(u.created), "verified": bool(u.verified), "banned": bool(u.banned),
-                 "hidden": bool(u.hidden), "admin": u.type == "admin", "score": score},
+                 "hidden": bool(u.hidden), "admin": u.type == "admin", "score": score, "score_in_range": score_range},
+        "window": _span(_window(since, until, default=CAL_DAYS)) if ranged else None,
         "counts": dict(counts),
         "addresses": addresses,
         "countries": sorted({a["country"] for a in addresses if a["country"]}),
-        "calendar": calendar(user_id),
-        "activity": activity_calendar(user_id),
+        "calendar": calendar(user_id, since, until),
+        "activity": activity_calendar(user_id, since, until),
         "feed": feed[:1000], "feed_total": len(feed),
         "shared_with": sorted({o["name"] for a in addresses if not a["private"] for o in a["others"]}, key=str.lower),
     }
@@ -807,8 +817,38 @@ def overview(since=None, until=None):
         "categories": sorted(cats.values(), key=lambda c: (-c["points"], c["name"].lower())),
         "score_bins": bins,
         "top": ranking[:20],
+        "ranking": _ranking_details(ranking, users, hidden, rng, since, until),
         "window": _span(_window(since, until)) if (since or until) else None,
     }
+
+
+def _ranking_details(ranking, users, hidden, rng, since, until):
+    """Every user (not hidden or banned), ranked, with what they did: the users with no points come last."""
+    from CTFd.models import Unlocks
+    byid = {u.id: u for u in users if u.id not in hidden}
+    fails = Counter(uid for (uid,) in rng(db.session.query(Fails.user_id), Fails.date).all())
+    hints = Counter(uid for (uid,) in rng(db.session.query(Unlocks.user_id).filter(Unlocks.type == "hints"), Unlocks.date).all())
+    last_solve = dict(rng(db.session.query(Solves.user_id, db.func.max(Solves.date)), Solves.date).group_by(Solves.user_id).all())
+    last_seen = dict(rng(db.session.query(Tracking.user_id, db.func.max(Tracking.date)).filter(Tracking.type.is_(None)), Tracking.date)
+                     .group_by(Tracking.user_id).all())
+    out, seen = [], set()
+    for r in ranking:
+        if r["id"] not in byid:
+            continue
+        seen.add(r["id"])
+        out.append(dict(r))
+    for u in sorted((u for uid, u in byid.items() if uid not in seen), key=lambda u: (u.name or "").lower()):
+        out.append({"id": u.id, "name": u.name, "points": 0, "solved": 0, "questions": 0})
+    for n, r in enumerate(out, start=1):
+        u = byid[r["id"]]
+        tries = r["solved"] + fails.get(u.id, 0)
+        r.update({"rank": n, "country": u.country or "", "country_name": _cname(u.country) or "",
+                  "institution": (u.affiliation or "").strip(), "wrong": fails.get(u.id, 0), "hints": hints.get(u.id, 0),
+                  "accuracy": round(100.0 * r["solved"] / tries, 1) if tries else None,
+                  "last_solve": _iso(last_solve.get(u.id)), "last_seen": _iso(last_seen.get(u.id)),
+                  "created": _iso(u.created)})
+        r.pop("url", None); r.pop("team_url", None); r.pop("kind", None)
+    return out
 
 
 def _ranking_in(since, until, hidden, users):

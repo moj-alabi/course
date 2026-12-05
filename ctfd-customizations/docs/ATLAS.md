@@ -204,11 +204,11 @@ entries**, and download the result as CSV. Users and IP addresses link to User l
 
 | Tab | Shows |
 |---|---|
-| Overview | Totals, solves per challenge, solve rate per challenge, right and wrong flags, points per category, score distribution, top 20 (the platform's original page is kept, closed, at the bottom) |
+| Overview | Totals, solves per challenge, solve rate per challenge, right and wrong flags, points per category, score distribution, and **Ranking: every user** (rank, country, institution, points, challenges, questions, wrong flags, accuracy, hints, last solve, last seen; choose All or Top 10 / 20 / 50 / 100 / 250, search, sort any column, pages, CSV of all rows). The platform's original page is kept, closed, at the bottom |
 | Users | Totals (active today / week / 30 days, never played, verified, banned), registrations per day, users by country and institution, newest users |
 | Geolocation | World map shaded by users or logins with city dots, then countries and cities users connect from (from IP addresses, using the city database bundled with CTF), compared with their profile country |
 | IP addresses | By player (each player's addresses, countries, who they share a public address with) or by address (location, accounts, logins, failed logins); sortable columns, country / shared / private filters |
-| User lookup | Search a name, email or IP: the account, its addresses and who else used them, its calendars, and every action (logins, visits, flags, wrong flags, answers, hints, challenges opened, lab machines) with IP and location |
+| User lookup | Search a name, email or IP: the account, its addresses and who else used them, its calendars, and every action (logins, visits, flags, wrong flags, answers, hints, challenges opened, lab machines) with IP and location. **Activity from / to** limits the whole profile (addresses, counts, score earned, calendars, activity) to those dates; the activity list has pages |
 | Solves & timing | Solves calendar (flags, answers or both); solves per day and hour; per challenge: solves, solve rate, first blood, average/median/fastest time to solve, wrong flags, answers |
 | Reports | Export results as PDF or CSV now, or save reports that run daily, weekly or monthly and go to Discord and/or email (see 4.7) |
 | Logins | Online today, login totals, visits, a calendar of logins and visits (GitHub-style heatmap), day-and-hour grid, failed logins by address and name, latest logins; one player at a time if you type a name |
@@ -227,18 +227,19 @@ writeups, question answers, every Statistics tab, reports) have From / To date p
 them (user, challenge, IP, country, institution, status...). The platform's own pages get them too: Users and
 Final flags have a search across all pages (with CSV), and every other table has a filter bar with text, a list
 per column and dates. Exports from a filtered tab use the same dates.
+**Pages.** Long tables (the Overview ranking, User lookup activity, report previews) are split into pages: First / Previous / numbered pages / Next / Last, a Page list to jump to any page, and Rows per page (10, 25, 50, 100, 250). Their CSV buttons export every matching row, not only the page shown.
 Filters update the results as you type (after a short pause). Every filter bar also has a **Search** button, and
 Enter in any filter box searches at once.
 **Charts follow the dates.** When From / To are set on a Statistics tab, every chart and count on it covers that
 range, and a blue note says which dates are shown:
-* *Overview*: flags, answers, hints, IP addresses, the score bands and the Top 20 (points earned in the range).
+* *Overview*: flags, answers, hints, IP addresses, the score bands and the ranking (points earned in the range).
   Users, challenges and points available stay whole-event figures.
 * *Users*: counts, registrations per day (one column per day of the range), countries and institutions are for
   the users who match the filters.
 * *Geolocation*: the map, countries and cities count activity in the range; profile countries count only users
   active in it.
 * *IP addresses*: the dates reload the list and its counts from the server.
-* *User lookup*: the activity dates also set the two calendars.
+* *User lookup*: Activity from / to limits addresses, counts, score earned, both calendars and the activity list.
 * *Solves & timing*: the calendar, solves per day and per hour, opened, wrong flags and answers per challenge.
 * *Logins*: range totals replace the "today / this week" counts; the calendar, week grid and failed-login tables
   cover the range.
@@ -300,7 +301,7 @@ dated results and the formats (PDF and/or CSV). Then either **Download now**, or
 schedule (daily, weekly or monthly at an hour, UTC) and where to send it: a Discord channel (the file is
 attached) and/or email addresses (through the SMTP server in Admin > Config > Email). Each run is kept for
 download (the last 10 per report) with its result. **Preview** (on the form or on a saved report) shows the
-tables on the page, first 25 rows each, or the PDF exactly as it will be produced, before you download or save.
+tables on the page, each split into pages (page numbers, a Page list, rows per page, search), or the PDF exactly as it will be produced, before you download or save.
 Optional From / To dates on the form apply to Preview and Download now. PDFs are produced by ATLAS itself (`pdf.py`), with no extra
 software on the server.
 

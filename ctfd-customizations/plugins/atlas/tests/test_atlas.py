@@ -2432,3 +2432,44 @@ def test_charts_follow_the_date_range(app):
         summary = dict((r[0], r[1]) for r in reports.s_summary(since, until)[0]["rows"])
         assert summary["Final flags (right)"] == 0 and summary["Wrong flags"] == 1 and summary["Logins"] == 1 and summary["Visits"] == 1
         assert ch["rows"]
+
+
+def test_full_ranking_lookup_range_and_long_preview(app):
+    from datetime import datetime
+    from CTFd.models import Solves, Fails, Users
+    from CTFd.plugins.atlas.models import AtlasLogin
+    with app.app_context():
+        cid = make_challenge(name="Rank Box")
+        from tests.helpers import gen_user
+        for i in range(30):
+            gen_user(app.db, name="u%02d" % i, email="u%02d@e.com" % i)
+        u0id = Users.query.filter_by(name="u00").first().id
+        db.session.add(Solves(user_id=u0id, challenge_id=cid, ip=LAGOS, provided="x", date=datetime(2026, 3, 5, 10)))
+        db.session.add(Fails(user_id=u0id, challenge_id=cid, ip=MTV, provided="y", date=datetime(2026, 6, 1, 10)))
+        db.session.add(AtlasLogin(kind="login", user_id=u0id, name="u00", ip=LAGOS, date=datetime(2026, 3, 5, 9)))
+        db.session.add(AtlasLogin(kind="login", user_id=u0id, name="u00", ip=MTV, date=datetime(2026, 6, 1, 9)))
+        db.session.commit()
+        adm = login_as_user(app, name="admin", password="password")
+        ov = adm.get("/plugins/atlas/admin/stats/overview").get_json()
+        rk = ov["ranking"]
+        assert len(rk) == 30 and rk[0]["name"] == "u00" and rk[0]["points"] == 100 and rk[0]["rank"] == 1
+        assert rk[0]["wrong"] == 1 and rk[0]["accuracy"] == 50.0 and rk[0]["last_solve"].startswith("2026-03-05")
+        assert all(r["points"] == 0 for r in rk[1:]) and [r["rank"] for r in rk] == list(range(1, 31))
+        assert "admin" not in [r["name"] for r in rk] and len(ov["top"]) <= 20
+        june = adm.get("/plugins/atlas/admin/stats/overview?from=2026-06-01&to=2026-06-30").get_json()["ranking"]
+        assert len(june) == 30 and june[0]["points"] == 0 and [r for r in june if r["name"] == "u00"][0]["wrong"] == 1
+        # User lookup: one range for the whole profile
+        full = adm.get("/plugins/atlas/admin/stats/player/%d" % u0id).get_json()
+        assert full["window"] is None and full["counts"]["final flag"] == 1 and full["counts"]["wrong flag"] == 1
+        mar = adm.get("/plugins/atlas/admin/stats/player/%d?from=2026-03-01&to=2026-03-31" % u0id).get_json()
+        assert mar["window"]["from"] == "2026-03-01" and mar["counts"].get("wrong flag") is None and mar["counts"]["final flag"] == 1
+        assert [a["ip"] for a in mar["addresses"]] == [LAGOS] and mar["user"]["score_in_range"] == 100 and mar["user"]["score"] == 100
+        assert len(mar["calendar"]) == 31 and len(mar["activity"]) == 31 and sum(d["n"] for d in mar["activity"]) == 1
+        assert all(f["date"].startswith("2026-03") for f in mar["feed"])
+        jun = adm.get("/plugins/atlas/admin/stats/player/%d?from=2026-06-01&to=2026-06-30" % u0id).get_json()
+        assert jun["user"]["score_in_range"] == 0 and [a["ip"] for a in jun["addresses"]] == [MTV]
+        # the report preview can hold every row, for the page to split into pages
+        pv = adm.get("/plugins/atlas/admin/reports/preview?sections=users&period=all&rows=10000").get_json()
+        t = pv["tables"][0]
+        assert t["total"] == 30 and len(t["rows"]) == 30
+        assert len(adm.get("/plugins/atlas/admin/reports/preview?sections=users&period=all&rows=5").get_json()["tables"][0]["rows"]) == 5
