@@ -1362,3 +1362,57 @@ def test_pages_never_name_the_platform(app):
         # an admin's saved text is never rewritten inside form fields
         set_config("ctf_description", "Built on CTFd")
         assert "Built on CTFd" in admin.get("/admin/config").get_data(as_text=True)
+
+
+def test_connection_panel_vpn_file_and_identity(app):
+    import io
+    from CTFd.utils import set_config
+    from CTFd.models import Tags
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        set_config("theme_settings", '{"tag_difficulty_1": "EASY", "tag_difficulty_3": "HARD"}')
+        cid = make_challenge(name="Web Box", os_label="Ubuntu Linux 22.04")
+        db.session.add(Tags(challenge_id=cid, value="EASY")); db.session.commit()
+        register_user(app)
+        c = login_as_user(app)
+        adm = login_as_user(app, name="admin", password="password")
+        with adm.session_transaction() as sess:
+            N = sess["nonce"]
+        assert c.get("/plugins/atlas/api/vpn").status_code == 404
+        # players cannot upload; bad files are refused
+        with c.session_transaction() as sess:
+            PN = sess["nonce"]
+        assert c.post("/plugins/atlas/admin/vpn", data={"file": (io.BytesIO(b"x"), "a.ovpn"), "nonce": PN},
+                      content_type="multipart/form-data").status_code in (302, 403)
+        r = adm.post("/plugins/atlas/admin/vpn", data={"file": (io.BytesIO(b"x"), "evil.exe"), "nonce": N}, content_type="multipart/form-data")
+        assert r.status_code == 400
+        r = adm.post("/plugins/atlas/admin/vpn", data={"file": (io.BytesIO(b"x" * (300 * 1024)), "big.ovpn"), "nonce": N}, content_type="multipart/form-data")
+        assert r.status_code == 400
+        body = b"client\nremote vpn.lab.example 1194\n"
+        r = adm.post("/plugins/atlas/admin/vpn", data={"file": (io.BytesIO(body), "../../lab vpn.ovpn"), "nonce": N}, content_type="multipart/form-data")
+        assert r.status_code == 200 and r.get_json()["vpn"]["name"] == "lab vpn.ovpn"
+        d = c.get("/plugins/atlas/api/vpn")
+        assert d.status_code == 200 and d.data == body and "lab vpn.ovpn" in d.headers["Content-Disposition"]
+        assert app.test_client().get("/plugins/atlas/api/vpn").status_code in (302, 403)
+        assert _events(action="vpn_downloaded")
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        for text in ("Target IP Address", "How to connect", "VPN config", "SLCA Connect", "practice.sheflabs.com",
+                     "Ubuntu Linux 22.04", "lab-level-1", "Web Box"):
+            assert text in view, text
+        # the admin can hide the attack box and remove the file
+        set_config("proxmox_connect_box_url", "none")
+        assert adm.post("/plugins/atlas/admin/vpn/delete", json={}).status_code == 200
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        assert "How to connect" not in view and c.get("/plugins/atlas/api/vpn").status_code == 404
+
+
+def test_final_flag_works_before_any_question(app):
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app)
+        c = login_as_user(app)
+        r = c.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        assert r.get_json()["data"]["status"] == "correct"
+        # and the questions can still be answered afterwards, in any order
+        assert qapi(c, ids[2], [0, 1]).get_json()["correct"]
+        assert qapi(c, ids[0], 1).get_json()["correct"]

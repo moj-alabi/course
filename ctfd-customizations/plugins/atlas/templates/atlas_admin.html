@@ -101,6 +101,36 @@
 					</div>
 				</div>
 
+				<h5 class="mt-4">How students connect</h5>
+				<p class="text-muted small mb-2">Shown on every lab challenge, under the machine's address.</p>
+				<div class="form-row">
+					<div class="form-group col-md-4">
+						<label for="f-connect_box_name">Attack box name</label>
+						<input class="form-control" id="f-connect_box_name" data-field="connect_box_name" placeholder="SLCA Connect">
+						<small class="form-text text-muted lab-src" data-for="connect_box_name"></small>
+					</div>
+					<div class="form-group col-md-8">
+						<label for="f-connect_box_url">Attack box web address</label>
+						<input class="form-control" id="f-connect_box_url" data-field="connect_box_url" placeholder="https://practice.sheflabs.com">
+						<small class="form-text text-muted">A browser-based box with the tools installed. Type <code>none</code> to hide it.</small>
+						<small class="form-text text-muted lab-src" data-for="connect_box_url"></small>
+					</div>
+				</div>
+				<div class="form-group">
+					<label for="f-connect_notes">Extra connection notes (optional)</label>
+					<textarea class="form-control" id="f-connect_notes" data-field="connect_notes" rows="2" maxlength="2000" placeholder="e.g. VPN user name is your CTF user name"></textarea>
+					<small class="form-text text-muted lab-src" data-for="connect_notes"></small>
+				</div>
+				<div class="form-group">
+					<label>VPN configuration file</label>
+					<div class="d-flex align-items-center flex-wrap" style="gap:.5rem">
+						<span id="vpn-status" class="text-muted">No file uploaded.</span>
+						<input type="file" id="vpn-file" form="lab-noform" accept=".ovpn,.conf,.zip,.txt" class="form-control-file" style="width:auto">
+						<button type="button" class="btn btn-sm btn-outline-primary" id="vpn-upload">Upload</button>
+						<button type="button" class="btn btn-sm btn-outline-danger" id="vpn-delete" style="display:none">Remove</button>
+					</div>
+					<small class="form-text text-muted">One shared file (OpenVPN <code>.ovpn</code>, WireGuard <code>.conf</code>, or a <code>.zip</code>), up to 256 KB. Only logged-in players can download it.</small>
+				</div>
 				<h5 class="mt-4">Limits</h5>
 				<div class="form-row">
 					<div class="form-group col-md-3">
@@ -573,6 +603,25 @@
 		sel.onchange = loadProgress;
 		document.getElementById("p-refresh").onclick = loadProgress;
 		loadProgress();
+	})();
+	// ---- VPN configuration file
+	(function () {
+		function show(v) {
+			document.getElementById("vpn-status").innerHTML = v ? 'Current file: <strong>' + esc(v.name) + '</strong> (' + Math.max(1, Math.round(v.size / 1024)) + ' KB, uploaded ' + esc(when(v.uploaded)) + ')' : "No file uploaded.";
+			document.getElementById("vpn-delete").style.display = v ? "" : "none";
+		}
+		call("GET", BASE + "settings").then(function (r) { if (r.success) show(r.vpn); });
+		document.getElementById("vpn-upload").onclick = function () {
+			var f = document.getElementById("vpn-file").files[0];
+			if (!f) { alert("Choose a file first."); return; }
+			var fd = new FormData(); fd.append("file", f); fd.append("nonce", NONCE);
+			fetch(BASE + "vpn", { method: "POST", credentials: "same-origin", headers: { "CSRF-Token": NONCE }, body: fd })
+				.then(function (r) { return r.json(); }).then(function (r) { if (!r.success) { alert(r.error); return; } show(r.vpn); document.getElementById("vpn-file").value = ""; });
+		};
+		document.getElementById("vpn-delete").onclick = function () {
+			if (!confirm("Remove the VPN configuration file? Players can no longer download it.")) return;
+			call("POST", BASE + "vpn/delete").then(function () { show(null); });
+		};
 	})();
 </script>
 {% endblock %}

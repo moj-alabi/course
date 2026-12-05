@@ -52,7 +52,7 @@ def _validate(data, exc, creating):
         raise exc("Link type must be http, https or none.")
     if "service_path" in data and data["service_path"] not in (None, ""):
         data["service_path"] = clean_path(data["service_path"], exc)
-    for field, limit in (("service_label", 64), ("connection_hint", 500),
+    for field, limit in (("service_label", 64), ("connection_hint", 500), ("os_label", 64),
                          ("template_name", 128), ("template_node", 64)):
         if field in data and data[field] and len(str(data[field])) > limit:
             raise exc("'%s' is too long (max %d characters)." % (field, limit))
@@ -120,6 +120,7 @@ class ProxmoxChallengeType(BaseChallenge):
             "service_port": challenge.service_port,
             "service_label": challenge.service_label,
             "connection_hint": challenge.connection_hint,
+            "os_label": challenge.os_label or "",
             "service_scheme": challenge.service_scheme or "",
             "service_path": challenge.service_path or "",
             "ttl_minutes": challenge.ttl_minutes,
@@ -204,7 +205,8 @@ def _add_missing_columns():
     from sqlalchemy import inspect, text
     wanted = {
         "atlas_instances": {"marker": "VARCHAR(64)", "cooldown_until": "DATETIME"},
-        "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
+        "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)",
+                            "os_label": "VARCHAR(64)"},
     }
     insp = inspect(db.engine)
     for table, cols in wanted.items():

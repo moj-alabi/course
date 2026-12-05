@@ -36,6 +36,10 @@ FIELDS = {
     "max_active_total": ("int", 50),
     "renew_minutes": ("int", 20),
     "cooldown_minutes": ("int", 30),
+    # How students reach their machine (shown on every lab challenge)
+    "connect_box_name": ("str", "SLCA Connect"),
+    "connect_box_url": ("str", "https://practice.sheflabs.com"),
+    "connect_notes": ("str", ""),
     "provision_timeout": ("int", 300),
     "log_retention_days": ("int", 90),
 }
@@ -176,6 +180,20 @@ def validate(field, value):
         if len(value) > 200 or any(c.isspace() for c in value):
             return None, "does not look like a hypervisor token secret"
         return value, None
+    if field == "connect_box_url":
+        if value.lower() == "none":
+            return "none", None
+        if not re.match(r"^https?://[^\s\"'<>]{1,300}$", value):
+            return None, "must be a web address starting with http:// or https://"
+        return value, None
+    if field == "connect_box_name":
+        if len(value) > 60 or any(c in value for c in "<>\""):
+            return None, "up to 60 characters, no < > or quotes"
+        return value, None
+    if field == "connect_notes":
+        if len(value) > 2000:
+            return None, "up to 2000 characters"
+        return value, None
     if field == "pool":
         if not _POOL_RE.match(value):
             return None, "letters, digits, '-', '_' and '.' only"
@@ -279,6 +297,19 @@ class Settings:
         """Wait after a machine ends (student stop or time up) before the same account can
         start that challenge's machine again. 0 turns it off. Admins are never held back."""
         return max(0, get("cooldown_minutes"))
+
+    @property
+    def connect_box_name(self):
+        return get("connect_box_name") or ""
+
+    @property
+    def connect_box_url(self):
+        value = get("connect_box_url") or ""
+        return "" if value.lower() == "none" else value
+
+    @property
+    def connect_notes(self):
+        return get("connect_notes") or ""
 
     @property
     def provision_timeout(self):

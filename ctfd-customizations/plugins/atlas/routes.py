@@ -210,6 +210,75 @@ def admin_brand_js():
     return Response(js, mimetype="application/javascript", headers={"Cache-Control": "private, max-age=300"})
 
 
+# ----------------------------------------------------------------------------
+# VPN configuration file (one shared file, uploaded by an admin, downloaded by players)
+# ----------------------------------------------------------------------------
+VPN_MAX_BYTES = 256 * 1024
+VPN_EXTENSIONS = (".ovpn", ".conf", ".zip", ".txt")
+
+
+def vpn_info():
+    from CTFd.utils import get_config
+    name = get_config("atlas_vpn_name")
+    if not name or not get_config("atlas_vpn_data"):
+        return None
+    return {"name": name, "size": int(get_config("atlas_vpn_size") or 0),
+            "uploaded": get_config("atlas_vpn_uploaded")}
+
+
+@bp.route("/admin/vpn", methods=["POST"])
+@admins_only
+def admin_vpn_upload():
+    import base64
+    import os
+    from CTFd.utils import set_config
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return _error("Choose a file.")
+    name = os.path.basename(f.filename.replace("\\", "/")).strip()
+    name = "".join(c for c in name if c.isalnum() or c in "._- ")[:80] or "lab-vpn.ovpn"
+    if not name.lower().endswith(VPN_EXTENSIONS):
+        return _error("Use a VPN configuration file: %s" % ", ".join(VPN_EXTENSIONS))
+    data = f.read(VPN_MAX_BYTES + 1)
+    if not data:
+        return _error("The file is empty.")
+    if len(data) > VPN_MAX_BYTES:
+        return _error("The file is larger than %d KB." % (VPN_MAX_BYTES // 1024))
+    set_config("atlas_vpn_data", base64.b64encode(data).decode())
+    set_config("atlas_vpn_name", name)
+    set_config("atlas_vpn_size", str(len(data)))
+    set_config("atlas_vpn_uploaded", service.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"))
+    events.record("vpn_uploaded", "VPN configuration uploaded: %s (%d bytes)" % (name, len(data)), level="warning")
+    return _ok(vpn=vpn_info())
+
+
+@bp.route("/admin/vpn/delete", methods=["POST"])
+@admins_only
+def admin_vpn_delete():
+    from CTFd.utils import set_config
+    for key in ("atlas_vpn_data", "atlas_vpn_name", "atlas_vpn_size", "atlas_vpn_uploaded"):
+        set_config(key, None)
+    events.record("vpn_deleted", "VPN configuration removed", level="warning")
+    return _ok()
+
+
+@bp.route("/api/vpn", methods=["GET"])
+@authed_only
+def player_vpn_download():
+    """The lab VPN configuration, for logged-in players only."""
+    import base64
+    from flask import Response
+    from CTFd.utils import get_config
+    info = vpn_info()
+    if info is None:
+        return _error("No VPN configuration has been uploaded yet.", 404)
+    data = base64.b64decode(get_config("atlas_vpn_data"))
+    events.record("vpn_downloaded", "VPN configuration downloaded", user=get_current_user())
+    return Response(data, mimetype="application/octet-stream", headers={
+        "Content-Disposition": 'attachment; filename="%s"' % info["name"],
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
 @bp.route("/admin/templates", methods=["GET"])
 @admins_only
 def admin_templates():
@@ -406,7 +475,7 @@ def _settings_payload():
 @admins_only
 def admin_settings():
     return _ok(settings=_settings_payload(), problems=settings.problems(),
-               provider=settings.provider)
+               provider=settings.provider, vpn=vpn_info())
 
 
 @bp.route("/admin/settings", methods=["POST"])
@@ -781,6 +850,9 @@ def _show_total_points(state):
     path_re = re.compile(r"^/api/v1/challenges(/\d+)?/?$")
     app.jinja_env.globals["atlas_points"] = lambda challenge: qmod.points_for(challenge)
     app.jinja_env.globals["atlas_hint_links"] = lambda challenge_id: set(qmod.hint_links(challenge_id))
+    app.jinja_env.globals["atlas_connect"] = lambda: {
+        "vpn": vpn_info(), "box_name": settings.connect_box_name or "Attack box",
+        "box_url": settings.connect_box_url, "notes": settings.connect_notes}
 
     @app.after_request
     def _add_question_points(response):

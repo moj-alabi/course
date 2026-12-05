@@ -44,7 +44,28 @@
 
 {% block description %}
 {# 1. Sticky header: machine controls and hints stay in view while scrolling #}
+{%- set lf_ts = Configs.theme_settings or {} -%}
+{%- set lf_levels = [] -%}
+{%- for i in range(1, 6) -%}{%- if lf_ts.get('tag_difficulty_%d' % i) -%}{%- set _ = lf_levels.append((lf_ts.get('tag_difficulty_%d' % i) | string).lower()) -%}{%- endif -%}{%- endfor -%}
+{%- set lf_common = ['easy', 'beginner', 'medium', 'intermediate', 'hard', 'advanced', 'difficult', 'expert', 'insane', 'impossible'] -%}
+{%- set lf_level = namespace(name='', rank=0) -%}
+{%- for t in (tags or []) -%}
+  {%- set tl = (t | string).lower() -%}
+  {%- if not lf_level.name and (tl in lf_levels or tl in lf_common) -%}
+    {%- set lf_level.name = t -%}
+    {%- set lf_level.rank = (lf_levels.index(tl) + 1) if tl in lf_levels else ((lf_common.index(tl) // 2) + 1) -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- set lf_os = challenge.os_label or ('Linux container' if challenge.guest_type == 'lxc' else '') -%}
+{%- set lf_conn = atlas_connect() if atlas_connect is defined else {} -%}
 <div class="lf-sticky">
+<div class="lab-ident">
+  <span class="lab-ident-label">Challenge</span>
+  <strong class="lab-ident-name">{{ challenge.name }}</strong>
+  {% if lf_level.name %}<span class="lab-chip lab-level lab-level-{{ lf_level.rank }}" title="Difficulty">{{ lf_level.name | upper }}</span>{% endif %}
+  {% if lf_os %}<span class="lab-chip lab-os" title="Operating system">
+    <iconify-icon icon="{{ 'mdi:microsoft-windows' if 'windows' in lf_os | lower else 'mdi:linux' }}" aria-hidden="true"></iconify-icon> {{ lf_os }}</span>{% endif %}
+</div>
 <div class="lab-box" x-data="labMachine({{ challenge.id }})" x-cloak>
   {# x-show (not x-if) so a state change from a click inside the box always shows the new state #}
   <div class="lab-row" x-show="state === 'loading'"><span class="lab-spin"></span><span>Checking your machine...</span></div>
@@ -67,9 +88,10 @@
 
   <div x-show="state === 'running'">
     <div class="lab-row lab-running">
+      <span class="lab-target-label">Target IP Address</span>
+      <strong class="lab-ip" x-text="inst.ip"></strong>
+      <small class="lab-muted" x-text="(inst.label ? inst.label + ' · ' : '') + 'port ' + (inst.port || '')"></small>
       <a class="lab-addr lab-link" x-show="inst.url" :href="inst.url || '#'" target="_blank" rel="noopener noreferrer"><code x-text="inst.url"></code> &#8599;</a>
-      <code class="lab-addr" x-show="!inst.url" x-text="(inst.ip || '') + ':' + (inst.port || '')"></code>
-      <small class="lab-muted" x-text="inst.label"></small>
       <button type="button" class="lab-btn" @click="copy()" x-text="copied ? 'Copied' : 'Copy'"></button>
       <span class="lab-time">Time left <strong x-text="clock"></strong></span>
       <button type="button" class="lab-btn" :disabled="busy || inst.renewals_left < 1" @click="renew()"
@@ -92,6 +114,32 @@
   </div>
   <p class="lab-error" x-show="message" x-text="message"></p>
 </div>
+{% if lf_conn.vpn or lf_conn.box_url %}
+<details class="lab-connect">
+  <summary>
+    <strong>How to connect</strong>
+    {% if lf_conn.vpn %}<a class="lab-btn" href="{{ url_for('atlas.player_vpn_download') }}" download @click.stop>
+      <iconify-icon icon="mdi:download" aria-hidden="true"></iconify-icon>&nbsp;VPN config</a>{% endif %}
+    {% if lf_conn.box_url %}<a class="lab-btn lab-primary" href="{{ lf_conn.box_url }}" target="_blank" rel="noopener noreferrer" @click.stop>
+      <iconify-icon icon="mdi:monitor-shimmer" aria-hidden="true"></iconify-icon>&nbsp;Open {{ lf_conn.box_name }} &#8599;</a>{% endif %}
+    <small class="lab-muted">(show steps)</small>
+  </summary>
+  <ol class="lab-steps">
+    {% if lf_conn.vpn %}
+    <li><strong>Your own computer, over the VPN.</strong> Download the VPN config above
+      (<code>{{ lf_conn.vpn.name }}</code>), import it into your VPN app
+      ({{ 'WireGuard' if lf_conn.vpn.name.lower().endswith('.conf') else 'OpenVPN Connect or OpenVPN GUI' }}) and connect.
+      Then start the machine and reach the <strong>Target IP Address</strong> with your own tools.</li>
+    {% endif %}
+    {% if lf_conn.box_url %}
+    <li><strong>{{ 'Or use ' if lf_conn.vpn else '' }}{{ lf_conn.box_name }}</strong>, a ready attack box in your browser with the tools
+      already installed: open <a href="{{ lf_conn.box_url }}" target="_blank" rel="noopener noreferrer">{{ lf_conn.box_url | replace('https://', '') | replace('http://', '') }}</a>,
+      log in, and work on the <strong>Target IP Address</strong> from there. No VPN needed.</li>
+    {% endif %}
+  </ol>
+  {% if lf_conn.notes %}<p class="lab-line lab-notes">{{ lf_conn.notes }}</p>{% endif %}
+</details>
+{% endif %}
 <div class="lf-progress" x-data="atlasProgress({{ challenge.id }}, {{ lf_pts.total }})" x-cloak
      :title="me.answered + ' of ' + questions + ' questions answered, final flag ' + (me.flag ? 'found' : 'not found yet')">
   <span class="lf-progress-label">Your progress</span>
@@ -125,7 +173,7 @@
 {# 3. Questions, each with its own submit #}
 <div class="lf-questions" x-data="atlasQuestions({{ challenge.id }})" x-cloak x-show="questions.length">
   <div class="lf-qhead">
-    <strong>Questions</strong>
+    <strong>Questions</strong> <small class="lab-muted">Answer in any order. You can submit the final flag at any time.</small>
     <small class="lab-muted" x-text="earned + ' / ' + available + ' points from questions'"></small>
   </div>
   <template x-for="q in questions" :key="q.id">
@@ -189,6 +237,22 @@
   .lab-line{margin:.35rem 0 0}
   .lab-row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
   .lab-addr{font-size:1em;margin-right:.1rem}
+  .lab-ident{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap;padding:.15rem .75rem .45rem;font-size:.95rem}
+  .lab-ident-label,.lab-target-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
+  .lab-ident-name{font-size:1.05rem}
+  .lab-chip{display:inline-flex;align-items:center;gap:.25rem;padding:.12rem .55rem;border-radius:1rem;font-size:.75rem;font-weight:700;line-height:1.3}
+  .lab-level{color:#fff;background:#3e609c}
+  .lab-level-1{background:#2e9e5b}.lab-level-2{background:#d9a400}.lab-level-3{background:#ec672c}.lab-level-4{background:#e5484d}.lab-level-5{background:#7c2d92}
+  .lab-os{background:#eef1f8;color:#1d2a5b;border:1px solid #d9ddeb}
+  .lab-ip{font-family:"Recursive","Rec Mono Casual",Menlo,Consolas,monospace;font-size:1.25rem;font-weight:800;letter-spacing:.02em;color:#001253;margin-right:.2rem}
+  .lab-connect{margin:.45rem .75rem 0;font-size:.88rem}
+  .lab-connect summary{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;cursor:pointer;list-style:none}
+  .lab-connect summary::-webkit-details-marker{display:none}
+  .lab-connect[open] summary small{display:none}
+  .lab-connect a.lab-btn{text-decoration:none}
+  .lab-steps{margin:.45rem 0 .2rem 1.1rem;padding:0;line-height:1.45}
+  .lab-steps li{margin:.25rem 0}
+  .lab-notes{white-space:pre-wrap}
   .lab-link{text-decoration:underline}
   .lab-time{margin-left:.4rem;white-space:nowrap}
   .lab-muted{opacity:.7}

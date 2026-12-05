@@ -33,6 +33,7 @@ class ProxmoxChallenge(Challenges):
     service_scheme = db.Column(db.String(8), default="")
     service_path = db.Column(db.String(255), default="")
     connection_hint = db.Column(db.Text)  # e.g. "ssh student@<ip>, password: ..."
+    os_label = db.Column(db.String(64), default="")   # shown to students, e.g. "Ubuntu Linux 22.04"
 
     ttl_minutes = db.Column(db.Integer, default=120)
     max_renewals = db.Column(db.Integer, default=2)

@@ -180,6 +180,24 @@ contain no hypervisor name, template, node, VM ID or guest type. The admin pages
 4. Students open the challenge and press **Start machine**. While it boots they see a spinner, a running
    timer and "This can take a few minutes". When it is ready they get one line: the address, **Copy**, the
    time left, **Extend** and **Stop**. Machines are destroyed on stop or expiry.
+### What students see on a lab challenge
+* A line with the **challenge name**, its **difficulty** (the challenge tag that matches a difficulty, e.g. EASY,
+  coloured green to purple) and the **operating system** (the new *Operating system* field on the challenge;
+  filled in from the template name when left empty).
+* Once the machine runs: **TARGET IP ADDRESS** in large bold type, the service and port, Copy, time left,
+  Extend and Stop.
+* **How to connect** (click to show the steps):
+  1. *Own computer over the VPN*: a **VPN config** download button. Upload the file in **Admin > ATLAS > How
+     students connect** (one shared `.ovpn`, WireGuard `.conf` or `.zip`, up to 256 KB; only logged-in players
+     can download it, and each download is in the event log).
+  2. *Or the attack box*: **Open SLCA Connect** goes to `https://practice.sheflabs.com` (name and address are
+     settings; type `none` to hide it), a browser box with the tools installed, no VPN needed.
+  Optional extra notes appear under the steps. The panel only shows the options you have set up.
+* Questions can be answered in any order, and the final flag can be submitted at any time, before or after
+  the questions.
+* Planned: generate a browser connection (Guacamole) to the student's own attack machine automatically and
+  show it on the challenge. Not built yet.
+
 ### Time limits and the waiting period
 * **Extensions:** by default each extension adds **20 minutes** and a machine can be extended **2 times**.
   Minutes per extension is in Admin > ATLAS (Limits); the number of extensions is set per challenge.

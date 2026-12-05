@@ -17,6 +17,18 @@
 	<input type="hidden" name="template_vmid" id="lab-template-vmid" value="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}">
 	<input type="hidden" name="template_name" id="lab-template-name" value="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
 </div>
+<div class="form-group">
+	<label>Operating system shown to students<br>
+		<small class="form-text text-muted">For example <em>Ubuntu Linux 22.04</em> or <em>Windows Server 2019</em>. Filled in from the template name when left empty.</small>
+	</label>
+	<input type="text" class="form-control" name="os_label" id="lab-os-label" maxlength="64" list="lab-os-list"
+		value="{{ challenge.os_label if challenge is defined and challenge.os_label else '' }}" placeholder="Linux">
+	<datalist id="lab-os-list">
+		<option value="Linux"><option value="Ubuntu Linux"><option value="Debian Linux"><option value="Kali Linux">
+		<option value="CentOS / Rocky Linux"><option value="Alpine Linux"><option value="Windows 10"><option value="Windows 11">
+		<option value="Windows Server 2019"><option value="Windows Server 2022"><option value="FreeBSD">
+	</datalist>
+</div>
 <div class="form-row">
 	<div class="form-group col-md-6">
 		<label>Service port<br><small class="form-text text-muted">Port students connect to (22 for SSH, 80 for web, ...).</small></label>

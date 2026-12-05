@@ -4,6 +4,17 @@ CTFd.plugin.run(function () {
   if (!sel) return;
   var msg = document.getElementById("lab-template-msg");
   var saved = { vmid: sel.dataset.vmid, type: sel.dataset.type, node: sel.dataset.node, name: sel.dataset.name };
+  // Fill "Operating system" from the template name when the admin has not typed one.
+  function guessOs(name) {
+    var box = document.getElementById("lab-os-label");
+    if (!box || box.value.trim() || !name) return;
+    var n = name.toLowerCase(), m = [["kali", "Kali Linux"], ["ubuntu", "Ubuntu Linux"], ["debian", "Debian Linux"],
+      ["rocky", "Rocky Linux"], ["centos", "CentOS Linux"], ["alpine", "Alpine Linux"], ["win2022", "Windows Server 2022"],
+      ["2022", "Windows Server 2022"], ["win2019", "Windows Server 2019"], ["2019", "Windows Server 2019"],
+      ["win11", "Windows 11"], ["win10", "Windows 10"], ["windows", "Windows"], ["win", "Windows"], ["freebsd", "FreeBSD"]];
+    for (var i = 0; i < m.length; i++) if (n.indexOf(m[i][0]) >= 0) { box.value = m[i][1]; return; }
+    box.value = "Linux";
+  }
   function set(t) {
     document.getElementById("lab-guest-type").value = t ? t.type : "";
     document.getElementById("lab-template-node").value = t ? t.node : "";
@@ -36,7 +47,9 @@ CTFd.plugin.run(function () {
       if (!data.success) { msg.className = "form-text text-danger"; msg.textContent = data.error || "Could not list templates."; }
       sel.addEventListener("change", function () {
         if (sel.value === "saved" || sel.value === "") { if (sel.value === "") set(null); return; }
-        set(list[parseInt(sel.value, 10)]);
+        var t = list[parseInt(sel.value, 10)];
+        set(t);
+        guessOs(t && t.name);
       });
     })
     .catch(function () {
