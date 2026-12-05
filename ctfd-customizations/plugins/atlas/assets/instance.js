@@ -88,6 +88,47 @@
       }
     };
   }
+  // Party popper: confetti from the question card plus a "+N points" badge.
+  var COLORS = ["#f94144", "#f8961e", "#f9c74f", "#90be6d", "#43aa8b", "#577590", "#9b5de5", "#f15bb5"];
+  function celebrate(card, points) {
+    if (!card) return;
+    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var badge = document.createElement("div");
+    badge.className = "lf-burst";
+    badge.setAttribute("role", "status");
+    badge.innerHTML = '<span class="lf-popper" aria-hidden="true">\uD83C\uDF89</span><span></span>';
+    badge.lastChild.textContent = "+" + points + " points";
+    card.appendChild(badge);
+    card.classList.add("lf-pop");
+    if (badge.animate && !calm) {
+      badge.animate([
+        { transform: "translateY(-50%) scale(.4)", opacity: 0 },
+        { transform: "translateY(-50%) scale(1.15)", opacity: 1, offset: .25 },
+        { transform: "translateY(-50%) scale(1)", opacity: 1, offset: .4 },
+        { transform: "translateY(-130%) scale(1)", opacity: 0 }
+      ], { duration: 2200, easing: "ease-out", fill: "forwards" });
+    }
+    setTimeout(function () { badge.remove(); card.classList.remove("lf-pop"); }, 2300);
+    if (calm || !document.body.animate) return;
+    var r = card.getBoundingClientRect(), x0 = r.right - 70, y0 = r.top + r.height / 2;
+    for (var i = 0; i < 70; i++) {
+      var p = document.createElement("div");
+      p.className = "lf-confetti";
+      p.style.left = x0 + "px"; p.style.top = y0 + "px";
+      p.style.background = COLORS[i % COLORS.length];
+      document.body.appendChild(p);
+      var angle = Math.random() * Math.PI * 2, speed = 120 + Math.random() * 260;
+      var dx = Math.cos(angle) * speed, dy = Math.sin(angle) * speed - 160;
+      var spin = (Math.random() * 2 - 1) * 720;
+      var anim = p.animate([
+        { transform: "translate(0,0) rotate(0deg)", opacity: 1 },
+        { transform: "translate(" + dx + "px," + dy + "px) rotate(" + spin / 2 + "deg)", opacity: 1, offset: .45 },
+        { transform: "translate(" + dx * 1.3 + "px," + (dy + 420) + "px) rotate(" + spin + "deg)", opacity: 0 }
+      ], { duration: 1300 + Math.random() * 700, easing: "cubic-bezier(.2,.7,.4,1)", fill: "forwards" });
+      anim.onfinish = (function (el) { return function () { el.remove(); }; })(p);
+    }
+  }
+
   // Questions inside the challenge: each has its own submit; answers are checked on the server.
   function questionsComponent(challengeId) {
     return {
@@ -104,7 +145,8 @@
           self.earned = r.earned; self.available = r.available;
         });
       },
-      submit: function (q) {
+      submit: function (q, el) {
+        var card = el && el.closest ? el.closest(".lf-q") : null;
         var self = this, answer;
         if (q.kind === "choice") answer = q.pick;
         else if (q.kind === "multi") answer = q.picks.slice();
@@ -116,7 +158,7 @@
           if (r.correct) {
             q.solved = true; q.result = "right";
             q.message = r.already ? "Already solved." : ("Correct! +" + r.points + " points");
-            if (!r.already) self.earned += r.points;
+            if (!r.already) { self.earned += r.points; celebrate(card, r.points); }
           } else {
             q.result = "wrong"; q.message = "Not quite. Try again.";
           }
