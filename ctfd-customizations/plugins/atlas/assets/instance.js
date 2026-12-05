@@ -19,8 +19,9 @@
 
   function component(challengeId) {
     return {
-      cid: challengeId, state: "loading", inst: {}, busy: false, message: "", clock: "",
-      copied: false, left: 0, sinceCheck: 0, _poll: null, _tick: null,
+      cid: challengeId, state: "loading", inst: {}, limits: {}, busy: false, message: "", clock: "",
+      copied: false, left: 0, wait: 0, waitClock: "", boot: 0, bootClock: "", sinceCheck: 0,
+      _poll: null, _tick: null,
       init: function () {
         var self = this;
         this.refresh();
@@ -32,15 +33,24 @@
             self.sinceCheck = (self.sinceCheck || 0) + 1;
             // re-check every 15 s: picks up an organiser stopping it or a teammate extending it
             if (self.left === 0 || self.sinceCheck >= 15) { self.sinceCheck = 0; self.refresh(); }
+          } else if (self.state === "provisioning") {
+            self.boot += 1; self.bootClock = fmt(self.boot);
+          } else if (self.state === "cooldown") {
+            self.wait = Math.max(0, self.wait - 1); self.waitClock = fmt(self.wait);
+            if (self.wait === 0) self.refresh();
           }
         }, 1000);
       },
       stopTimers: function () { clearInterval(this._tick); clearTimeout(this._poll); },
-      apply: function (inst) {
+      apply: function (inst, cooldown) {
         this.inst = inst || {};
         this.state = inst ? inst.status : "none";
         if (this.state === "stopped" || this.state === "expired") this.state = "none";
+        if (this.state === "none" && cooldown > 0) {
+          this.state = "cooldown"; this.wait = cooldown; this.waitClock = fmt(cooldown);
+        }
         if (this.state === "running") { this.left = inst.seconds_left; this.clock = fmt(this.left); }
+        if (this.state === "provisioning") { this.boot = inst.boot_seconds || 0; this.bootClock = fmt(this.boot); }
         clearTimeout(this._poll);
         var self = this;
         if (this.state === "provisioning" || this.state === "stopping") {
@@ -51,16 +61,21 @@
         var self = this;
         return api("GET", "status/" + this.cid).then(function (r) {
           if (!r.success) { self.state = "none"; self.message = r.error || ""; return; }
-          self.message = ""; self.apply(r.instance);
+          self.message = ""; self.limits = r.limits || {}; self.apply(r.instance, r.cooldown_seconds || 0);
         });
       },
       act: function (path) {
         var self = this; this.busy = true; this.message = "";
+        if (path === "start") { this.state = "provisioning"; this.boot = 0; this.bootClock = fmt(0); }
         return api("POST", path, { challenge_id: this.cid }).then(function (r) {
           self.busy = false;
-          if (!r.success) { self.message = r.error || "Something went wrong."; return self.refresh(); }
-          self.apply(r.instance);
-        });
+          if (!r.success) {
+            self.message = r.cooldown_seconds ? "" : (r.error || "Something went wrong.");
+            return self.refresh();
+          }
+          self.apply(r.instance, 0);
+          if (self.$root && self.$root.scrollIntoView) self.$root.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }).catch(function () { self.busy = false; self.message = "Could not reach the server."; return self.refresh(); });
       },
       start: function () { return this.act("start"); },
       stop: function () { return this.act("stop"); },
@@ -73,7 +88,6 @@
       }
     };
   }
-
   // Questions inside the challenge: each has its own submit; answers are checked on the server.
   function questionsComponent(challengeId) {
     return {

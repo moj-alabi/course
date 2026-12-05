@@ -197,7 +197,7 @@ def _add_missing_columns():
     """Tiny forward-only migration for tables created by an earlier version of this plugin."""
     from sqlalchemy import inspect, text
     wanted = {
-        "atlas_instances": {"marker": "VARCHAR(64)"},
+        "atlas_instances": {"marker": "VARCHAR(64)", "cooldown_until": "DATETIME"},
         "atlas_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
     }
     insp = inspect(db.engine)

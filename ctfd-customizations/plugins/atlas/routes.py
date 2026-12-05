@@ -27,8 +27,8 @@ bp = Blueprint(
     url_prefix="/plugins/atlas", template_folder="templates")
 
 
-def _error(message, code=400):
-    return jsonify({"success": False, "error": message}), code
+def _error(message, code=400, **extra):
+    return jsonify(dict(extra, success=False, error=message)), code
 
 
 def _ok(**payload):
@@ -90,8 +90,11 @@ def status(challenge_id):
                 .order_by(ProxmoxInstance.id.desc()).first())
         if inst is not None and (service.utcnow() - inst.updated_at).total_seconds() > 600:
             inst = None
-    return _ok(instance=_with_owner(service.serialize(inst, chal), inst, user), limits={
-        "max_active": settings.max_active_per_account,
+    cooldown = 0 if (inst is not None and inst.is_active) or is_admin() else \
+        service.cooldown_left(user.account_id, chal.id)
+    return _ok(instance=_with_owner(service.serialize(inst, chal), inst, user),
+               cooldown_seconds=cooldown, limits={
+        "max_active": settings.max_active_per_account, "cooldown_minutes": settings.cooldown_minutes,
         "ttl_minutes": chal.ttl_minutes, "max_renewals": chal.max_renewals,
         "renew_minutes": settings.renew_minutes})
 
@@ -111,7 +114,11 @@ def start():
                       user=user, detail="; ".join(settings.problems()))
         return _error("Machines are not available right now. Tell an organiser.", 503)
     try:
-        inst, created = service.start_instance(user, user.account_id, chal)
+        inst, created = service.start_instance(user, user.account_id, chal, ignore_cooldown=is_admin())
+    except service.CooldownError as exc:
+        events.record("start_refused", "Start refused: waiting period, %d s left" % exc.seconds,
+                      challenge=chal, user=user)
+        return _error(str(exc), 429, cooldown_seconds=exc.seconds)
     except service.QuotaError as exc:
         events.record("start_refused", "Start refused: %s" % exc, level="warning", challenge=chal, user=user)
         return _error(str(exc), 429)
@@ -133,12 +140,21 @@ def stop():
         events.record("stop_denied", "%s tried to stop a machine started by a teammate" % user.name,
                       level="warning", inst=inst)
         return _error("Only the teammate who started this machine, or an organiser, can stop it.", 403)
+    # Waiting period starts now (set before the delete runs, so a refused delete can clear it).
+    cooling = inst.status == "running" and not is_admin()
+    if cooling:
+        service.set_cooldown(inst.id)
     try:
         events.record("stop_requested", "Stop requested", inst=inst)
-        if not service.stop_instance(inst):
-            return _error("The machine is already stopping.", 409)
+        stopped = service.stop_instance(inst)
     except service.InstanceStateError as exc:
-        return _error(str(exc), 409)
+        stopped, error = False, str(exc)
+    else:
+        error = "The machine is already stopping."
+    if not stopped:
+        if cooling:
+            service.clear_cooldown_of(inst.id)
+        return _error(error, 409)
     db.session.refresh(inst)
     return _ok(instance=_with_owner(service.serialize(inst, chal), inst, user))
 
@@ -201,8 +217,10 @@ def admin_instances():
     scope = request.args.get("scope", "active")
     q = (request.args.get("q") or "").strip().lower()[:100]
     query = ProxmoxInstance.query
-    if scope == "active":
-        query = query.filter(ProxmoxInstance.status.in_(ACTIVE_STATUSES + ("attention",)))
+    if scope == "active":   # also lists machines whose owner is still in the waiting period
+        query = query.filter(db.or_(
+            ProxmoxInstance.status.in_(ACTIVE_STATUSES + ("attention",)),
+            ProxmoxInstance.cooldown_until > service.utcnow()))
     rows = query.order_by(ProxmoxInstance.id.desc()).limit(500).all()
 
     users = {u.id: u for u in Users.query.filter(Users.id.in_({r.user_id for r in rows} or {0})).all()}
@@ -236,6 +254,7 @@ def admin_instances():
         "starting": ProxmoxInstance.query.filter_by(status="provisioning").count(),
         "stopping": ProxmoxInstance.query.filter_by(status="stopping").count(),
         "attention": ProxmoxInstance.query.filter_by(status="attention").count(),
+        "cooldown": ProxmoxInstance.query.filter(ProxmoxInstance.cooldown_until > service.utcnow()).count(),
     }
     return jsonify({"success": True, "instances": out, "counts": counts,
                     "proxmox_error": live.get("_error")})
@@ -261,6 +280,17 @@ def admin_stop(instance_id):
     status = _admin_delete(inst)
     inst = ProxmoxInstance.query.get(instance_id)
     return _ok(status=status, detail=inst.error if status == "attention" else None)
+
+
+@bp.route("/admin/instances/<int:instance_id>/clear-cooldown", methods=["POST"])
+@admins_only
+def admin_clear_cooldown(instance_id):
+    """Admin override: let this student/team start this challenge's machine again right away."""
+    inst = ProxmoxInstance.query.get_or_404(instance_id)
+    n = service.clear_cooldown(inst.account_id, inst.challenge_id)
+    events.record("cooldown_cleared", "Admin lifted the waiting period; the student can start a new machine now",
+                  inst=inst)
+    return _ok(cleared=n)
 
 
 @bp.route("/admin/instances/bulk-stop", methods=["POST"])

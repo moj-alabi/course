@@ -146,9 +146,8 @@ def test_stop_destroys_the_guest(app):
         row = ProxmoxInstance.query.one()
         assert row.status == "stopped" and row.active_key is None
         assert get_client().get_guest(vmid) is None
-        # and can start again afterwards
-        api(c, "post", "start", {"challenge_id": cid})
-        wait_for(c, cid, "running")
+        # a new machine only after the waiting period (tested in detail below)
+        assert api(c, "post", "start", {"challenge_id": cid}).status_code == 429
 
 
 def test_other_students_cannot_see_or_stop_my_machine(app):
@@ -174,7 +173,7 @@ def test_renew_is_capped(app):
         api(c, "post", "start", {"challenge_id": cid})
         before = wait_for(c, cid, "running")["instance"]["seconds_left"]
         r = api(c, "post", "renew", {"challenge_id": cid}).get_json()
-        assert r["instance"]["seconds_left"] > before + 3000
+        assert r["instance"]["seconds_left"] > before + 20 * 60 - 60   # default extension: 20 min
         assert r["instance"]["renewals_left"] == 0
         assert api(c, "post", "renew", {"challenge_id": cid}).status_code == 409
 
@@ -1080,3 +1079,105 @@ def test_hint_unlocks_are_logged(app):
         hint_award = Awards.query.filter(Awards.value == -5).first()
         assert hint_award.name == "Hint 1 · Box"
         assert hint_award.category == ProxmoxChallenge.query.get(cid).category
+
+
+# ---------------------------------------------------------------------------
+# Defaults and the waiting period after a machine ends
+# ---------------------------------------------------------------------------
+def test_defaults_are_20_minute_extensions_twice_and_30_minute_wait(app):
+    from CTFd.plugins.atlas.config import settings
+    with app.app_context():
+        assert settings.renew_minutes == 20 and settings.cooldown_minutes == 30
+        chal = ProxmoxChallenge(name="D", category="c", description="d", value=1, type="atlas",
+                                guest_type="lxc", template_vmid=9002)
+        db.session.add(chal); db.session.commit()
+        assert chal.max_renewals == 2
+
+
+def _run_and_stop(c, cid):
+    api(c, "post", "start", {"challenge_id": cid})
+    wait_for(c, cid, "running")
+    assert api(c, "post", "stop", {"challenge_id": cid}).status_code == 200
+    wait_for(c, cid, None)
+
+
+def test_student_stop_starts_the_waiting_period_and_admin_can_lift_it(app):
+    with app.app_context():
+        cid = make_challenge()
+        other = make_challenge(name="Other")
+        register_user(app)
+        c = login_as_user(app)
+        _run_and_stop(c, cid)
+        st = c.get("/plugins/atlas/api/status/%d" % cid).get_json()
+        assert 29 * 60 < st["cooldown_seconds"] <= 30 * 60 and st["instance"] is None
+        r = api(c, "post", "start", {"challenge_id": cid})
+        assert r.status_code == 429 and r.get_json()["cooldown_seconds"] > 0
+        assert "30 minutes" in r.get_json()["error"]
+        assert _events(action="start_refused")[0].message.startswith("Start refused: waiting period")
+        # only this challenge waits
+        assert api(c, "post", "start", {"challenge_id": other}).status_code == 200
+        # admin override
+        inst_id = ProxmoxInstance.query.filter_by(challenge_id=cid).one().id
+        rows = admin_api(app, "get", "instances").get_json()
+        assert rows["counts"]["cooldown"] == 1
+        assert any(i["id"] == inst_id and i["cooldown_seconds"] > 0 for i in rows["instances"])
+        assert admin_api(app, "post", "instances/%d/clear-cooldown" % inst_id).status_code == 200
+        assert _events(action="cooldown_cleared")
+        assert c.get("/plugins/atlas/api/status/%d" % cid).get_json()["cooldown_seconds"] == 0
+        assert api(c, "post", "start", {"challenge_id": cid}).status_code == 200
+
+
+def test_expiry_starts_the_waiting_period(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        row = ProxmoxInstance.query.one()
+        row.expires_at = utcnow() - timedelta(minutes=1); db.session.commit()
+        service.reap_once()
+        assert api(c, "post", "start", {"challenge_id": cid}).status_code == 429
+        # once the time has passed, starting works again
+        ProxmoxInstance.query.update({"cooldown_until": utcnow() - timedelta(seconds=1)}); db.session.commit()
+        assert api(c, "post", "start", {"challenge_id": cid}).status_code == 200
+
+
+def test_no_wait_after_admin_delete_failure_or_when_turned_off(app):
+    from CTFd.utils import set_config
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        inst_id = ProxmoxInstance.query.one().id
+        admin_api(app, "post", "instances/%d/stop" % inst_id)
+        wait_for(c, cid, None)
+        assert c.get("/plugins/atlas/api/status/%d" % cid).get_json()["cooldown_seconds"] == 0
+        set_config("proxmox_cooldown_minutes", "0")
+        _run_and_stop(c, cid)
+        assert api(c, "post", "start", {"challenge_id": cid}).status_code == 200
+
+
+def test_admins_never_wait(app):
+    with app.app_context():
+        cid = make_challenge()
+        admin = login_as_user(app, name="admin", password="password")
+        _run_and_stop(admin, cid)
+        assert admin.get("/plugins/atlas/api/status/%d" % cid).get_json()["cooldown_seconds"] == 0
+        assert api(admin, "post", "start", {"challenge_id": cid}).status_code == 200
+
+
+def test_boot_seconds_reported_while_starting(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        from CTFd.models import Users
+        uid = Users.query.filter_by(name="user").first().id
+        inst = ProxmoxInstance(account_id=uid, user_id=uid, challenge_id=cid, guest_type="qemu",
+                               status="provisioning", created_at=utcnow() - timedelta(seconds=42))
+        db.session.add(inst); db.session.commit()
+        data = service.serialize(inst, ProxmoxChallenge.query.get(cid))
+        assert 41 <= data["boot_seconds"] <= 45

@@ -173,8 +173,23 @@ CTFd behind a Cloudflare tunnel:
    when it is not the default 80/443). Instructions can use `{ip}`, `{port}`, `{path}` and `{url}`,
    for example `ssh student@{ip} -p {port}` or `Log in at {url} as admin / password`.
 3. Add a flag the usual way, then set the challenge to visible.
-4. Students open the challenge and press **Start machine**. They see `IP:port`, a countdown,
-   **Extend** and **Stop**. Machines are destroyed on stop or expiry.
+4. Students open the challenge and press **Start machine**. While it boots they see a spinner, a running
+   timer and "This can take a few minutes". When it is ready they get one line: the address, **Copy**, the
+   time left, **Extend** and **Stop**. Machines are destroyed on stop or expiry.
+### Time limits and the waiting period
+* **Extensions:** by default each extension adds **20 minutes** and a machine can be extended **2 times**.
+  Minutes per extension is in Admin > ATLAS (Limits); the number of extensions is set per challenge.
+* **Waiting period:** when a student presses **Stop**, or the time runs out, that student (or team) waits
+  **30 minutes** before starting a new machine for the same challenge. Other challenges are not affected.
+  The widget shows a countdown and the Start button is disabled until then. This stops students from
+  getting unlimited time by stopping and restarting.
+* There is no wait when an admin deleted the machine, when it failed to start, or when Proxmox did not match
+  and nothing was deleted. Admin accounts never wait.
+* **Admin override:** Admin > ATLAS > Student machines lists students who are waiting ("N waiting"); press
+  **Allow restart** on the row to let them start again now. Change the length under Limits
+  (**Wait before starting again**), or set it to 0 to turn the wait off.
+* Upgrading: these defaults only apply where nothing was saved before. If Admin > ATLAS still shows 60 minutes
+  per extension, or a challenge still allows 3 extensions, change them there.
 
 ### Questions inside a challenge
 Open an ATLAS challenge in **Admin > Challenges** and use the **Questions** box under the challenge form.
@@ -264,7 +279,7 @@ The token still needs `VM.Audit` (to read the description) on the pool.
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real Proxmox server. It is tested against a mock (54 automated tests, plus a
+* Not tested against a real Proxmox server. It is tested against a mock (60 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

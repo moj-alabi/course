@@ -2,63 +2,52 @@
 {% block description %}
 {# 1. Machine: always at the top #}
 <div class="pve-box" x-data="proxmoxInstance({{ challenge.id }})" x-cloak>
-  <template x-if="state === 'loading'"><p class="pve-line">Checking your machine...</p></template>
+  {# x-show (not x-if) so a state change from a click inside the box always shows the new state #}
+  <div class="pve-row" x-show="state === 'loading'"><span class="pve-spin"></span><span>Checking your machine...</span></div>
 
-  <template x-if="state === 'none'">
-    <div class="pve-line pve-row">
-      <button type="button" class="button textButton shade small btn btn-primary" :disabled="busy" @click="start()">
-        <span>Start machine</span>
-      </button>
-      <small class="pve-muted">Your own {{ 'container' if challenge.guest_type == 'lxc' else 'virtual machine' }}, up to {{ challenge.ttl_minutes }} minutes.</small>
-    </div>
-  </template>
+  <div class="pve-row" x-show="state === 'none' || state === 'cooldown'">
+    <button type="button" class="pve-btn pve-primary" :disabled="busy || state === 'cooldown'" @click="start()">Start machine</button>
+    <small class="pve-muted" x-show="state === 'none'">Your own {{ 'container' if challenge.guest_type == 'lxc' else 'virtual machine' }} for {{ challenge.ttl_minutes }} minutes<span x-show="limits.max_renewals > 0" x-text="', extendable ' + limits.max_renewals + ' x ' + limits.renew_minutes + ' min'"></span>.</small>
+    <small class="pve-wait" x-show="state === 'cooldown'">You can start a new machine in <strong x-text="waitClock"></strong>.</small>
+  </div>
 
-  <template x-if="state === 'provisioning'">
-    <p class="pve-line">Starting your machine. This usually takes under a minute...</p>
-  </template>
-
-  <template x-if="state === 'stopping'">
-    <p class="pve-line">Shutting your machine down...</p>
-  </template>
-
-  <template x-if="state === 'running'">
+  <div class="pve-boot" x-show="state === 'provisioning'" role="status" aria-live="polite">
+    <span class="pve-spin"></span>
     <div>
-      <div class="pve-conn">
-        <template x-if="inst.url">
-          <a class="pve-link" :href="inst.url" target="_blank" rel="noopener noreferrer"><code x-text="inst.url"></code> &#8599;</a>
-        </template>
-        <template x-if="!inst.url"><code x-text="inst.ip + ':' + inst.port"></code></template>
-        <small class="pve-muted" x-text="inst.label"></small>
-        <button type="button" class="button textButton shade small btn btn-sm btn-secondary" @click="copy()">
-          <span x-text="copied ? 'Copied' : 'Copy'"></span>
-        </button>
-      </div>
-      <p class="pve-line" x-show="inst.hint"><code x-text="inst.hint"></code></p>
-      <div class="pve-line pve-row">
-        <span>Time left: <strong x-text="clock"></strong></span>
-        <button type="button" class="button textButton shade small btn btn-info" :disabled="busy || inst.renewals_left < 1" @click="renew()">
-          <span x-text="'Extend +' + inst.renew_minutes + ' min (' + inst.renewals_left + ' left)'"></span>
-        </button>
-        <button type="button" class="button textButton shade small btn btn-danger" :disabled="busy" @click="stop()" x-show="inst.can_stop">
-          <span>Stop</span>
-        </button>
-      </div>
-      <p class="pve-line pve-muted" x-show="inst.started_by && !inst.started_by_me">
-        <small x-text="'Started by ' + inst.started_by + (inst.can_stop ? '' : '. Only they or an organiser can stop it.')"></small>
-      </p>
+      <strong>Booting your machine...</strong> <span class="pve-muted" x-text="bootClock"></span><br>
+      <small class="pve-muted">This can take a few minutes. Keep this page open; the address appears here when it is ready.</small>
     </div>
-  </template>
+  </div>
 
-  <template x-if="state === 'failed'">
-    <div class="pve-line">
-      <p x-text="inst.error"></p>
-      <button type="button" class="button textButton shade small btn btn-primary" :disabled="busy" @click="start()"><span>Try again</span></button>
+  <div class="pve-row" x-show="state === 'stopping'" role="status"><span class="pve-spin"></span><span>Shutting your machine down...</span></div>
+
+  <div x-show="state === 'running'">
+    <div class="pve-row pve-running">
+      <a class="pve-addr pve-link" x-show="inst.url" :href="inst.url || '#'" target="_blank" rel="noopener noreferrer"><code x-text="inst.url"></code> &#8599;</a>
+      <code class="pve-addr" x-show="!inst.url" x-text="(inst.ip || '') + ':' + (inst.port || '')"></code>
+      <small class="pve-muted" x-text="inst.label"></small>
+      <button type="button" class="pve-btn" @click="copy()" x-text="copied ? 'Copied' : 'Copy'"></button>
+      <span class="pve-time">Time left <strong x-text="clock"></strong></span>
+      <button type="button" class="pve-btn" :disabled="busy || inst.renewals_left < 1" @click="renew()"
+        :title="inst.renewals_left < 1 ? 'No extensions left' : ''"
+        x-text="'Extend +' + inst.renew_minutes + ' min (' + inst.renewals_left + ' left)'"></button>
+      <button type="button" class="pve-btn pve-danger" :disabled="busy" @click="stop()" x-show="inst.can_stop">Stop</button>
     </div>
-  </template>
+    <p class="pve-line" x-show="inst.hint"><code x-text="inst.hint"></code></p>
+    <p class="pve-line pve-muted" x-show="inst.started_by && !inst.started_by_me">
+      <small x-text="'Started by ' + inst.started_by + (inst.can_stop ? '' : '. Only they or an organiser can stop it.')"></small>
+    </p>
+    <p class="pve-line pve-muted" x-show="inst.renewals_left < 1 && limits.cooldown_minutes > 0">
+      <small x-text="'No extensions left. When the time runs out you can start a new machine after ' + limits.cooldown_minutes + ' minutes.'"></small>
+    </p>
+  </div>
 
+  <div class="pve-row" x-show="state === 'failed'">
+    <button type="button" class="pve-btn pve-primary" :disabled="busy" @click="start()">Try again</button>
+    <span x-text="inst.error"></span>
+  </div>
   <p class="pve-error" x-show="message" x-text="message"></p>
 </div>
-
 {# 2. Description #}
 <div class="lf-desc">{{ super() }}</div>
 
@@ -98,7 +87,7 @@
       </template>
 
       <div class="lf-q-foot" x-show="!q.solved">
-        <button type="button" class="button textButton shade small btn btn-sm btn-primary lf-submit" :disabled="q.busy" @click="submit(q)"><span>Submit</span></button>
+        <button type="button" class="pve-btn lf-submit" :disabled="q.busy" @click="submit(q)"><span>Submit</span></button>
         <small class="lf-result" :class="{ 'is-wrong': q.result === 'wrong' }" x-text="q.message"></small>
       </div>
     </div>
@@ -108,14 +97,27 @@
 
 <style>
   [x-cloak]{display:none !important}
-  .pve-box{margin:0 0 .75rem;padding:.55rem .75rem;border:1px solid rgba(128,128,128,.4);border-radius:.5rem;font-size:.9rem}
-  .pve-line{margin:.35rem 0}
-  .pve-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
-  .pve-conn{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.15rem 0}
-  .pve-conn code{font-size:1em}
+  .pve-box{margin:0 0 .75rem;padding:.6rem .75rem;border:1px solid rgba(128,128,128,.4);border-radius:.5rem;font-size:.9rem}
+  .pve-line{margin:.35rem 0 0}
+  .pve-row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+  .pve-addr{font-size:1em;margin-right:.1rem}
   .pve-link{text-decoration:underline}
+  .pve-time{margin-left:.4rem;white-space:nowrap}
   .pve-muted{opacity:.7}
+  .pve-wait{color:#b26a00}
+  .pve-box small{font-size:.82rem}
   .pve-error{color:#c0392b;margin:.35rem 0 0}
+  .pve-btn{display:inline-flex;align-items:center;justify-content:center;height:1.9rem;padding:0 .8rem;
+    font:inherit;font-size:.85rem;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;
+    border:1px solid rgba(0,0,0,.25);border-radius:.4rem;background:#fff;color:#1d2a5b}
+  .pve-btn:hover:not(:disabled){filter:brightness(.95)}
+  .pve-btn:disabled{opacity:.5;cursor:not-allowed}
+  .pve-primary{background:#1d2a5b;color:#fff;border-color:#1d2a5b}
+  .pve-danger{color:#c0392b;border-color:rgba(192,57,43,.5)}
+  .pve-boot{display:flex;gap:.6rem;align-items:flex-start}
+  .pve-boot .pve-spin{margin-top:.15rem}
+  .pve-spin{width:1rem;height:1rem;flex:0 0 auto;border:2px solid rgba(128,128,128,.35);border-top-color:#1d2a5b;border-radius:50%;animation:pve-spin .8s linear infinite}
+  @keyframes pve-spin{to{transform:rotate(360deg)}}
   .lf-desc{margin:.25rem 0 .75rem}
   .lf-questions{margin:.5rem 0 1rem}
   .lf-qhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.4rem}
@@ -131,7 +133,6 @@
   .lf-opt input{margin-top:.2rem}
   .lf-text{width:100%;box-sizing:border-box;padding:.3rem .5rem;border:1px solid rgba(128,128,128,.5);border-radius:.35rem;font:inherit;margin-bottom:.35rem}
   .lf-q-foot{display:flex;gap:.6rem;align-items:center}
-  .lf-submit{padding:.15rem .7rem !important;min-height:0 !important}
   .lf-result{color:#2e9e5b}
   .lf-result.is-wrong{color:#c0392b}
   .lf-final-note{margin:.5rem 0 0;opacity:.75}

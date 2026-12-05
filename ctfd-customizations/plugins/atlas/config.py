@@ -33,7 +33,8 @@ FIELDS = {
     "ip_allowlist": ("str", ""),
     "max_active_per_account": ("int", 2),
     "max_active_total": ("int", 50),
-    "renew_minutes": ("int", 60),
+    "renew_minutes": ("int", 20),
+    "cooldown_minutes": ("int", 30),
     "provision_timeout": ("int", 300),
     "log_retention_days": ("int", 90),
 }
@@ -123,6 +124,7 @@ INT_LIMITS = {
     "max_active_per_account": (1, 50),
     "max_active_total": (1, 10000),
     "renew_minutes": (1, 1440),
+    "cooldown_minutes": (0, 1440),
     "provision_timeout": (30, 3600),
     "log_retention_days": (1, 3650),
 }
@@ -257,6 +259,12 @@ class Settings:
     @property
     def renew_minutes(self):
         return max(1, get("renew_minutes"))
+
+    @property
+    def cooldown_minutes(self):
+        """Wait after a machine ends (student stop or time up) before the same account can
+        start that challenge's machine again. 0 turns it off. Admins are never held back."""
+        return max(0, get("cooldown_minutes"))
 
     @property
     def provision_timeout(self):

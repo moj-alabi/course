@@ -35,7 +35,7 @@ class ProxmoxChallenge(Challenges):
     connection_hint = db.Column(db.Text)  # e.g. "ssh student@<ip>, password: ..."
 
     ttl_minutes = db.Column(db.Integer, default=120)
-    max_renewals = db.Column(db.Integer, default=3)
+    max_renewals = db.Column(db.Integer, default=2)
 
     def __init__(self, *args, **kwargs):
         super().__init__(**kwargs)
@@ -68,6 +68,9 @@ class ProxmoxInstance(db.Model):
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
     expires_at = db.Column(db.DateTime)
     renewals = db.Column(db.Integer, default=0)
+    # Set when the machine ends by the student's Stop or by running out of time: the same
+    # account cannot start this challenge's machine again before then. An admin can clear it.
+    cooldown_until = db.Column(db.DateTime, nullable=True)
 
     # "<account>:<challenge>" while active, NULL afterwards. The unique index
     # makes "one live instance per account per challenge" a database guarantee.

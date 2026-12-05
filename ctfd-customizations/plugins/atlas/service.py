@@ -49,6 +49,50 @@ class InstanceStateError(Exception):
     pass
 
 
+class CooldownError(QuotaError):
+    def __init__(self, seconds):
+        self.seconds = int(seconds)
+        mins = max(1, (self.seconds + 59) // 60)
+        super().__init__("You can start a new machine for this challenge in %d minute%s." % (
+            mins, "" if mins == 1 else "s"))
+
+
+def cooldown_left(account_id, challenge_id):
+    """Seconds this account still has to wait before starting this challenge's machine (0 = none)."""
+    now = utcnow()
+    row = (ProxmoxInstance.query
+           .filter(ProxmoxInstance.account_id == account_id,
+                   ProxmoxInstance.challenge_id == challenge_id,
+                   ProxmoxInstance.cooldown_until.isnot(None),
+                   ProxmoxInstance.cooldown_until > now)
+           .order_by(ProxmoxInstance.cooldown_until.desc()).first())
+    return int((row.cooldown_until - now).total_seconds()) if row else 0
+
+
+def set_cooldown(instance_id):
+    """Start the wait after a machine ends by the student's Stop or by expiry."""
+    minutes = settings.cooldown_minutes
+    if minutes <= 0:
+        return
+    ProxmoxInstance.query.filter_by(id=instance_id).update(
+        {"cooldown_until": utcnow() + timedelta(minutes=minutes)}, synchronize_session=False)
+    db.session.commit()
+
+
+def clear_cooldown_of(instance_id):
+    ProxmoxInstance.query.filter_by(id=instance_id).update({"cooldown_until": None}, synchronize_session=False)
+    db.session.commit()
+
+
+def clear_cooldown(account_id, challenge_id):
+    n = ProxmoxInstance.query.filter(
+        ProxmoxInstance.account_id == account_id, ProxmoxInstance.challenge_id == challenge_id,
+        ProxmoxInstance.cooldown_until.isnot(None)).update(
+        {"cooldown_until": None}, synchronize_session=False)
+    db.session.commit()
+    return n
+
+
 class SafetyRefusal(ProxmoxError):
     """The guest in Proxmox is not provably the one CTFd created. Nothing was touched."""
 
@@ -102,6 +146,8 @@ def serialize(inst, challenge, admin=False):
         "seconds_left": left,
         "renewals_left": max(0, (challenge.max_renewals or 0) - (inst.renewals or 0)),
         "renew_minutes": settings.renew_minutes,
+        "boot_seconds": (max(0, int((utcnow() - inst.created_at).total_seconds()))
+                         if inst.status == "provisioning" and inst.created_at else 0),
         "error": GENERIC_FAILURE if inst.status == "failed" else None,
     }
     if admin:
@@ -112,6 +158,9 @@ def serialize(inst, challenge, admin=False):
             "renewals": inst.renewals or 0, "max_renewals": challenge.max_renewals or 0,
             "created_at": _iso(inst.created_at), "expires_at": _iso(inst.expires_at),
             "has_marker": bool(inst.marker),
+            "cooldown_until": _iso(inst.cooldown_until),
+            "cooldown_seconds": (max(0, int((inst.cooldown_until - utcnow()).total_seconds()))
+                                 if inst.cooldown_until else 0),
         })
     return data
 
@@ -167,10 +216,14 @@ def destroy_exact(client, vmid, name, marker, node=None):
 # --------------------------------------------------------------------------
 # Start
 # --------------------------------------------------------------------------
-def start_instance(user, account_id, challenge):
+def start_instance(user, account_id, challenge, ignore_cooldown=False):
     existing = get_active(account_id, challenge.id)
     if existing:
         return existing, False
+    if not ignore_cooldown:
+        wait = cooldown_left(account_id, challenge.id)
+        if wait > 0:
+            raise CooldownError(wait)
 
     active = ProxmoxInstance.query.filter(
         ProxmoxInstance.status.in_(ACTIVE_STATUSES))
@@ -370,6 +423,7 @@ def destroy_instance(instance_id, final_status="stopped"):
         inst = ProxmoxInstance.query.get(instance_id)
         inst.status = "attention"
         inst.active_key = None
+        inst.cooldown_until = None   # not the student's doing: they may start a new machine now
         inst.error = str(exc)[:900]
         db.session.commit()
         events.record("delete_refused", "Did not delete VM %s: Proxmox no longer matches what CTFd created" % inst.vmid,
@@ -448,6 +502,7 @@ def reap_once():
             ProxmoxInstance.status == "running",
             ProxmoxInstance.expires_at < now).all():
         if _claim(inst.id, "running"):
+            set_cooldown(inst.id)
             destroy_instance(inst.id, "expired")
             done["expired"] += 1
 

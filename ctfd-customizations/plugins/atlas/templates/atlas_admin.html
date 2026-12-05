@@ -130,6 +130,12 @@
 						<input class="form-control" type="number" id="f-log_retention_days" data-field="log_retention_days">
 						<small class="form-text text-muted pve-src" data-for="log_retention_days"></small>
 					</div>
+					<div class="form-group col-md-5">
+						<label for="f-cooldown_minutes">Wait before starting again (minutes)</label>
+						<input class="form-control" type="number" id="f-cooldown_minutes" data-field="cooldown_minutes" min="0" max="1440">
+						<small class="form-text text-muted">After a student stops their machine or its time runs out, they wait this long before starting that challenge's machine again. 0 = no wait. Admins never wait; <strong>Allow restart</strong> below lifts it for one student.</small>
+						<small class="form-text text-muted pve-src" data-for="cooldown_minutes"></small>
+					</div>
 				</div>
 
 				<button type="button" class="btn btn-primary" id="pve-save">Save settings</button>
@@ -145,9 +151,10 @@
 			<span class="badge badge-info" id="c-starting">0 starting</span>
 			<span class="badge badge-secondary" id="c-stopping">0 stopping</span>
 			<span class="badge badge-danger" id="c-attention">0 need attention</span>
+			<span class="badge badge-warning" id="c-cooldown">0 waiting</span>
 			<div class="ml-auto d-flex" style="gap:.5rem">
 				<select class="form-control form-control-sm" id="m-scope" style="width:auto">
-					<option value="active">Running and needing attention</option>
+					<option value="active">Running, needing attention or waiting</option>
 					<option value="all">All, including finished</option>
 				</select>
 				<input class="form-control form-control-sm" id="m-q" placeholder="Search user, team, challenge, VM, IP" style="width:260px">
@@ -335,6 +342,7 @@
 			var acts = '<button class="btn btn-sm btn-outline-secondary mr-1" data-log="' + i.id + '" title="Show this machine\'s events">Log</button>';
 			if (i.status === "running") acts += '<button class="btn btn-sm btn-outline-primary mr-1" data-edit="' + i.id + '">Edit</button>';
 			if (active) acts += '<button class="btn btn-sm btn-outline-danger mr-1" data-del="' + i.id + '">Delete</button>';
+			if (i.cooldown_seconds > 0) acts += '<button class="btn btn-sm btn-outline-warning mr-1" data-uncool="' + i.id + '" title="Admin override: let them start a new machine for this challenge now">Allow restart (' + mins(i.cooldown_seconds) + ')</button>';
 			if (["attention", "failed", "stopping"].indexOf(i.status) >= 0) acts += '<button class="btn btn-sm btn-outline-secondary" data-forget="' + i.id + '" title="Remove the record from CTFd only. Proxmox is not touched.">Remove from CTFd</button>';
 			var row = "<tr" + (i.status === "attention" ? ' class="table-danger"' : "") + ">" +
 				"<td>" + (active ? '<input type="checkbox" data-sel="' + i.id + '"' + (selected[i.id] ? " checked" : "") + ">" : "") + "</td>" +
@@ -372,6 +380,7 @@
 			document.getElementById("c-starting").textContent = (c.starting || 0) + " starting";
 			document.getElementById("c-stopping").textContent = (c.stopping || 0) + " stopping";
 			document.getElementById("c-attention").textContent = (c.attention || 0) + " need attention";
+			document.getElementById("c-cooldown").textContent = (c.cooldown || 0) + " waiting";
 			var pe = document.getElementById("m-pve-err"); pe.style.display = d.proxmox_error ? "" : "none"; pe.textContent = d.proxmox_error || "";
 			render();
 		});
@@ -405,6 +414,12 @@
 				if (r.success && r.status === "attention") alert("Nothing was deleted:\n\n" + r.detail);
 				load();
 			});
+			return;
+		}
+		if ((id = t.getAttribute("data-uncool"))) {
+			var k = byId(id);
+			if (!confirm("Let " + ((k && k.started_by) || "this student") + " start a new machine for " + ((k && k.challenge_name) || "this challenge") + " now?")) return;
+			call("POST", BASE + "instances/" + id + "/clear-cooldown").then(function (r) { if (!r.success) alert(r.error); load(); });
 			return;
 		}
 		if ((id = t.getAttribute("data-forget"))) {

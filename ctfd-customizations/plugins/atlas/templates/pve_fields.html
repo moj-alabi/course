@@ -61,6 +61,6 @@
 	<div class="form-group col-md-6">
 		<label>Extensions allowed<br><small class="form-text text-muted">How many times a student can extend it.</small></label>
 		<input type="number" class="form-control" name="max_renewals" min="0" max="20"
-			value="{{ challenge.max_renewals if challenge is defined and challenge.max_renewals is not none else 3 }}" required>
+			value="{{ challenge.max_renewals if challenge is defined and challenge.max_renewals is not none else 2 }}" required>
 	</div>
 </div>
