@@ -283,7 +283,11 @@
 		var current = document.getElementById("f-pool").value;
 		call("POST", BASE + "test-connection", collect()).then(function (r) {
 			if (!r.success) { showErrors(r.errors); msg("pve-test-msg", r.error || "Fix the highlighted fields.", false); return; }
-			msg("pve-test-msg", "Connected to Proxmox " + r.version + ". " + r.pools.length + " pool(s) found.", true);
+			if (!r.pools.length) {
+				msg("pve-test-msg", "Connected to Proxmox " + r.version + ", but this token can see no pools. Give Pool.Audit on /pool/<name> to the user AND the token (with privilege separation the token only gets what both have).", false);
+			} else {
+				msg("pve-test-msg", "Connected to Proxmox " + r.version + ". " + r.pools.length + " pool(s) found.", true);
+			}
 			setPoolOptions(r.pools, current);
 		});
 	};

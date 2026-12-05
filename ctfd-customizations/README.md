@@ -73,10 +73,11 @@ pveum role add CTFdStudents --privs "VM.Allocate VM.Clone VM.Audit VM.PowerMgmt 
 pveum user add ctfd@pve --comment "CTFd service account"
 pveum user token add ctfd@pve students --privsep 1     # prints the secret ONCE. Save it.
 
-# Token (privilege separated) permissions
-pveum acl modify /pool/ctf-students --tokens 'ctfd@pve!students' --roles CTFdStudents
-pveum acl modify /vms/9001 --tokens 'ctfd@pve!students' --roles PVETemplateUser   # one line per template (built-in role: view + clone)
-pveum acl modify /storage/local-lvm --tokens 'ctfd@pve!students' --roles PVEDatastoreUser
+# Permissions. A privilege-separated token only gets what BOTH the token and its user have,
+# so every line is given to the user and to the token.
+pveum acl modify /pool/ctf-students --users ctfd@pve --tokens 'ctfd@pve!students' --roles CTFdStudents
+pveum acl modify /vms/9001 --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVETemplateUser   # one line per template (built-in role: view + clone)
+pveum acl modify /storage/local-lvm --users ctfd@pve --tokens 'ctfd@pve!students' --roles PVEDatastoreUser
 # if you use an SDN VNet:  pveum acl modify /sdn/zones/<zone>/<vnet> --tokens 'ctfd@pve!students' --roles PVESDNUser
 ```
 
@@ -84,8 +85,10 @@ The token can only touch the pool, the listed templates and the storage. It cann
 
 In the web interface the same steps are under **Datacenter > Permissions**: Pools > Create, Roles > Create,
 Users > Add (realm *Proxmox VE authentication server*), API Tokens > Add (user `ctfd@pve`, token ID `students`,
-keep *Privilege Separation* ticked; the secret is shown once), then Permissions > Add > API Token Permission
-for each path above. The token ID to enter in CTFd is `ctfd@pve!students`.
+keep *Privilege Separation* ticked; the secret is shown once), then for each path above add the role twice: Permissions > Add > User Permission (`ctfd@pve`)
+and Permissions > Add > API Token Permission (`ctfd@pve!students`). With privilege separation the token only
+gets what both have; if "Test connection" finds no pools, the user permission is the usual missing piece.
+Check with `pveum user token permissions ctfd@pve students`. The token ID to enter in CTFd is `ctfd@pve!students`.
 If the token leaks, delete it: `pveum user token remove ctfd@pve students`.
 
 ### 2.3 Check it works before a class
