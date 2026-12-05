@@ -15,6 +15,7 @@ from CTFd.exceptions.challenges import (
 from CTFd.models import db
 from CTFd.plugins import (
     register_admin_plugin_menu_bar,
+    register_admin_plugin_stylesheet,
     register_plugin_assets_directory,
     register_plugin_script,
 )
@@ -230,5 +231,9 @@ def load(app):
     with open(os.path.join(os.path.dirname(__file__), "assets", "instance.js"), "rb") as fh:
         version = hashlib.sha1(fh.read()).hexdigest()[:8]
     register_plugin_script("/plugins/atlas/assets/instance.js?v=" + version)
-    register_admin_plugin_menu_bar("ATLAS", "/plugins/atlas/admin")  # Automated Training Lab Allocation System
+    register_admin_plugin_menu_bar("ATLAS", "/plugins/atlas/admin")
+    # Admin pages: full width and the same colours as the player theme (?v= busts the browser cache).
+    with open(os.path.join(os.path.dirname(__file__), "assets", "admin-theme.css"), "rb") as fh:
+        css_version = hashlib.sha1(fh.read()).hexdigest()[:8]
+    register_admin_plugin_stylesheet("/plugins/atlas/assets/admin-theme.css?v=" + css_version)  # Automated Training Lab Allocation System
     service.start_reaper(app)

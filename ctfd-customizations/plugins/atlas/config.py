@@ -153,7 +153,7 @@ def validate(field, value):
         return str(n), None
     if field == "url":
         if not re.match(r"^https?://[A-Za-z0-9.\-\[\]:]+(:\d+)?/?$", value):
-            return None, "must look like https://pve.example.lan:8006"
+            return None, "must look like https://hypervisor.example.lan:8006"
         return value.rstrip("/"), None
     if field == "token_id":
         if not _TOKEN_RE.match(value):

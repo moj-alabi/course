@@ -164,6 +164,11 @@ CTFd behind a Cloudflare tunnel:
   over your VPN, but anyone who registers could otherwise start machines and use up capacity.
   The per-account and total limits are your safety net.
 
+### Admin pages
+All CTFd admin pages use the full screen width and the theme's colours (navy bar, orange buttons and accents,
+peach table headers). This is one stylesheet, `plugins/atlas/assets/admin-theme.css`, added to every admin page;
+CTFd's own admin files are not changed, so CTFd updates keep working.
+
 ### Who can see scores
 In **Admin > Config > Visibility** set **Score Visibility** and **Account Visibility** to **Private**. Then the
 scoreboard, player/team pages, their solves and the timeline graphs are only shown to people who are logged in;
