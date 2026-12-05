@@ -70,6 +70,9 @@ round. The main steps:
    country, a radar of strengths, and per-student insights.
 9. **Reaching people**: share pages for social media and Discord channels for the leaderboard, activity and
    security events.
+10. **Seeing the whole event**: question answers next to final flags in Submissions, and statistics tabs for
+   players, geolocation, a world map, IP addresses, solve timings and logins, with a login calendar for every
+   player.
 
 ---
 
@@ -143,6 +146,8 @@ machine again. Other challenges are not affected. All of these are settings.
   * **Solve rate & categories**: solve percentage, a radar of every category (with a key) and where the points
     came from.
   * **Timeline**: the score over time, each point labelled and coloured (flag, question, hint, award).
+  * **Logins** (only the player themself and admins see it): a GitHub-style calendar of logins and one of days
+    active (final flags, wrong flags, question answers).
 * Scores and accounts can be limited to logged-in users (Admin > Config > Visibility: Private).
 
 ---
@@ -161,6 +166,25 @@ machine again. Other challenges are not affected. All of these are settings.
 * **Question progress**: per student and challenge, with CSV export.
 * **Event log**: every start, stop, extension, answer, hint, setting change and error, with who did it and
   their IP, filterable and exportable.
+
+### 4.1a Admin > Submissions and Admin > Statistics
+
+* **Submissions** has two tabs: **Final flags** (CTF's own list) and **Question answers** (every answer to a
+  question with the answer given, result, points and IP; filter, search, CSV).
+* **Statistics** has tabs:
+
+| Tab | Shows |
+|---|---|
+| Overview | CTF's own statistics |
+| Players | Totals (active today / week / 30 days, never played, verified, banned), registrations per day, players by country and institution, newest players |
+| Geolocation | Countries and cities players connect from (from IP addresses, using the city database bundled with CTF), compared with their profile country |
+| Map | World map shaded by players or logins, with city dots |
+| IP addresses | Every address with its location, the accounts that used it (shared addresses marked), logins and failed logins |
+| Solves & timing | Solves per day and hour; per challenge: solves, solve rate, first blood, average/median/fastest time to solve, wrong flags, answers |
+| Logins | Login totals, a login calendar (GitHub-style heatmap), day-and-hour grid, failed logins by address and name, latest logins; one player at a time if you type a name |
+
+Addresses on private networks (VPN, LAN) cannot be located. All times are UTC. Login history starts when
+version 1.1.0 is installed; everything else uses data CTF already keeps.
 
 ### 4.2 Creating a lab challenge
 
@@ -217,6 +241,7 @@ All in CTFd's database, in tables starting with `atlas_`:
 | `atlas_questions`, `atlas_answers`, `atlas_hint_links` | Questions, every answer given, hints attached to questions |
 | `atlas_art` | Challenge pictures |
 | `atlas_kv` | Small shared state between workers (leaderboard schedule) |
+| `atlas_logins` | Every login, failed login and registration: account, name used, IP address, country, city, browser, time |
 
 Settings are in CTFd's `config` table with keys starting `proxmox_` (kept from the first version so upgrades
 need no migration). Points are CTFd's own solves and awards.
@@ -257,13 +282,17 @@ ctfd-customizations/
     questions.py         questions, answers, question points, hint links
     insights.py          rankings and profile insights
     notify.py            Discord messages
+    stats.py             Admin > Statistics tabs, login calendars, question submissions
+    geo.py               IP address -> country, city, coordinates (bundled city database)
     branding.py          white label
     config.py            settings (environment > admin page > default), secret encryption
     events.py            event log
     routes.py            pages and API endpoints
     models.py            database tables
     templates/           admin page, editor tabs, share page
-    assets/              player view and scripts, admin stylesheet, default share card
+    assets/              player view and scripts, admin stylesheet, default share card,
+                         admin-extra.js (Submissions/Statistics tabs), heatmap.js (login calendar),
+                         world.json (map outline, Natural Earth, public domain)
     tests/test_atlas.py  automated tests (run against the mock hypervisor)
   themes/sambisa/        the theme (templates, built scripts and styles, images, video)
 ```

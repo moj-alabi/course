@@ -989,7 +989,7 @@ def test_answering_gives_points_once_and_allows_unlimited_attempts(app):
         # questions alone do not complete the challenge
         assert Solves.query.count() == 0
         r = c.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
-        assert r.get_json()["data"]["status"] == "correct" and Solves.query.count() == 1
+        assert (r.get_json() or {}).get("data", {}).get("status") == "correct", (r.status_code, r.get_data(as_text=True)[:300]) and Solves.query.count() == 1
         # score = question points + challenge value
         from CTFd.models import Users
         assert Users.query.filter_by(name="user").first().score == 45 + 100
@@ -1414,7 +1414,7 @@ def test_final_flag_works_before_any_question(app):
         register_user(app)
         c = login_as_user(app)
         r = c.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
-        assert r.get_json()["data"]["status"] == "correct"
+        assert (r.get_json() or {}).get("data", {}).get("status") == "correct", (r.status_code, r.get_data(as_text=True)[:300])
         # and the questions can still be answered afterwards, in any order
         assert qapi(c, ids[2], [0, 1]).get_json()["correct"]
         assert qapi(c, ids[0], 1).get_json()["correct"]
@@ -1738,3 +1738,114 @@ def test_discord_text_is_escaped():
     from CTFd.plugins.atlas.notify import md
     assert md("@everyone **bold** [x](http://e)") == "\\@everyone \\*\\*bold\\*\\* \\[x\\]\\(http\\://e\\)"
     assert len(md("a" * 500, 50)) == 50
+
+
+LAGOS = "102.89.0.1"     # geolocates to Lagos, Nigeria in the bundled city database
+MTV = "8.8.8.8"          # Mountain View, US
+
+
+def _client_from(app, ip):
+    c = app.test_client()
+    c.environ_base["REMOTE_ADDR"] = ip
+    return c
+
+
+def _login(c, name, password):
+    c.get("/login")
+    with c.session_transaction() as s:
+        nonce = s.get("nonce")
+    return c.post("/login", data={"name": name, "password": password, "nonce": nonce})
+
+
+def test_admin_sees_question_answers_with_submissions(app):
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        qapi(alice, ids[0], 0); qapi(alice, ids[0], 1); qapi(alice, ids[1], "Sup3rSecret")
+        admin = login_as_user(app, name="admin", password="password")
+        d = admin.get("/plugins/atlas/admin/question-submissions").get_json()
+        assert d["total"] == 3 and d["counts"] == {"all": 3, "correct": 2, "incorrect": 1}
+        top = d["rows"][0]
+        assert top["user"] == "alice" and top["challenge"] == "Box" and top["number"] == 2 and top["correct"] and top["points"] == 20
+        wrong = admin.get("/plugins/atlas/admin/question-submissions?type=incorrect").get_json()["rows"]
+        assert len(wrong) == 1 and wrong[0]["number"] == 1 and wrong[0]["points"] == 0
+        assert admin.get("/plugins/atlas/admin/question-submissions?q=Sup3r").get_json()["total"] == 1
+        csv = admin.get("/plugins/atlas/admin/question-submissions.csv").get_data(as_text=True)
+        assert csv.splitlines()[0].startswith("id,date_utc,user") and csv.count("alice") == 3
+        assert alice.get("/plugins/atlas/admin/question-submissions").status_code in (302, 403)
+        page = admin.get("/admin/submissions").get_data(as_text=True)
+        assert "/plugins/atlas/assets/admin-extra.js?v=" in page and "/plugins/atlas/assets/heatmap.js?v=" in page
+
+
+def test_logins_ips_geolocation_and_statistics(app):
+    from tests.helpers import gen_challenge
+    from CTFd.models import Users
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        crypto = gen_challenge(app.db, name="Crypto 1", category="Crypto", value=50).id
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        u = Users.query.filter_by(name="bob").first(); u.country = "GB"; db.session.commit()
+        a = _client_from(app, LAGOS)
+        _login(a, "alice", "wrong")
+        _login(a, "alice", "pw123456")
+        a.get("/api/v1/challenges/%d" % cid)
+        r = a.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        assert (r.get_json() or {}).get("data", {}).get("status") == "correct", (r.status_code, r.get_data(as_text=True)[:300])
+        b = _client_from(app, LAGOS)            # same address as alice: a shared IP
+        _login(b, "bob", "pw123456")
+        _login(_client_from(app, MTV), "nobody", "x")
+        admin = login_as_user(app, name="admin", password="password")
+        lg = admin.get("/plugins/atlas/admin/stats/logins").get_json()
+        from CTFd.plugins.atlas.models import AtlasLogin
+        n_logins = AtlasLogin.query.filter_by(kind="login").count()          # includes the test helpers' admin logins
+        n_regs = AtlasLogin.query.filter_by(kind="register").count()
+        assert n_regs == 2 and lg["totals"]["logins_24h"] == n_logins and lg["totals"]["failed_24h"] == 2
+        assert sum(d["n"] for d in lg["calendar"]) == n_logins + n_regs and len(lg["calendar"]) == 371
+        kinds = [(r["kind"], r["name"], r["country"]) for r in lg["recent"]]
+        assert ("failed", "alice", "NG") in kinds and ("login", "bob", "NG") in kinds and ("failed", "nobody", "US") in kinds
+        assert any(r["name"] == "alice" for r in lg["failed_names"])
+        one = admin.get("/plugins/atlas/admin/stats/logins?user_id=%d" % Users.query.filter_by(name="bob").first().id).get_json()
+        assert one["user"]["name"] == "bob" and one["totals"]["logins_24h"] == 1
+        ips = admin.get("/plugins/atlas/admin/stats/ips").get_json()
+        lagos = [r for r in ips["rows"] if r["ip"] == LAGOS][0]
+        assert lagos["country"] == "NG" and {x["name"] for x in lagos["accounts"]} == {"alice", "bob"} and ips["shared"] >= 1
+        assert admin.get("/plugins/atlas/admin/stats/ips?shared=1&q=102.89").get_json()["rows"][0]["ip"] == LAGOS
+        g = admin.get("/plugins/atlas/admin/stats/geo").get_json()
+        ng = [c for c in g["countries"] if c["code"] == "NG"][0]
+        assert ng["ip_players"] == 2 and ng["failed"] >= 1
+        assert any(c["city"] and c["country"] == "NG" and c["lat"] for c in g["cities"])
+        assert [m["name"] for m in g["mismatch"]] == ["bob"]                 # profile GB, connects from NG
+        p = admin.get("/plugins/atlas/admin/stats/players").get_json()
+        assert p["totals"]["players"] == 2 and p["totals"]["with_solves"] == 1
+        s = admin.get("/plugins/atlas/admin/stats/solves").get_json()
+        box = [c for c in s["challenges"] if c["id"] == cid][0]
+        assert box["solves"] == 1 and box["first_blood"]["user"] == "alice" and box["opened"] == 1 and box["solve_rate"] == 100
+        assert box["avg_seconds"] is not None and [c for c in s["challenges"] if c["id"] == crypto][0]["solve_rate"] is None
+        assert sum(s["by_hour"]) == 1 and s["recent"][0]["user"] == "alice"
+        assert admin.get("/plugins/atlas/admin/stats/nope").status_code == 404
+        assert a.get("/plugins/atlas/admin/stats/logins").status_code in (302, 403)
+
+
+def test_login_calendar_on_profile_is_private(app):
+    from CTFd.models import Users
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        alice_id = Users.query.filter_by(name="alice").first().id
+        a = _client_from(app, LAGOS)
+        _login(a, "alice", "pw123456")
+        mine = a.get("/plugins/atlas/api/logins/%d" % alice_id).get_json()
+        assert sum(d["n"] for d in mine["logins"]) == 2 and len(mine["activity"]) == 371     # registration + login
+        assert 'data-target="tabLogins"' in a.get("/user").get_data(as_text=True)
+        assert 'data-target="tabLogins"' in a.get("/users/%d" % alice_id).get_data(as_text=True)
+        bob = login_as_user(app, name="bob", password="pw123456")
+        assert bob.get("/plugins/atlas/api/logins/%d" % alice_id).status_code == 403
+        assert 'id="tabLogins"' not in bob.get("/users/%d" % alice_id).get_data(as_text=True)
+        admin = login_as_user(app, name="admin", password="password")
+        assert admin.get("/plugins/atlas/api/logins/%d" % alice_id).get_json()["success"]
+        assert 'data-target="tabLogins"' in admin.get("/users/%d" % alice_id).get_data(as_text=True)
+        assert 'id="tabLogins"' not in admin.get("/users/%d?embed=1" % alice_id).get_data(as_text=True)

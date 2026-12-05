@@ -1,5 +1,5 @@
 {% extends "embed.html" if request.args.get("embed") == "1" else "tabbed.html" %}
-{% from "macros/profile_extras.html" import category_points, stacked_profile_style, profile_tabs_style, activity_list, timeline_key, lab_insights %}
+{% from "macros/profile_extras.html" import category_points, stacked_profile_style, profile_tabs_style, activity_list, timeline_key, lab_insights, login_calendar %}
 {% from "macros/rank.html" import get_rank %}
 
 {% block title %}Users{% endblock %}
@@ -10,6 +10,7 @@
 <button class="tab active" data-target="tabSolves">{% trans %}Insights &amp; activity{% endtrans %}</button>
 <button class="tab" data-target="tabBreakdown">{% trans %}Solve rate &amp; categories{% endtrans %}</button>
 <button class="tab" data-target="tabTimeline">{% trans %}Timeline{% endtrans %}</button>
+{% if (atlas_can_see_logins is defined and atlas_can_see_logins(user.id)) and not (request.args.get("embed") == "1") %}<button class="tab" data-target="tabLogins">{% trans %}Logins{% endtrans %}</button>{% endif %}
 {% endblock %}
 {% block framedContent %}
 {% if request.args.get("embed") == "1" %}{{ stacked_profile_style() }}{% else %}{{ profile_tabs_style() }}{% endif %}
@@ -214,6 +215,7 @@
     {% endif %}
   </div>
 </div>
+{% if (atlas_can_see_logins is defined and atlas_can_see_logins(user.id)) and not (request.args.get("embed") == "1") %}<div class="tabPane{% if not (request.args.get("embed") == "1") %} hidden{% endif %}" id="tabLogins">{{ login_calendar(user.id) }}</div>{% endif %}
 </div>
 {#% if awards %}
 <div class="row">

@@ -134,7 +134,7 @@
 </style>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
-    var names = { tabMembers: "members", tabSolves: "insights", tabBreakdown: "progress", tabTimeline: "timeline" };
+    var names = { tabMembers: "members", tabSolves: "insights", tabBreakdown: "progress", tabTimeline: "timeline", tabLogins: "logins" };
     var tabs = [].slice.call(document.querySelectorAll("#tabbedView .tab"));
     tabs.forEach(function (t) {
       t.addEventListener("click", function () {
@@ -327,5 +327,40 @@
     .labChal { grid-template-columns: 1fr 1fr 1fr; }
     .labChalName, .labChalProg { grid-column: 1 / -1; }
   }
+</style>
+{% endmacro %}
+
+{# Login and activity calendars (GitHub-style). Shown only to the player themself and to admins. #}
+{% macro login_calendar(user_id) %}
+<div class="frameContentWrapper labLoginCal" data-user="{{ user_id | int }}">
+  <h3 class="sectionTitle">{% trans %}Logins{% endtrans %}</h3>
+  <div class="labCalBox" data-kind="logins"><div class="info" style="justify-content:center">Loading...</div></div>
+  <h3 class="sectionTitle">{% trans %}Days active{% endtrans %}</h3>
+  <p class="labHint"><small>{% trans %}Final flags, wrong flags and question answers per day.{% endtrans %}</small></p>
+  <div class="labCalBox" data-kind="activity"></div>
+  <p class="labHint labCalNote"><small>{% trans %}Only you and the organisers can see this tab. Days are UTC.{% endtrans %}</small></p>
+</div>
+<script src="{{ atlas_asset_url('heatmap.js') }}"></script>
+<script>
+  (function () {
+    var root = document.currentScript.previousElementSibling.previousElementSibling;
+    function draw() {
+      fetch("/plugins/atlas/api/logins/" + root.getAttribute("data-user"), { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var boxes = root.querySelectorAll(".labCalBox");
+          if (!d.success) { boxes[0].textContent = d.error || "Not available."; return; }
+          window.atlasHeatmap(boxes[0], d.logins, { noun: "login", nouns: "logins" });
+          window.atlasHeatmap(boxes[1], d.activity, { noun: "action", nouns: "actions",
+            colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
+          if (d.since) root.querySelector(".labCalNote small").textContent += " Logins are recorded since " + new Date(d.since).toLocaleDateString() + ".";
+        })
+        .catch(function () { root.querySelector(".labCalBox").textContent = "Could not load."; });
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", draw); else draw();
+  })();
+</script>
+<style>
+  .labLoginCal .labCalBox { margin: .3rem 0 1.2rem; padding: .8rem 1rem; background: #fff; border: 1px solid #f0dcd0; border-radius: .8rem; color: #001253; }
 </style>
 {% endmacro %}

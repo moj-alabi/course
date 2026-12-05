@@ -183,3 +183,17 @@ class AtlasKV(db.Model):
     key = db.Column(db.String(64), primary_key=True)
     value = db.Column(db.String(255))
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+
+class AtlasLogin(db.Model):
+    """Every login, failed login and registration, with the IP address and where it geolocates."""
+    __tablename__ = "atlas_logins"
+    id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(16), nullable=False, index=True)       # login | failed | register
+    user_id = db.Column(db.Integer, index=True)                        # NULL for a failed login of an unknown name
+    name = db.Column(db.String(128))                                   # the name used (copied, kept if the user goes)
+    ip = db.Column(db.String(46), index=True)
+    country = db.Column(db.String(2))
+    city = db.Column(db.String(128))
+    user_agent = db.Column(db.String(256))
+    date = db.Column(db.DateTime, default=utcnow, index=True)

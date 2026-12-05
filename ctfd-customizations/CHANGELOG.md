@@ -16,17 +16,46 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.0.0
+## What's new in 1.1.0
 
-* Full documentation: [docs/ATLAS.md](docs/ATLAS.md) (what the tool is, every feature, how it came about) and
-  [docs/INSTALL.md](docs/INSTALL.md) (fresh one-command install on an Ubuntu server, updating, backups).
-* This changelog, and the version number on the Admin > ATLAS page.
-* Since 0.17: profile tabs, a Share button with a public challenge page, and Discord channels for the
-  leaderboard, player activity and security events (see 0.18.0).
+* **Admin > Submissions** has a **Question answers** tab next to the final flags: every answer to a question,
+  right or wrong, with the answer given, points, IP address, search and CSV download.
+* **Admin > Statistics** has tabs: Overview (as before), Players, Geolocation, Map, IP addresses,
+  Solves & timing, and Logins.
+* **Login calendar** (GitHub-style heatmap) for all players in Admin > Statistics > Logins, and a **Logins** tab on
+  each player's own profile. Logins are recorded from the day you install 1.1.0.
 
 ---
 
-## 1.0.0 (2026-12-05)
+## 1.1.0 (2026-12-05)
+
+* **Added** a **Question answers** tab on Admin > Submissions (all, correct, incorrect; search by player,
+  challenge, question, answer or IP; pages of 50; Download CSV). CTF's own list of final flags is the first tab,
+  unchanged.
+* **Added** tabs on Admin > Statistics. CTF's own statistics stay as **Overview**. New tabs:
+  * **Players**: players, active today/this week/30 days, solved anything, never played, verified, banned/hidden,
+    registrations per day (60 days), players by profile country and by institution, newest players.
+  * **Geolocation**: countries and cities players connect from (located from their IP addresses with the city
+    database that ships with CTF, so no outside service is called), next to their profile country, with logins
+    and failed logins per country, and players whose profile country differs from where they connect.
+  * **Map**: world map shaded by players (by IP location or profile country) or logins, with city dots.
+  * **IP addresses**: every address, where it is, which accounts used it (addresses shared by several accounts
+    are marked), logins, failed logins, first and last seen; search and a "shared only" filter.
+  * **Solves & timing**: solves per day and by hour, and per challenge: solves, players who opened it, solve
+    rate, first blood, average/median/fastest time from opening to the final flag, wrong flags, question answers.
+  * **Logins**: logins today/this week/30 days, failed logins, registrations, a login calendar (heatmap), a
+    day-of-week by hour grid, failed logins by address and by name, latest logins with location and browser.
+    Type a name to see one player.
+* **Added** a **Logins** tab on players' profiles: their login calendar and a "days active" calendar (final
+  flags, wrong flags, question answers). Only the player and admins see it; it is not in the rankings panel.
+* **Added** the `atlas_logins` table. Every login, failed login and registration is stored with its IP address,
+  country, city and browser.
+* The world map outline is Natural Earth 1:110m (public domain), shipped with the plugin (`assets/world.json`).
+
+Upgrade: nothing to do. The new table is created on start. Login history starts from the upgrade; IP addresses
+and solve timings use data CTF already had.
+
+## 1.0.0 (2026-12-05), commit `0c75e62`
 
 First documented release.
 

@@ -2,7 +2,7 @@
 ATLAS (Automated Training Lab Allocation System): give each student their own LXC container or QEMU VM,
 cloned from a hypervisor template chosen on the challenge.
 """
-__version__ = "1.0.0"   # see ctfd-customizations/CHANGELOG.md
+__version__ = "1.1.0"   # see ctfd-customizations/CHANGELOG.md
 
 import contextlib
 import hashlib
@@ -253,6 +253,10 @@ def load(app):
         css_version = hashlib.sha1(fh.read()).hexdigest()[:8]
     register_admin_plugin_stylesheet("/plugins/atlas/assets/admin-theme.css?v=" + css_version)
     register_admin_plugin_script("/plugins/atlas/admin/brand.js")
+    # Admin > Submissions "Question answers" tab, Admin > Statistics tabs, login calendar
+    for name in ("heatmap.js", "admin-extra.js"):
+        with open(os.path.join(os.path.dirname(__file__), "assets", name), "rb") as fh:
+            register_admin_plugin_script("/plugins/atlas/assets/%s?v=%s" % (name, hashlib.sha1(fh.read()).hexdigest()[:8]))
     # White-labelling: pages say "CTF" / "Powered by ShefLabs CTF", never the platform's own name.
     from . import branding
     branding.init_app(app)

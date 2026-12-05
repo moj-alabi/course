@@ -1242,6 +1242,8 @@ def _discord_hooks(state):
     from . import notify
     app = state.app
     app.jinja_env.globals["atlas_share_url"] = share_url
+    app.jinja_env.globals["atlas_can_see_logins"] = can_see_logins
+    app.jinja_env.globals["atlas_asset_url"] = asset_url
 
     @app.after_request
     def _discord_events(response):
@@ -1266,15 +1268,22 @@ def _discord_hooks(state):
                                 Users.banned.is_(False), Users.type != "admin").count())
                 notify.solve(user, chal, first_blood=(real == 1))
             elif endpoint == "auth.login":
+                from . import stats
                 if redirected and session.get("id"):
                     user = get_current_user()
                     if user is not None:
+                        stats.record_login("login", user)
                         notify.login_ok(user)
                 elif response.status_code == 200:
-                    notify.login_failed(request.form.get("name", ""))
+                    name = request.form.get("name", "")
+                    known = Users.query.filter(db.or_(Users.name == name, Users.email == name)).first() if name else None
+                    stats.record_login("failed", known, name=name)
+                    notify.login_failed(name)
             elif endpoint == "auth.register" and redirected and session.get("id"):
+                from . import stats
                 user = get_current_user()
                 if user is not None:
+                    stats.record_login("register", user)
                     notify.registered(user)
             elif endpoint == "auth.reset_password" and not (request.view_args or {}).get("data") \
                     and request.form.get("email"):
@@ -1282,3 +1291,100 @@ def _discord_hooks(state):
         except Exception:  # noqa: BLE001 - notifications must never break the response
             pass
         return response
+
+
+# ----------------------------------------------------------------------------
+# Statistics, login calendars and question submissions
+# ----------------------------------------------------------------------------
+_asset_versions = {}
+
+
+def asset_url(name):
+    """/plugins/atlas/assets/<name>?v=<hash of the file>, so browsers load a changed file at once."""
+    import hashlib
+    import os
+    if name not in _asset_versions:
+        with open(os.path.join(os.path.dirname(__file__), "assets", os.path.basename(name)), "rb") as fh:
+            _asset_versions[name] = hashlib.sha1(fh.read()).hexdigest()[:8]
+    return "/plugins/atlas/assets/%s?v=%s" % (name, _asset_versions[name])
+
+
+def can_see_logins(user_id):
+    """A player's login calendar is shown to that player and to admins only."""
+    user = get_current_user()
+    return user is not None and (is_admin() or user.id == int(user_id))
+
+
+@bp.route("/admin/stats/<section>", methods=["GET"])
+@admins_only
+def admin_stats(section):
+    from . import stats
+    if section == "players":
+        return _ok(**stats.players())
+    if section == "geo":
+        return _ok(**stats.geography())
+    if section == "ips":
+        return _ok(**stats.ips(request.args.get("q", ""), request.args.get("shared") == "1"))
+    if section == "solves":
+        return _ok(**stats.solves())
+    if section == "logins":
+        uid = request.args.get("user_id", type=int)
+        data = stats.logins(uid)
+        if uid:
+            u = Users.query.get(uid)
+            data["user"] = {"id": uid, "name": u.name if u else "#%d" % uid}
+        return _ok(**data)
+    return _error("Unknown section", 404)
+
+
+@bp.route("/admin/stats/users", methods=["GET"])
+@admins_only
+def admin_stats_user_search():
+    q = (request.args.get("q") or "").strip()
+    rows = []
+    if q:
+        like = "%" + q.replace("%", "").replace("_", "") + "%"
+        rows = [{"id": u.id, "name": u.name} for u in
+                Users.query.filter(db.or_(Users.name.ilike(like), Users.email.ilike(like))).order_by(Users.name).limit(15)]
+    return _ok(users=rows)
+
+
+@bp.route("/api/logins/<int:user_id>", methods=["GET"])
+@authed_only
+def player_login_calendar(user_id):
+    from . import stats
+    if not can_see_logins(user_id):
+        return _error("Not allowed", 403)
+    first = stats.AtlasLogin.query.order_by(stats.AtlasLogin.date).first()
+    return _ok(logins=stats.calendar(user_id), activity=stats.activity_calendar(user_id),
+               since=stats._iso(first.date) if first else None)
+
+
+@bp.route("/admin/question-submissions", methods=["GET"])
+@admins_only
+def admin_question_submissions():
+    from . import stats
+    return _ok(**stats.question_submissions(request.args.get("type", ""), request.args.get("q", ""),
+                                            request.args.get("page", 1, type=int)))
+
+
+@bp.route("/admin/question-submissions.csv", methods=["GET"])
+@admins_only
+def admin_question_submissions_csv():
+    import csv
+    import io
+    from flask import Response
+    from . import stats
+    data = stats.question_submissions(request.args.get("type", ""), request.args.get("q", ""), 1, per_page=100000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["id", "date_utc", "user", "team", "challenge", "question", "prompt", "answer", "correct", "points", "ip"])
+
+    def safe(v):
+        v = "" if v is None else str(v)
+        return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+    for r in data["rows"]:
+        w.writerow([safe(x) for x in (r["id"], r["date"], r["user"], r["team"], r["challenge"], r["number"],
+                                      r["prompt"], r["provided"], "yes" if r["correct"] else "no", r["points"], r["ip"])])
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=question-submissions.csv"})
