@@ -131,19 +131,43 @@ services:
       - MARIADB_PASSWORD=${DB_PASSWORD}
 YAML
 
+# ---------------------------------------------------------------- pre-flight
+MEM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)"
+[ "${MEM_MB:-0}" -lt 1500 ] && warn "Only ${MEM_MB} MB RAM. MariaDB + CTFd need about 1.5 GB; give the container more memory if it fails to start."
+PORT_USER="$(ss -ltnpH "sport = :${CTFD_PORT}" 2>/dev/null | grep -v docker-proxy | head -n1 || true)"
+if [ -n "$PORT_USER" ]; then
+  die "Port ${CTFD_PORT} is already used by another program:
+    ${PORT_USER}
+    Stop it (for example: systemctl disable --now apache2 nginx) or re-run with CTFD_PORT=8080."
+fi
+
 # ---------------------------------------------------------------- start
 say "Building and starting CTFd (first build takes a few minutes)"
 cd "$CTFD_DIR"
 docker compose config -q
 docker compose up -d --build --remove-orphans
 
-say "Waiting for CTFd to answer"
-for _ in $(seq 1 90); do
-  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${CTFD_PORT}/" || true)"
-  case "$code" in 200|302) break ;; esac
-  sleep 2
+say "Waiting for CTFd to answer (first start sets up the database; allow up to 5 minutes)"
+code=000; ok=0
+for i in $(seq 1 60); do
+  code="$(curl -s -o /dev/null --connect-timeout 3 --max-time 5 -w '%{http_code}' "http://127.0.0.1:${CTFD_PORT}/" || true)"
+  case "$code" in 200|302) ok=1; break ;; esac
+  state="$(docker compose ps -a --format '{{.Service}}={{.State}}' 2>/dev/null | grep -v '^permissions=' | sort | tr '\n' ' ')"
+  restarts="$(docker inspect -f '{{.RestartCount}}' "$(docker compose ps -q ctfd 2>/dev/null)" 2>/dev/null || echo 0)"
+  [ $((i % 2)) -eq 1 ] && printf '  %3ss  HTTP %s  %s\n' $((i * 5)) "$code" "$state"
+  if [ "${restarts:-0}" -ge 3 ]; then warn "CTFd has crashed ${restarts} times; stopping the wait."; break; fi
+  sleep 5
 done
-case "${code:-000}" in 200|302) echo "CTFd is up (HTTP $code)." ;; *) warn "CTFd did not answer yet. Check: cd $CTFD_DIR && docker compose logs --tail=100 ctfd" ;; esac
+if [ "$ok" = 1 ]; then
+  echo "CTFd is up (HTTP $code)."
+else
+  warn "CTFd is not answering on http://127.0.0.1:${CTFD_PORT}/ (last HTTP code: $code)."
+  echo "---- containers ----";                  docker compose ps -a || true
+  echo "---- CTFd log (last 40 lines) ----";    docker compose logs --no-color --tail=40 ctfd 2>&1 || true
+  echo "---- database log (last 15 lines) ----"; docker compose logs --no-color --tail=15 db 2>&1 || true
+  echo "---- nginx log (last 10 lines) ----";    docker compose logs --no-color --tail=10 nginx 2>&1 || true
+  die "Setup stopped. Fix the error shown above, then re-run: sudo bash setup-ubuntu.sh (data and secrets are kept)."
+fi
 
 # ---------------------------------------------------------------- tunnel
 if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then
