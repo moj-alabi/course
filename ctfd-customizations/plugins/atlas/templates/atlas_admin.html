@@ -291,6 +291,7 @@
 				<input class="form-control form-control-sm" id="w-q" placeholder="Filter: title, author, challenge" style="width:220px">
 				<input class="form-control form-control-sm" id="w-from" type="date" title="Submitted on or after" style="width:auto">
 				<input class="form-control form-control-sm" id="w-to" type="date" title="Submitted on or before" style="width:auto">
+				<button type="button" class="btn btn-sm btn-primary text-nowrap" id="w-go" title="Search now (or press Enter). The list also filters as you type."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path fill="currentColor" d="M9.5 3a6.5 6.5 0 0 1 5.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 1 1 9.5 3m0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9"/></svg> Search</button>
 			</div>
 		</div>
 		<div class="card-body p-0" style="max-height:24rem;overflow:auto">
@@ -345,8 +346,9 @@
 				<div class="col-md-2 mb-2"><label class="small mb-0 text-muted" for="l-to">To</label><input class="form-control form-control-sm" id="l-to" type="date"></div>
 				<div class="col-md-3 mb-2"><label class="small mb-0 text-muted" for="l-user">User or team</label><input class="form-control form-control-sm" id="l-user" placeholder="name"></div>
 				<div class="col-md-3 mb-2"><label class="small mb-0 text-muted" for="l-ip">IP address</label><input class="form-control form-control-sm" id="l-ip" placeholder="e.g. 102.89."></div>
-				<div class="col-md-2 mb-2 d-flex align-items-end"><button type="button" class="btn btn-sm btn-outline-secondary w-100" id="l-reset">Clear filters</button></div>
+				<div class="col-md-2 mb-2 d-flex align-items-end" style="gap:.4rem"><button type="button" class="btn btn-sm btn-primary text-nowrap" id="l-go" title="Search now (or press Enter). Results also update as you type."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path fill="currentColor" d="M9.5 3a6.5 6.5 0 0 1 5.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 1 1 9.5 3m0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9"/></svg> Search</button><button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="l-reset">Clear</button></div>
 			</form>
+			<div class="small text-muted">Updates as you type. Enter or Search runs it at once.</div>
 			<div id="l-filter-note" class="small text-muted mb-1"></div>
 		</div>
 		<div class="table-responsive lab-log-scroll">
@@ -671,6 +673,9 @@
 		LOG.page = 1; loadLog();
 	};
 	var lTimer; ["l-q", "l-inst", "l-user", "l-ip"].forEach(function (id) { document.getElementById(id).oninput = function () { clearTimeout(lTimer); lTimer = setTimeout(function () { LOG.page = 1; loadLog(); }, 300); }; });
+	function logNow() { clearTimeout(lTimer); LOG.page = 1; loadLog(); }
+	document.getElementById("l-go").onclick = logNow;
+	document.getElementById("l-reset").closest("form").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); logNow(); } });
 	document.getElementById("l-prev").onclick = function () { if (LOG.page > 1) { LOG.page--; loadLog(); } };
 	document.getElementById("l-next").onclick = function () { if (LOG.page < LOG.pages) { LOG.page++; loadLog(); } };
 	document.addEventListener("click", function (e) {
@@ -728,6 +733,8 @@
 	function loadWriteups() { call("GET", BASE + "writeups").then(function (d) { if (d.success) { WROWS = d.writeups; drawWriteups(); } }); }
 	document.getElementById("w-status").onchange = drawWriteups;
 	document.getElementById("w-q").oninput = drawWriteups;
+	document.getElementById("w-go").onclick = drawWriteups;
+	document.getElementById("w-q").onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); drawWriteups(); } };
 	document.getElementById("w-from").onchange = drawWriteups; document.getElementById("w-to").onchange = drawWriteups;
 	document.getElementById("w-rows").onclick = function (e) {
 		var b = e.target.closest("[data-w]"); if (!b) return;

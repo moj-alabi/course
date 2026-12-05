@@ -83,6 +83,31 @@
       '<div class="card-body">' + body + "</div></div>";
   }
 
+  var GO_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path fill="currentColor" d="M9.5 3a6.5 6.5 0 0 1 5.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 1 1 9.5 3m0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9"/></svg>';
+  function goButton(attr) {
+    return '<button type="button" class="btn btn-sm btn-primary atlasGo" ' + attr + ' title="Search now (or press Enter). Results also update as you type.">' + GO_ICON + " Search</button>";
+  }
+  /* Enter in any text box of `box` runs `run` at once (no waiting for the typing pause). */
+  function onEnter(box, run) {
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && e.target.matches("input:not([type=checkbox]):not([type=radio]), select")) { e.preventDefault(); run(); }
+    });
+  }
+  function fmtDay(iso) {
+    var p = (iso || "").split("-"); if (p.length !== 3) return iso || "";
+    return +p[2] + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+p[1] - 1] + " " + p[0];
+  }
+  /* "5 Nov 2026 to 5 Dec 2026" for a window {from, to, days} sent by the server. */
+  function span(w, fallback) {
+    if (!w) return fallback || "";
+    return w.from === w.to ? fmtDay(w.from) : fmtDay(w.from) + " to " + fmtDay(w.to);
+  }
+  /* Keep only the days of a heatmap list inside From / To (YYYY-MM-DD, both included). */
+  function sliceDays(days, from, to) {
+    if (!from && !to) return days;
+    return (days || []).filter(function (d) { return (!from || d.day >= from) && (!to || d.day <= to); });
+  }
+
   /* CSV of the table shown in a card, in the order it is sorted on screen. */
   function tableCsv(tableEl) {
     function cell(td) { return '"' + td.innerText.replace(/[\u25B2\u25BC]/g, "").replace(/\s+/g, " ").trim().replace(/"/g, '""') + '"'; }
@@ -156,7 +181,8 @@
         (extra && extra.kinds || []).map(function (k) { return '<option value="' + k[0] + '">' + esc(k[1]) + "</option>"; }).join("") + "</select></label>";
       var ph = { user: "name or email", challenge: "name", ip: "e.g. 102.89.", institution: "name", q: "what was typed", category: "name" }[f] || "";
       return '<label><span>' + labels[f] + '</span><input class="form-control form-control-sm" data-f="' + f + '" placeholder="' + ph + '"></label>';
-    }).join("") + '<button type="button" class="btn btn-sm btn-outline-secondary" data-f-clear>Clear</button></div>';
+    }).join("") + goButton("data-f-go") + '<button type="button" class="btn btn-sm btn-outline-secondary" data-f-clear>Clear</button>' +
+      '<small class="text-muted atlasFHint">Updates as you type. Enter or Search runs it at once.</small></div>';
     var timer = null;
     function fire() {
       var v = {}, qs = [];
@@ -166,6 +192,8 @@
     el.addEventListener("input", function (e) { if (e.target.matches("input:not([type=date])")) { clearTimeout(timer); timer = setTimeout(fire, 300); } });
     el.addEventListener("change", function (e) { if (e.target.matches("[type=date], select")) fire(); });
     el.querySelector("[data-f-clear]").onclick = function () { el.querySelectorAll("[data-f]").forEach(function (i) { i.value = ""; }); fire(); };
+    el.querySelector("[data-f-go]").onclick = function () { clearTimeout(timer); fire(); };
+    onEnter(el, function () { clearTimeout(timer); fire(); });
   }
   function inRange(iso, v) {           // v.from / v.to are YYYY-MM-DD (UTC days, both included)
     if (!v.from && !v.to) return true;
@@ -207,7 +235,7 @@
           c.values.map(function (v) { return '<option>' + esc(v) + "</option>"; }).join("") + "</select></label>"; }).join("") +
         (dateCol >= 0 ? '<label><span>' + esc(heads[dateCol]) + ' from</span><input type="date" class="form-control form-control-sm" data-tt="from"></label>' +
           '<label><span>to</span><input type="date" class="form-control form-control-sm" data-tt="to"></label>' : "") +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-tt="clear">Clear</button><small class="text-muted atlasTtCount"></small>' +
+        goButton('data-tt="go"') + '<button type="button" class="btn btn-sm btn-outline-secondary" data-tt="clear">Clear</button><small class="text-muted atlasTtCount"></small>' +
         (!force && document.querySelector(".pagination") ? '<small class="text-muted">Filters the rows on this page.</small>' : "");
       var anchor = t.closest(".table-responsive") || t;
       anchor.parentNode.insertBefore(bar, anchor);
@@ -224,6 +252,7 @@
       }
       bar.addEventListener("input", apply); bar.addEventListener("change", apply);
       bar.querySelector('[data-tt="clear"]').onclick = function () { bar.querySelectorAll("[data-tt]").forEach(function (i) { if (i.tagName !== "BUTTON") i.value = ""; }); apply(); };
+      bar.querySelector('[data-tt="go"]').onclick = apply; onEnter(bar, apply);
       apply();
     });
   }
@@ -239,7 +268,7 @@
     bar.innerHTML = '<label><span>Filter</span><input class="form-control form-control-sm" data-lt="q" placeholder="title or text"></label>' +
       '<label><span>From</span><input type="date" class="form-control form-control-sm" data-lt="from"></label>' +
       '<label><span>To</span><input type="date" class="form-control form-control-sm" data-lt="to"></label>' +
-      '<button type="button" class="btn btn-sm btn-outline-secondary" data-lt="clear">Clear</button><small class="text-muted atlasTtCount"></small>';
+      goButton('data-lt="go"') + '<button type="button" class="btn btn-sm btn-outline-secondary" data-lt="clear">Clear</button><small class="text-muted atlasTtCount"></small>';
     list.parentNode.insertBefore(bar, list);
     function apply() {
       var q = bar.querySelector('[data-lt="q"]').value.trim().toLowerCase(), from = bar.querySelector('[data-lt="from"]').value, to = bar.querySelector('[data-lt="to"]').value, n = 0;
@@ -252,6 +281,7 @@
     }
     bar.addEventListener("input", apply); bar.addEventListener("change", apply);
     bar.querySelector('[data-lt="clear"]').onclick = function () { bar.querySelectorAll("input").forEach(function (i) { i.value = ""; }); apply(); };
+    bar.querySelector('[data-lt="go"]').onclick = apply; onEnter(bar, apply);
     apply();
   }
 
@@ -380,7 +410,7 @@
         '<div class="row mb-2"><div class="col-md-12 d-flex flex-wrap align-items-center" style="gap:.5rem">' +
         '<div class="btn-group" role="group" id="atlasQType">' +
         ['', 'correct', 'incorrect'].map(function (t) { return '<button type="button" class="btn btn-sm btn-outline-primary" data-type="' + t + '">' + (t ? t.charAt(0).toUpperCase() + t.slice(1) : "All") + ' <span class="badge badge-light" data-count="' + (t || "all") + '"></span></button>'; }).join("") +
-        '</div><input class="form-control form-control-sm" id="atlasQSearch" placeholder="Search user, challenge, question, answer or IP" style="max-width:380px">' +
+        '</div><input class="form-control form-control-sm" id="atlasQSearch" placeholder="Search user, challenge, question, answer or IP" style="max-width:380px">' + goButton('id="atlasQGo"') +
         '<a class="btn btn-sm btn-outline-secondary ml-auto" id="atlasQCsv" href="#">Download CSV</a></div></div>' +
         '<div id="atlasQFilters"></div>' +
         '<p class="small text-muted">Answers to questions inside ATLAS challenges. Final flags are in the first tab. Points are shown for the answer that earned them.</p>' +
@@ -391,6 +421,9 @@
       pane.querySelector("#atlasQSearch").addEventListener("input", function (e) {
         clearTimeout(timer); timer = setTimeout(function () { state.q = e.target.value; state.page = 1; load(); }, 300);
       });
+      function qNow() { clearTimeout(timer); state.q = pane.querySelector("#atlasQSearch").value; state.page = 1; load(); }
+      pane.querySelector("#atlasQGo").onclick = qNow;
+      pane.querySelector("#atlasQSearch").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); qNow(); } });
       pane.querySelector("#atlasQType").addEventListener("click", function (e) {
         var b = e.target.closest("[data-type]"); if (!b) return; state.type = b.getAttribute("data-type"); state.page = 1; load();
       });
@@ -463,19 +496,23 @@
       }
       get(API + "stats/players" + (qs ? "?" + qs : "")).then(function (d) {
         var t = d.totals, top = pane.querySelector(".atlasUsTop");
-        if (!top.dataset.done) {
-          top.dataset.done = "1";
-          top.innerHTML = kpis([
+        var first = !top.dataset.done;
+        top.dataset.done = "1";
+        top.innerHTML = (d.filtered ? '<p class="small atlasRangeNote">Numbers and charts below count the <strong>' + t.players + " of " + t.all_players +
+            "</strong> users matching the filters" + (d.window && (qs || "").match(/(^|&)(from|to)=/) ? ", registered " + esc(span(d.window)) : "") + ".</p>" : "") +
+          kpis([
             ["Users", t.players, t.teams !== null ? t.teams + " teams" : ""], ["Active today", t.active_24h, "last 24 hours"],
             ["Active this week", t.active_7d, t.active_30d + " in 30 days"], ["Solved a challenge", t.with_solves, t.with_answers + " answered questions"],
             ["Never played", t.never_played, "no flag or answer"], ["Verified email", t.verified, ""],
             ["Banned / hidden", t.banned + " / " + t.hidden, t.admins + " admins (not counted)"]]) +
-            section("Registrations per day", columns(d.registrations.map(function (r) { return r.n; }), d.registrations.map(function (r) { return r.day; }), "Registrations"), "last 60 days, UTC") +
+            section("Registrations per day", columns(d.registrations.map(function (r) { return r.n; }), d.registrations.map(function (r) { return r.day; }), "Registrations"),
+              (d.filtered && (qs || "").match(/(^|&)(from|to)=/) ? span(d.window) : "last 60 days") + ", UTC") +
             '<div class="row"><div class="col-lg-6">' +
             section("Users by country (profile)", bars(d.countries.slice(0, 20), function (r) { return flag(r.code) + esc(r.name); }, function (r) { return r.n; }), "from the Country field") +
             '</div><div class="col-lg-6">' +
             section("Users by institution", bars(d.institutions.slice(0, 20), function (r) { return esc(r.name); }, function (r) { return r.n; }), "from the Affiliation field") +
             "</div></div>";
+        if (first) {
           filterBar(pane.querySelector(".atlasUsFilters"), ["from", "to", "user", "country", "institution", "status"], function (q) { players(pane, q); }, {
             labels: { from: "Registered from", to: "Registered to" },
             options: { country: d.countries.map(function (c) { return [c.code, c.name]; }),
@@ -502,6 +539,7 @@
       Promise.all([geoData(qs), fetch("/plugins/atlas/assets/world.json").then(function (r) { return r.json(); })]).then(function (res) {
         var d = res[0], world = res[1];
         pane.innerHTML =
+          (qs ? '<p class="small atlasRangeNote">Map, countries and cities count only activity (logins, visits, pages) between the dates chosen.</p>' : "") +
           '<p class="small text-muted">Where users connect from, worked out from their IP addresses (city database bundled with CTF), next to the country on their profile. ' +
           "Addresses on private networks (VPN, LAN) cannot be located" + (d.unknown_ips ? ": " + d.unknown_ips + " address(es) here" : "") + ".</p>" +
           section("Map", '<div class="d-flex flex-wrap align-items-center mb-2" style="gap:.75rem">' +
@@ -592,19 +630,21 @@
         var attempts = chals.slice().sort(function (a, b) { return (b.solves + b.wrong) - (a.solves + a.wrong); }).slice(0, 15);
         var catMax = d.categories.reduce(function (m, c) { return Math.max(m, c.points); }, 1);
         var binMax = d.score_bins.reduce(function (m, b) { return Math.max(m, b.n); }, 1);
-        own.innerHTML = kpis([
-            ["Users", t.users, t.teams !== null ? t.teams + " teams" : ""], ["IP addresses", t.ips, ""],
+        var ranged = !!d.window, rn = ranged ? span(d.window) : "";
+        own.innerHTML = (ranged ? '<p class="small atlasRangeNote">Flags, answers, hints, IP addresses, the score bands and the top 20 count <strong>' + esc(rn) +
+            "</strong> only. Users, challenges and points available are for the whole event.</p>" : "") + kpis([
+            ["Users", t.users, ranged ? t.active_users + " active in the range" : (t.teams !== null ? t.teams + " teams" : "")], ["IP addresses", t.ips, ranged ? "seen in the range" : ""],
             ["Challenges", t.challenges, t.hidden_challenges ? t.hidden_challenges + " hidden" : "all visible"],
             ["Points available", t.points, "flags + questions"], ["Users with points", t.scored, ""],
             ["Right flags", t.solves, t.wrong + " wrong"], ["Flag accuracy", t.accuracy === null ? "N/A" : t.accuracy + "%", ""],
             ["Questions answered", t.answers, t.wrong_answers + " wrong"], ["Hints unlocked", t.hints, ""]]) +
           '<div class="row"><div class="col-xl-6">' +
           section("Solves per challenge", hbars(chals, function (c, plain) { return plain ? c.name : esc(c.name) + ' <small class="text-muted">' + esc(c.category) + "</small>"; },
-            function (c) { return c.solves; }), "final flags, users only") +
+            function (c) { return c.solves; }), "final flags, users only" + (ranged ? ", " + rn : "")) +
           '</div><div class="col-xl-6">' +
           section("Solve rate per challenge", hbars(chals.slice().sort(function (a, b) { return b.solve_pct - a.solve_pct; }),
             function (c, plain) { return plain ? c.name : esc(c.name); }, function (c) { return c.solve_pct; }, function (v) { return v + "%"; }, "linear-gradient(90deg,#2e9e5b,#43c47a)"),
-            "share of all users who solved it") +
+            "share of all users who solved it" + (ranged ? ", " + rn : "")) +
           "</div></div>" +
           '<div class="row"><div class="col-xl-6">' +
           section("Right and wrong flags", attempts.length ? '<div class="atlasHBars">' + attempts.map(function (c) {
@@ -613,7 +653,7 @@
               '<span style="width:' + (100 * c.solves / all) + '%;background:#2e9e5b" title="' + c.solves + ' right"></span>' +
               '<span style="width:' + (100 * c.wrong / all) + '%;background:#e5484d" title="' + c.wrong + ' wrong"></span></div>' +
               '<div class="atlasHBarValue">' + c.solves + " / " + c.wrong + "</div></div>";
-          }).join("") + "</div>" : '<p class="text-muted">Nothing yet.</p>', "right / wrong, the 15 most attempted") +
+          }).join("") + "</div>" : '<p class="text-muted">Nothing yet.</p>', "right / wrong, the 15 most attempted" + (ranged ? ", " + rn : "")) +
           '</div><div class="col-xl-6">' +
           section("Categories", d.categories.length ? '<div class="atlasHBars">' + d.categories.map(function (c) {
             return '<div class="atlasHBar"><div class="atlasHBarLabel">' + esc(c.name) + '</div><div class="atlasHBarTrack"><span style="width:' + (100 * c.points / catMax) + '%"></span></div>' +
@@ -624,15 +664,15 @@
           '<div class="row"><div class="col-xl-6">' +
           section("Score distribution", d.score_bins.length ? '<div class="atlasHist">' + d.score_bins.map(function (b) {
             return '<div class="atlasHistCol" title="' + b.n + " users with " + b.from + "-" + b.to + ' points"><b>' + (b.n || "") + '</b><span style="height:' + (100 * b.n / binMax) + '%"></span><small>' + b.from + "</small></div>";
-          }).join("") + '</div><div class="small text-muted text-center">points (each bar starts at the number shown)</div>' : '<p class="text-muted">Nobody has points yet.</p>', "users per points band") +
+          }).join("") + '</div><div class="small text-muted text-center">points (each bar starts at the number shown)</div>' : '<p class="text-muted">Nobody has points yet.</p>', ranged ? "users per band of points earned " + rn : "users per points band") +
           '</div><div class="col-xl-6">' +
-          section("Top 20", '<div id="atlasTop"></div>') + "</div></div>";
+          section("Top 20", '<div id="atlasTop"></div>', ranged ? "points earned " + rn : "") + "</div></div>";
         var topMax = d.top.reduce(function (m, r) { return Math.max(m, r.points); }, 1);
         sortable(own.querySelector("#atlasTop"), [
           { key: "rank", label: "#", num: true }, { key: "name", label: "User", html: function (r) { return lookupLink("uid", r.id, esc(r.name)); } },
           { key: "points", label: "Points", num: true, html: function (r) { return '<span class="atlasMini"><span style="width:' + (100 * r.points / topMax) + '%"></span></span> ' + r.points; } },
           { key: "solved", label: "Challenges", num: true }, { key: "questions", label: "Questions", num: true }
-        ], d.top, { key: "rank", dir: 1, empty: "Nobody has points yet." });
+        ], d.top, { key: "rank", dir: 1, empty: ranged ? "Nobody earned points in this range." : "Nobody has points yet." });
       });
     }
 
@@ -646,6 +686,7 @@
         '<label class="mb-0 small">to <input type="date" class="form-control form-control-sm d-inline-block" id="atlasIpTo" style="width:auto"></label>' +
         '<label class="mb-0 small"><input type="checkbox" id="atlasIpShared"> Shared addresses only</label>' +
         '<label class="mb-0 small"><input type="checkbox" id="atlasIpPrivate"> Hide private addresses</label>' +
+        goButton('id="atlasIpGo"') +
         '<small class="text-muted ml-auto">Click a column to sort. Click a user or address to see everything they did.</small></div>' +
         '<div id="atlasIpKpis"></div><div id="atlasIpBody"><p class="text-muted">Loading...</p></div>';
       var data = null, view = "players";
@@ -700,18 +741,30 @@
           ], players, { key: "last", dir: -1, footer: function (n) { return n + " users"; } });
         }
       }
-      get(API + "stats/ips").then(function (d) {
-        data = d;
-        pane.querySelector("#atlasIpKpis").innerHTML = kpis([["IP addresses", d.total, ""], ["Users with addresses", d.players.length, ""],
-          ["Shared by 2+ accounts", d.shared, "public addresses only; VPN and LAN addresses are left out"]]);
-        var cs = {}; d.rows.forEach(function (r) { if (r.country) cs[r.country] = r.country_name || r.country; });
-        pane.querySelector("#atlasIpCountry").innerHTML = '<option value="">All countries</option>' +
-          Object.keys(cs).sort(function (a, b) { return cs[a].localeCompare(cs[b]); }).map(function (c) { return '<option value="' + c + '">' + flag(c) + esc(cs[c]) + "</option>"; }).join("");
-        draw();
-      });
+      function fetchIps() {
+        var from = pane.querySelector("#atlasIpFrom").value, to = pane.querySelector("#atlasIpTo").value;
+        var qs = (from ? "from=" + from : "") + (to ? (from ? "&" : "") + "to=" + to : "");
+        pane.querySelector("#atlasIpBody").innerHTML = '<p class="text-muted">Loading...</p>';
+        get(API + "stats/ips" + (qs ? "?" + qs : "")).then(function (d) {
+          data = d;
+          var rn = qs ? " (" + (from ? fmtDay(from) : "start") + " to " + (to ? fmtDay(to) : "today") + ")" : "";
+          pane.querySelector("#atlasIpKpis").innerHTML = kpis([["IP addresses", d.total, rn ? "seen" + rn : ""], ["Users with addresses", d.players.length, rn ? "active" + rn : ""],
+            ["Shared by 2+ accounts", d.shared, "public addresses only; VPN and LAN addresses are left out"]]);
+          var keep = pane.querySelector("#atlasIpCountry").value;
+          var cs = {}; d.rows.forEach(function (r) { if (r.country) cs[r.country] = r.country_name || r.country; });
+          pane.querySelector("#atlasIpCountry").innerHTML = '<option value="">All countries</option>' +
+            Object.keys(cs).sort(function (a, b) { return cs[a].localeCompare(cs[b]); }).map(function (c) { return '<option value="' + c + '">' + flag(c) + esc(cs[c]) + "</option>"; }).join("");
+          if (cs[keep]) pane.querySelector("#atlasIpCountry").value = keep;
+          draw();
+        });
+      }
+      fetchIps();
       var timer = null;
       pane.querySelector("#atlasIpQ").addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(draw, 200); });
-      ["#atlasIpCountry", "#atlasIpShared", "#atlasIpPrivate", "#atlasIpFrom", "#atlasIpTo"].forEach(function (sel) { pane.querySelector(sel).addEventListener("change", draw); });
+      ["#atlasIpCountry", "#atlasIpShared", "#atlasIpPrivate"].forEach(function (sel) { pane.querySelector(sel).addEventListener("change", draw); });
+      ["#atlasIpFrom", "#atlasIpTo"].forEach(function (sel) { pane.querySelector(sel).addEventListener("change", fetchIps); });
+      pane.querySelector("#atlasIpGo").onclick = function () { clearTimeout(timer); draw(); };
+      onEnter(pane.querySelector(".d-flex"), function () { clearTimeout(timer); draw(); });
       pane.querySelector("#atlasIpView").addEventListener("click", function (e) {
         var b = e.target.closest("[data-view]"); if (!b) return; view = b.getAttribute("data-view");
         pane.querySelectorAll("#atlasIpView .btn").forEach(function (x) { x.classList.toggle("active", x === b); }); draw();
@@ -768,10 +821,15 @@
               '<button class="btn btn-sm btn-outline-primary active" data-kind="">All (' + d.feed_total + ")</button>" +
               kinds.map(function (k) { return '<button class="btn btn-sm btn-outline-primary" data-kind="' + esc(k) + '">' + esc(k) + " (" + c[k] + ")</button>"; }).join("") +
               '<input class="form-control form-control-sm" id="atlasLkFeedQ" placeholder="Filter by challenge, IP or text" style="max-width:260px">' +
-              '<input type="date" class="form-control form-control-sm" id="atlasLkFrom" title="From" style="width:auto"><input type="date" class="form-control form-control-sm" id="atlasLkTo" title="To" style="width:auto"></div><div id="atlasLkFeed"></div>',
+              '<input type="date" class="form-control form-control-sm" id="atlasLkFrom" title="From" style="width:auto"><input type="date" class="form-control form-control-sm" id="atlasLkTo" title="To" style="width:auto">' +
+              goButton('id="atlasLkGoFeed"') + '<small class="text-muted">The dates also set the two calendars above.</small></div><div id="atlasLkFeed"></div>',
               d.feed_total > d.feed.length ? "latest " + d.feed.length + " of " + d.feed_total : "newest first");
-          window.atlasHeatmap(box.querySelector("#atlasLkCal"), d.calendar, { noun: "login or visit", nouns: "logins and visits" });
-          window.atlasHeatmap(box.querySelector("#atlasLkAct"), d.activity, { noun: "action", nouns: "actions", colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
+          function cals(dr) {
+            var r = dr && (dr.from || dr.to) ? (dr.from ? fmtDay(dr.from) : "the start") + " to " + (dr.to ? fmtDay(dr.to) : "today") : "";
+            window.atlasHeatmap(box.querySelector("#atlasLkCal"), sliceDays(d.calendar, dr && dr.from, dr && dr.to), { noun: "login or visit", nouns: "logins and visits", span: r });
+            window.atlasHeatmap(box.querySelector("#atlasLkAct"), sliceDays(d.activity, dr && dr.from, dr && dr.to), { noun: "action", nouns: "actions", span: r, colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
+          }
+          cals(null);
           d.addresses.forEach(function (a) { a.n_others = a.others.length; });
           sortable(box.querySelector("#atlasLkIps"), [
             { key: "ip", label: "IP address", html: function (a) { return lookupLink("q", a.ip, "<code>" + esc(a.ip) + "</code>"); } },
@@ -787,6 +845,7 @@
           function feed() {
             var fq = box.querySelector("#atlasLkFeedQ").value.trim().toLowerCase();
             var dr = { from: box.querySelector("#atlasLkFrom").value, to: box.querySelector("#atlasLkTo").value };
+            if (dr.from !== feed.from || dr.to !== feed.to) { feed.from = dr.from; feed.to = dr.to; cals(dr); }
             var rows = d.feed.filter(function (f) {
               return (!kind || f.kind === kind) && inRange(f.date, dr) && (!fq || (f.text + " " + (f.ip || "") + " " + (f.where || "") + " " + (f.extra || "")).toLowerCase().indexOf(fq) >= 0);
             });
@@ -805,6 +864,9 @@
           var t2 = null;
           box.querySelector("#atlasLkFeedQ").addEventListener("input", function () { clearTimeout(t2); t2 = setTimeout(feed, 200); });
           box.querySelector("#atlasLkFrom").addEventListener("change", feed); box.querySelector("#atlasLkTo").addEventListener("change", feed);
+          box.querySelector("#atlasLkGoFeed").onclick = function () { clearTimeout(t2); feed(); };
+          onEnter(box.querySelector("#atlasLkKinds"), function () { clearTimeout(t2); feed(); });
+          feed.from = ""; feed.to = "";
           feed();
           if (history.replaceState) history.replaceState(null, "", "#lookup?uid=" + uid);
         });
@@ -827,12 +889,13 @@
       get(API + "stats/solves" + (qs ? "?" + qs : "")).then(function (d) {
         var hours = []; for (var h = 0; h < 24; h++) hours.push((h < 10 ? "0" : "") + h);
         pane.innerHTML = kpis([["Solves", d.total, "final flags, users only"], ["Challenges", d.challenges.length, d.challenges.filter(function (c) { return c.solves; }).length + " solved at least once"]]) +
+          (qs && /(^|&)(from|to)=/.test(qs) ? '<p class="small atlasRangeNote">Everything below counts <strong>' + esc(span(d.window)) + "</strong> only.</p>" : "") +
           section("Solves calendar", '<div class="btn-group btn-group-sm mb-2" id="atlasSolveCalMode">' +
             '<button class="btn btn-outline-primary active" data-mode="flags">Final flags</button>' +
             '<button class="btn btn-outline-primary" data-mode="answers">Questions answered</button>' +
-            '<button class="btn btn-outline-primary" data-mode="both">Both</button></div><div id="atlasSolveCal"></div>', "users only, UTC days") +
-          '<div class="row"><div class="col-lg-6">' + section("Solves per day", columns(d.by_day.map(function (r) { return r.n; }), d.by_day.map(function (r) { return r.day; }), "Solves per day"), "last 30 days, UTC") +
-          '</div><div class="col-lg-6">' + section("Solves by hour of day", columns(d.by_hour, hours, "Solves by hour"), "UTC") + "</div></div>" +
+            '<button class="btn btn-outline-primary" data-mode="both">Both</button></div><div id="atlasSolveCal"></div>', "users only, UTC days, " + span(d.calendar_window)) +
+          '<div class="row"><div class="col-lg-6">' + section("Solves per day", columns(d.by_day.map(function (r) { return r.n; }), d.by_day.map(function (r) { return r.day; }), "Solves per day"), span(d.window, "last 30 days") + ", UTC") +
+          '</div><div class="col-lg-6">' + section("Solves by hour of day", columns(d.by_hour, hours, "Solves by hour"), "UTC" + (qs && /(^|&)(from|to)=/.test(qs) ? ", " + span(d.window) : "")) + "</div></div>" +
           section("Per challenge", table(["Challenge", "Category", "#Solves", "#Opened", "#Solve rate", "First blood", "#Average", "#Median", "#Fastest", "#Wrong flags", "#Answers right / wrong"],
             d.challenges.map(function (c) {
               return ['<a href="/admin/challenges/' + c.id + '">' + esc(c.name) + "</a>" + (c.state !== "visible" ? ' <span class="badge badge-secondary">' + esc(c.state) + "</span>" : ""),
@@ -848,7 +911,7 @@
           var days = mode === "flags" ? d.calendar_flags : mode === "answers" ? d.calendar_answers :
             d.calendar_flags.map(function (x, i) { return { day: x.day, n: x.n + d.calendar_answers[i].n }; });
           var nouns = mode === "flags" ? ["final flag", "final flags"] : mode === "answers" ? ["question answered", "questions answered"] : ["flag or answer", "flags and answers"];
-          window.atlasHeatmap(pane.querySelector("#atlasSolveCal"), days, { noun: nouns[0], nouns: nouns[1],
+          window.atlasHeatmap(pane.querySelector("#atlasSolveCal"), days, { noun: nouns[0], nouns: nouns[1], span: span(d.calendar_window),
             colors: ["#ebedf0", "#c6e9d2", "#7fd19c", "#2e9e5b", "#1b6b3c"] });
         }
         pane.querySelector("#atlasSolveCalMode").addEventListener("click", function (e) {
@@ -881,13 +944,17 @@
                 return '<i title="' + days[i] + " " + (h < 10 ? "0" : "") + h + ":00 UTC: " + v + ' logins" style="background:rgba(236,103,44,' + (v ? 0.15 + 0.85 * v / wmax : 0.06) + ')"></i>';
               }).join("");
             }).join("") + "</div>";
-          pane.querySelector("#atlasLoginBody").innerHTML = kpis([["Online today", t.online_24h, "users who logged in or came back"], ["Logins today", t.logins_24h, "last 24 hours"], ["Logins this week", t.logins_7d, t.users_7d + " different users"],
-            ["Logins in 30 days", t.logins_30d, ""], ["Failed logins", t.failed_24h, t.failed_7d + " this week"], ["Registrations", t.registrations_30d, "last 30 days"], ["Visits this week", t.visits_7d, "still logged in from before"]]) +
-            section("Logins and visits", '<div id="atlasLoginCal"></div>', "a visit = first use of the site on a day while still logged in (sessions last 7 days); dotted = filled in from activity" + (d.since ? "; recorded since " + when(d.since) : "")) +
-            '<div class="row"><div class="col-lg-7">' + section("When people log in", grid, "day of week and hour, UTC") +
-            '</div><div class="col-lg-5">' + section("Failed logins by address (30 days)", table(["IP address", "#Tries"], d.failed_ips.map(function (r) {
-              return ["<code>" + esc(r.ip) + "</code> " + flag(r.country), "" + r.n]; }), "No failed logins.")) +
-            section("Failed logins by name tried (30 days)", table(["Name", "#Tries"], d.failed_names.map(function (r) { return [esc(r.name || "(blank)"), "" + r.n]; }), "No failed logins.")) + "</div></div>" +
+          var rt = d.range_totals, rn = rt ? span(d.window) : "", fw = rt ? span(d.failed_window) : "30 days";
+          pane.querySelector("#atlasLoginBody").innerHTML = (rt ? '<p class="small atlasRangeNote">Counts, the calendar, the week grid and failed logins cover <strong>' + esc(rn) + "</strong>.</p>" +
+            kpis([["Logins", rt.login, rn], ["Visits", rt.visit, "still logged in from before"], ["Different users", rt.users, "logged in or visited"],
+              ["Failed logins", rt.failed, ""], ["Registrations", rt.register, ""]]) :
+            kpis([["Online today", t.online_24h, "users who logged in or came back"], ["Logins today", t.logins_24h, "last 24 hours"], ["Logins this week", t.logins_7d, t.users_7d + " different users"],
+            ["Logins in 30 days", t.logins_30d, ""], ["Failed logins", t.failed_24h, t.failed_7d + " this week"], ["Registrations", t.registrations_30d, "last 30 days"], ["Visits this week", t.visits_7d, "still logged in from before"]])) +
+            section("Logins and visits", '<div id="atlasLoginCal"></div>', (rn ? rn + "; " : "") + "a visit = first use of the site on a day while still logged in (sessions last 7 days); dotted = filled in from activity" + (d.since ? "; recorded since " + when(d.since) : "")) +
+            '<div class="row"><div class="col-lg-7">' + section("When people log in", grid, "day of week and hour, UTC" + (rn ? ", " + rn : "")) +
+            '</div><div class="col-lg-5">' + section("Failed logins by address", table(["IP address", "#Tries"], d.failed_ips.map(function (r) {
+              return ["<code>" + esc(r.ip) + "</code> " + flag(r.country), "" + r.n]; }), "No failed logins."), fw) +
+            section("Failed logins by name tried", table(["Name", "#Tries"], d.failed_names.map(function (r) { return [esc(r.name || "(blank)"), "" + r.n]; }), "No failed logins."), fw) + "</div></div>" +
             section("Latest logins" + (lqs ? " (filtered)" : ""), table(["When", "What", "User", "IP address", "Location", "Browser"], d.recent.map(function (r) {
               var k = r.kind === "failed" ? '<span class="badge badge-danger">failed</span>' : r.kind === "register" ? '<span class="badge badge-info">registered</span>' :
                 r.kind === "visit" ? '<span class="badge badge-light">visit</span>' : '<span class="badge badge-success">login</span>';
@@ -895,7 +962,7 @@
                 r.country ? flag(r.country) + esc((r.city ? r.city + ", " : "") + (r.country_name || r.country)) : '<span class="text-muted">-</span>',
                 '<small class="text-muted">' + esc(r.browser) + "</small>"];
             })));
-          if (window.atlasHeatmap) window.atlasHeatmap(pane.querySelector("#atlasLoginCal"), d.calendar, { noun: "login or visit", nouns: "logins and visits" });
+          if (window.atlasHeatmap) window.atlasHeatmap(pane.querySelector("#atlasLoginCal"), d.calendar, { noun: "login or visit", nouns: "logins and visits", span: rn });
         });
       }
       filterBar(pane.querySelector("#atlasLoginFilters"), ["from", "to", "user", "ip", "kind"], function (q) { lqs = q; load(current); },
@@ -912,6 +979,15 @@
       });
       box.addEventListener("click", function (e) {
         var b = e.target.closest("[data-uid]"); if (!b) return; box.innerHTML = ""; input.value = ""; load(+b.getAttribute("data-uid"));
+      });
+      input.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter") return;
+        e.preventDefault(); clearTimeout(timer);
+        var q = input.value.trim(); if (!q) return;
+        get(API + "stats/users?q=" + encodeURIComponent(q)).then(function (d) {
+          var u = (d.users || [])[0];
+          if (u) { box.innerHTML = ""; input.value = ""; load(u.id); } else box.innerHTML = '<div class="list-group-item py-1 text-muted">No user matches.</div>';
+        });
       });
       pane.querySelector("#atlasLoginAll").addEventListener("click", function () { load(null); });
       var m = location.search.match(/[?&]user_id=(\d+)/);
@@ -1151,6 +1227,8 @@
       ".atlasCard .atlasCsv{padding:0 .3rem;font-size:.8rem}.atlasCard:not(:has(table)) .atlasCsv{display:none}" +
       "@media print{.navbar,.atlasTabsBar,.atlasCsv,.atlasOriginal,footer,.jumbotron{display:none!important}.atlasTableWrap,.atlasHBars{max-height:none!important;overflow:visible!important}.card{break-inside:avoid}}" +
       ".atlasFilters{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;margin:.2rem 0 .7rem;padding:.5rem .6rem;background:#fff8f4;border:1px solid #f0dcd0;border-radius:.5rem}" +
+      ".atlasFilters .atlasGo{white-space:nowrap}.atlasFHint{align-self:center;flex-basis:100%;margin-top:-.2rem}" +
+      ".atlasRangeNote{background:#eef4ff;border:1px solid #d3e0fb;border-radius:.4rem;padding:.35rem .6rem;color:#1d3b74}" +
       ".atlasFilters label{display:flex;flex-direction:column;margin:0;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#6c757d}" +
       ".atlasFilters label input,.atlasFilters label select{min-width:9.5rem;font-weight:400;text-transform:none;letter-spacing:0}" +
       ".atlasPdfFrame{width:100%;height:78vh;border:1px solid #f0dcd0;border-radius:.4rem;background:#525659}" +

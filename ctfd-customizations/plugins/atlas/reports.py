@@ -45,18 +45,26 @@ def _cn(code):
 # Sections. Each returns a list of tables: {"title", "headers", "rows", "numeric", "note"}
 # --------------------------------------------------------------------------
 def s_summary(since, until=None):
-    o = stats.overview()["totals"]
+    o = stats.overview(since, until)["totals"]
     rows = [["Users", o["users"]], ["Teams", o["teams"] if o["teams"] is not None else "-"],
             ["IP addresses seen", o["ips"]], ["Visible challenges", o["challenges"]],
             ["Hidden challenges", o["hidden_challenges"]], ["Points available", o["points"]],
-            ["Users with points", o["scored"]], ["Final flags (right)", o["solves"]], ["Wrong flags", o["wrong"]],
+            ["Users with points" + (" in the period" if since or until else ""), o["scored"]], ["Final flags (right)", o["solves"]], ["Wrong flags", o["wrong"]],
             ["Flag accuracy", "%s%%" % o["accuracy"] if o["accuracy"] is not None else "-"],
             ["Questions answered", o["answers"]], ["Wrong answers", o["wrong_answers"]], ["Hints unlocked", o["hints"]]]
-    lg = stats.logins()["totals"]
-    rows += [["Online in the last 24 hours", lg["online_24h"]], ["Logins (7 days)", lg["logins_7d"]],
-             ["Failed logins (7 days)", lg["failed_7d"]], ["Registrations (30 days)", lg["registrations_30d"]]]
+    if o.get("active_users") is not None:
+        rows.insert(1, ["Users active in the period", o["active_users"]])
+    lgd = stats.logins(filters={"since": since, "until": until})
+    lg, rt = lgd["totals"], lgd["range_totals"]
+    if rt:
+        rows += [["Logins", rt["login"]], ["Visits", rt["visit"]], ["Failed logins", rt["failed"]],
+                 ["Registrations", rt["register"]], ["Different users who logged in or visited", rt["users"]]]
+    else:
+        rows += [["Online in the last 24 hours", lg["online_24h"]], ["Logins (7 days)", lg["logins_7d"]],
+                 ["Failed logins (7 days)", lg["failed_7d"]], ["Registrations (30 days)", lg["registrations_30d"]]]
     return [{"title": "Summary", "headers": ["Measure", "Value"], "rows": rows, "numeric": [1],
-             "note": "Totals for the whole event (not limited to the period)."}]
+             "note": "Flags, answers, hints, IP addresses and logins count the period only. Users, challenges and points "
+                     "available are for the whole event." if since or until else "Totals for the whole event."}]
 
 
 def s_rankings(since, until=None):
@@ -65,7 +73,8 @@ def s_rankings(since, until=None):
     out = [{"title": "Rankings" + (" (teams)" if team else ""),
             "headers": ["Rank", "Name", "Country", "Institution", "Points", "Challenges", "Questions"],
             "rows": [[r["rank"], r["name"], (r.get("country") or {}).get("name", ""), r.get("institution") or "",
-                      r["points"], r["solved"], r["questions"]] for r in rows], "numeric": [0, 4, 5, 6]}]
+                      r["points"], r["solved"], r["questions"]] for r in rows], "numeric": [0, 4, 5, 6],
+            "note": "Rankings are for the whole event, whatever the period." if since or until else None}]
     if team:
         p = insights.rankings("players")
         out.append({"title": "Rankings (users)", "headers": ["Rank", "User", "Team", "Country", "Points", "Challenges", "Questions"],
@@ -81,12 +90,13 @@ def s_institutions(since, until=None):
         out.append({"title": label, "headers": ["Rank", label[:-1] if label != "Countries" else "Country", "Users",
                                                 "Points", "Challenges", "Questions", "Best user"],
                     "rows": [[r["rank"], r["name"], r["players"], r["points"], r["solved"], r["questions"], r["best"] or ""]
-                             for r in rows], "numeric": [0, 2, 3, 4, 5]})
+                             for r in rows], "numeric": [0, 2, 3, 4, 5],
+                    "note": "Rankings are for the whole event, whatever the period." if since or until else None})
     return out
 
 
 def s_challenges(since, until=None):
-    d = stats.solves()
+    d = stats.solves(since, until)
 
     def dur(s):
         if s is None:
@@ -138,7 +148,7 @@ def s_users(since, until=None):
 
 
 def s_geolocation(since, until=None):
-    g = stats.geography()
+    g = stats.geography(since, until)
     return [{"title": "Countries", "headers": ["Country", "Users (by IP)", "Users (profile)", "IP addresses", "Logins", "Failed logins"],
              "rows": [[c["name"] or c["code"], c["ip_players"], c["profile_players"], c["ips"], c["logins"], c["failed"]]
                       for c in g["countries"]], "numeric": [1, 2, 3, 4, 5]},
@@ -150,7 +160,7 @@ def s_geolocation(since, until=None):
 
 
 def s_ips(since, until=None):
-    d = stats.ips()
+    d = stats.ips(since=since, until=until)
     return [{"title": "IP addresses", "headers": ["IP address", "Location", "Accounts", "Logins", "Failed", "First seen", "Last seen"],
              "rows": [[r["ip"], "private network" if r["private"] else ", ".join(x for x in (r["city"], r["country_name"]) if x),
                        ", ".join(a["name"] for a in r["accounts"]), r["logins"], r["failed"],

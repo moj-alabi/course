@@ -3,6 +3,7 @@
  *   atlasHeatmap(element, days, {noun: "login", nouns: "logins", colors: [...]})
  *
  * days: [{day: "YYYY-MM-DD", n: 3}, ...] oldest first (UTC days). Draws one column per week, Sunday on top.
+ * opts.span: text for the period shown when it is not the last year, e.g. "5 Nov 2026 to 5 Dec 2026".
  */
 (function () {
   if (window.atlasHeatmap) return;
@@ -20,6 +21,7 @@
   window.atlasHeatmap = function (el, days, opts) {
     opts = opts || {};
     var colors = opts.colors || DEFAULT, noun = opts.noun || "login", nouns = opts.nouns || "logins";
+    var period = opts.span ? " from " + opts.span : " in the last year";   // opts.span: "5 Nov 2026 to 5 Dec 2026"
     el.innerHTML = "";
     if (!days || !days.length) { el.textContent = "No data."; return; }
     var max = 0, total = 0, active = 0;
@@ -35,7 +37,7 @@
     var weeks = Math.ceil((days.length + lead) / 7);
     var w = left + weeks * (cell + gap), h = top + 7 * (cell + gap);
     var svg = svgEl("svg", { viewBox: "0 0 " + w + " " + h, width: "100%", role: "img",
-      "aria-label": total + " " + (total === 1 ? noun : nouns) + " in the last year", "class": "atlasHeatmapSvg" });
+      "aria-label": total + " " + (total === 1 ? noun : nouns) + period, "class": "atlasHeatmapSvg" });
     svg.style.maxWidth = (w * 1.35) + "px";
     [1, 3, 5].forEach(function (r) {
       var t = svgEl("text", { x: 0, y: top + r * (cell + gap) + cell - 2, "font-size": 9, fill: "currentColor", opacity: 0.6 });
@@ -65,7 +67,7 @@
     });
     var wrap = document.createElement("div"); wrap.className = "atlasHeatmap";
     var head = document.createElement("div"); head.className = "atlasHeatmapHead";
-    head.textContent = total + " " + (total === 1 ? noun : nouns) + " in the last year, on " + active + (active === 1 ? " day" : " days");
+    head.textContent = total + " " + (total === 1 ? noun : nouns) + period + ", on " + active + (active === 1 ? " day" : " days");
     var legend = document.createElement("div"); legend.className = "atlasHeatmapLegend";
     legend.innerHTML = "<span>Less</span>" + colors.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join("") + "<span>More</span>";
     wrap.appendChild(head); wrap.appendChild(svg); wrap.appendChild(legend);

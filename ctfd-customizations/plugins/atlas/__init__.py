@@ -2,7 +2,7 @@
 ATLAS (Automated Training Lab Allocation System): give each user their own LXC container or QEMU VM,
 cloned from a hypervisor template chosen on the challenge.
 """
-__version__ = "1.2.6"   # see ctfd-customizations/CHANGELOG.md
+__version__ = "1.2.7"   # see ctfd-customizations/CHANGELOG.md
 
 import contextlib
 import hashlib

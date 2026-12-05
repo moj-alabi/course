@@ -236,7 +236,9 @@ date, user, challenge, IP, level and text filters, a switch per source, and CSV 
 * **Exports:** every Statistics tab has PDF, CSV and Print buttons; every table has a CSV button.
 * **Filters on every admin page:** From / To dates plus the filters that fit each list (user, challenge, IP,
   country, institution, status, result...). Admin > Users and Submissions > Final flags search across all pages;
-  every other admin table gets a filter bar (text, a list per column, dates).
+  every other admin table gets a filter bar (text, a list per column, dates). Results update as you type; a
+  **Search** button and Enter run the search at once. With From / To set, every chart and count on a Statistics
+  tab covers that range (a blue note names the dates); reports use the same period.
 * **Time zone:** Admin > ATLAS > Time zone of the CTF; exact times are shown in it.
 * **Reports** (Statistics > Reports): choose results, a period and PDF and/or CSV; download now, or save with a
   daily, weekly or monthly schedule and send to a Discord channel and/or email. **Preview** shows the tables
@@ -419,7 +421,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (97 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (98 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.

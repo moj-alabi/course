@@ -2323,7 +2323,8 @@ def test_filtered_lists_for_platform_pages(app):
         assert admin.get("/plugins/atlas/admin/user-list?from=2000-01-01&to=2000-01-02").get_json()["total"] == 0
         assert b"bob@uni.edu" in admin.get("/plugins/atlas/admin/user-list.csv?user=bob").data
         p = admin.get("/plugins/atlas/admin/stats/players?country=GB").get_json()
-        assert p["filtered"] and [r["name"] for r in p["recent"]] == ["bob"] and p["totals"]["players"] == 2
+        assert p["filtered"] and [r["name"] for r in p["recent"]] == ["bob"] and p["totals"]["players"] == 1
+        assert p["totals"]["all_players"] == 2 and [c["code"] for c in p["countries"]] == ["GB"]
         assert admin.get("/plugins/atlas/admin/stats/overview?to=2000-01-01").get_json()["totals"]["solves"] == 0
         assert admin.get("/plugins/atlas/admin/stats/overview?from=%s" % today).get_json()["totals"]["solves"] == 1
         assert admin.get("/plugins/atlas/admin/stats/geo?to=2000-01-01").get_json()["countries"] == [] or \
@@ -2378,3 +2379,56 @@ def test_log_stream(app):
         assert csv.startswith(b"\xef\xbb\xbftime_utc,source") and b"nope" in csv
         assert alice_cannot(app, "/plugins/atlas/admin/logs/data")
         assert "/plugins/atlas/admin/logs" in admin.get("/admin/statistics").get_data(as_text=True)   # in the admin menu
+
+
+def test_charts_follow_the_date_range(app):
+    """Every chart and count on the statistics tabs covers the From / To range when one is set."""
+    from datetime import datetime
+    from CTFd.models import Solves, Fails, Users
+    from CTFd.plugins.atlas.models import AtlasLogin
+    from CTFd.plugins.atlas import reports
+    with app.app_context():
+        cid = make_challenge(name="Range Box")
+        register_user(app, name="early", email="e@e.com", password="pw123456")
+        register_user(app, name="late", email="l@e.com", password="pw123456")
+        early = Users.query.filter_by(name="early").first(); late = Users.query.filter_by(name="late").first()
+        early.created = datetime(2026, 3, 2, 9); late.created = datetime(2026, 6, 10, 9)
+        D1, D2 = datetime(2026, 3, 5, 10), datetime(2026, 6, 12, 15)
+        db.session.add(Solves(user_id=early.id, challenge_id=cid, ip=LAGOS, provided="x", date=D1))
+        db.session.add(Fails(user_id=late.id, challenge_id=cid, ip=MTV, provided="y", date=D2))
+        for kind, u, d, ip in (("login", early, D1, LAGOS), ("failed", None, D1, "1.2.3.4"), ("login", late, D2, MTV),
+                               ("failed", None, D2, "5.6.7.8"), ("visit", late, D2, MTV)):
+            db.session.add(AtlasLogin(kind=kind, user_id=u.id if u else None, name=u.name if u else "ghost", ip=ip, date=d))
+        db.session.commit()
+        adm = login_as_user(app, name="admin", password="password")
+        R = "from=2026-03-01&to=2026-03-31"
+        sv = adm.get("/plugins/atlas/admin/stats/solves?" + R).get_json()
+        assert sv["window"] == {"from": "2026-03-01", "to": "2026-03-31", "days": 31}
+        assert len(sv["by_day"]) == 31 and sv["by_day"][4] == {"day": "2026-03-05", "n": 1}
+        assert sv["calendar_flags"][0]["day"] == "2026-03-01" and sv["calendar_flags"][-1]["day"] == "2026-03-31"
+        assert sum(d["n"] for d in sv["calendar_flags"]) == 1 and sum(sv["by_hour"]) == 1 and sv["by_hour"][10] == 1
+        row = [c for c in sv["challenges"] if c["id"] == cid][0]
+        assert row["solves"] == 1 and row["wrong_flags"] == 0          # the June wrong flag is outside the range
+        june = adm.get("/plugins/atlas/admin/stats/solves?from=2026-06-01&to=2026-06-30").get_json()
+        assert [c for c in june["challenges"] if c["id"] == cid][0]["wrong_flags"] == 1 and june["total"] == 0
+        # without a range the charts keep their usual spans
+        plain = adm.get("/plugins/atlas/admin/stats/solves").get_json()
+        assert len(plain["by_day"]) == 30 and len(plain["calendar_flags"]) == 371
+        pl = adm.get("/plugins/atlas/admin/stats/players?" + R).get_json()
+        assert len(pl["registrations"]) == 31 and sum(r["n"] for r in pl["registrations"]) == 1
+        assert pl["totals"]["players"] == 1 and [u["name"] for u in pl["recent"]] == ["early"]
+        lg = adm.get("/plugins/atlas/admin/stats/logins?" + R).get_json()
+        assert lg["range_totals"]["login"] == 1 and lg["range_totals"]["failed"] == 1 and lg["range_totals"]["visit"] == 0
+        assert lg["range_totals"]["users"] == 1
+        assert lg["calendar"][0]["day"] == "2026-03-01" and len(lg["calendar"]) == 31
+        assert sum(sum(r) for r in lg["week_hours"]) == 1 and [r["ip"] for r in lg["failed_ips"]] == ["1.2.3.4"]
+        assert adm.get("/plugins/atlas/admin/stats/logins").get_json()["range_totals"] is None
+        ov = adm.get("/plugins/atlas/admin/stats/overview?" + R).get_json()
+        assert ov["window"]["from"] == "2026-03-01" and [r["name"] for r in ov["top"]] == ["early"] and ov["top"][0]["points"] == 100
+        assert adm.get("/plugins/atlas/admin/stats/overview?from=2026-06-01&to=2026-06-30").get_json()["top"] == []
+        # exported reports use the same period
+        since, until = datetime(2026, 6, 1), datetime(2026, 7, 1)
+        ch = reports.s_challenges(since, until)[0]
+        summary = dict((r[0], r[1]) for r in reports.s_summary(since, until)[0]["rows"])
+        assert summary["Final flags (right)"] == 0 and summary["Wrong flags"] == 1 and summary["Logins"] == 1 and summary["Visits"] == 1
+        assert ch["rows"]

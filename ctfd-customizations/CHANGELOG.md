@@ -19,15 +19,34 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.6
-* **Release date** on every lab challenge, shown on the machine details as "Released 5 Dec 2026".
-* **Tags and category beside the system type**: the machine details now show the category and topic tags next
-  to the system chips, and the extra "Challenge" label is gone.
-* **Any system type**: the Linux / Windows choice is replaced by a free text field with suggestions (Windows,
-  Linux distributions, SIEM, IDS, firewall, web application, API, database, Active Directory, cloud and more).
-  List several, separated by commas, e.g. `Splunk SIEM 9.2, Suricata IDS, Ubuntu 22.04`.
+## What's new in 1.2.7
+* **Search button and Enter on every filter.** Filters already updated as you type; now every filter bar has a
+  **Search** button and Enter searches at once, with a short hint under the filters.
+* **Charts match the dates you pick.** With From / To set, every chart and count on the Statistics tabs covers
+  that range, and a blue note says which dates are shown. Exported reports follow the same period.
 ---
-## 1.2.6 (2026-12-05)
+## 1.2.7 (2026-12-05)
+* **Added** a **Search** button (magnifier icon) and Enter-to-search to every filter: the Statistics tabs,
+  Submissions (final flags and question answers), Admin > Users and the other admin tables, Notifications,
+  Log stream, and the event log and writeups on Admin > ATLAS. Typing still updates the results after a short
+  pause. In Logins, Enter in "Show one user" opens the first match.
+* **Fixed** charts that ignored the From / To dates:
+  * *Overview*: the score bands and Top 20 now use points earned in the range (they were all-time); IP
+    addresses count only addresses seen in the range; "Users" shows how many were active in it.
+  * *Users*: the counts, registrations chart (always the last 60 days before), countries and institutions now
+    count the users matching the filters, and redraw on every change (they were drawn once).
+  * *Geolocation*: profile countries count only users active in the range.
+  * *IP addresses*: the dates reload the list from the server, so the counts at the top match.
+  * *User lookup*: the activity dates also set the logins and activity calendars.
+  * *Solves & timing*: the calendar (always the last year before), solves per day (always the last 30 days),
+    opened, wrong flags and answers per challenge now cover the range.
+  * *Logins*: the calendar, the week grid and the failed-login tables (always the last 30 days before) cover the
+    range, and range totals replace the "today / this week" counts.
+* **Fixed** reports: the Summary, Challenges, Geolocation and IP address sections now use the report period
+  (they were whole-event). Rankings stay whole-event and say so in the report.
+* **Changed** each chart's note names the dates it covers, e.g. "1 Nov 2026 to 30 Nov 2026".
+Upgrade: nothing to do.
+## 1.2.6 (2026-12-05), commit `96f5282`
 * **Added** a **Release date** field (Admin > challenge > Machine tab). New challenges default to today.
   Users see it on the machine details as "Released <date>". Leave it empty to hide it.
 * **Changed** the OS select into **System type and version**: free text with about 40 suggestions

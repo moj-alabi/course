@@ -227,6 +227,23 @@ writeups, question answers, every Statistics tab, reports) have From / To date p
 them (user, challenge, IP, country, institution, status...). The platform's own pages get them too: Users and
 Final flags have a search across all pages (with CSV), and every other table has a filter bar with text, a list
 per column and dates. Exports from a filtered tab use the same dates.
+Filters update the results as you type (after a short pause). Every filter bar also has a **Search** button, and
+Enter in any filter box searches at once.
+**Charts follow the dates.** When From / To are set on a Statistics tab, every chart and count on it covers that
+range, and a blue note says which dates are shown:
+* *Overview*: flags, answers, hints, IP addresses, the score bands and the Top 20 (points earned in the range).
+  Users, challenges and points available stay whole-event figures.
+* *Users*: counts, registrations per day (one column per day of the range), countries and institutions are for
+  the users who match the filters.
+* *Geolocation*: the map, countries and cities count activity in the range; profile countries count only users
+  active in it.
+* *IP addresses*: the dates reload the list and its counts from the server.
+* *User lookup*: the activity dates also set the two calendars.
+* *Solves & timing*: the calendar, solves per day and per hour, opened, wrong flags and answers per challenge.
+* *Logins*: range totals replace the "today / this week" counts; the calendar, week grid and failed-login tables
+  cover the range.
+Without dates, charts keep their usual spans (last year, last 60 or 30 days). Reports use the same rules for
+their period; rankings stay whole-event and say so.
 
 **Times.** Exact times (with seconds and the zone) are shown in the CTF's time zone, set in Admin > ATLAS.
 

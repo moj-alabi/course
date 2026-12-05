@@ -6,7 +6,7 @@ was last seen) plus ATLAS's answers and login log (atlas_logins, recorded from t
 All times are UTC.
 """
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from statistics import median
 
 from CTFd.models import Challenges, Fails, Solves, Teams, Tracking, Users, db
@@ -23,6 +23,32 @@ def _iso(dt):
 
 def _cname(code):
     return (lookup_country_code(code) or code) if code else None
+
+
+def _window(since=None, until=None, default=30, cap=None):
+    """The UTC days a chart covers: the From / To filter when set, else the last `default` days.
+
+    since / until are datetimes from routes._date_range (until is the day after "To"). Returns a list of dates,
+    oldest first, at most `cap` days (the most recent ones)."""
+    cap = cap or CAL_DAYS
+    today = utcnow().date()
+    end = (until - timedelta(days=1)).date() if until else today
+    if since and not until:
+        end = max(today, since.date())
+    start = since.date() if since else end - timedelta(days=default - 1)
+    if start > end:
+        return []
+    n = min((end - start).days + 1, cap)
+    first = end - timedelta(days=n - 1)
+    return [first + timedelta(days=i) for i in range(n)]
+
+
+def _span(days):
+    return {"from": days[0].isoformat(), "to": days[-1].isoformat(), "days": len(days)} if days else None
+
+
+def _in(dt, since, until):
+    return dt is not None and (not since or dt >= since) and (not until or dt < until)
 
 
 def _players():
@@ -43,20 +69,23 @@ def players(filters=None):
     solvers = {uid for (uid,) in db.session.query(Solves.user_id).distinct().all()}
     answerers = {uid for (uid,) in db.session.query(AtlasAnswer.user_id).distinct().all()}
 
+    filtered = any(f.get(k) for k in ("since", "until", "user", "country", "institution", "status"))
+    users = _filter_users(users, f, last_seen) if filtered else users
+
     def active(days):
         return sum(1 for u in users if last_seen.get(u.id) and last_seen[u.id] >= now - timedelta(days=days))
 
-    day0 = (now - timedelta(days=59)).date()
-    reg = Counter(u.created.date() for u in users if u.created and u.created.date() >= day0)
-    registrations = [{"day": (day0 + timedelta(days=i)).isoformat(), "n": reg.get(day0 + timedelta(days=i), 0)}
-                     for i in range(60)]
+    days = _window(f.get("since"), f.get("until"), default=60)
+    reg = Counter(u.created.date() for u in users if u.created)
+    registrations = [{"day": d.isoformat(), "n": reg.get(d, 0)} for d in days]
     countries = Counter(u.country for u in users if u.country)
     inst = Counter((u.affiliation or "").strip() for u in users if (u.affiliation or "").strip())
     return {
+        "window": _span(days),
         "totals": {
             "players": len(users), "verified": sum(1 for u in users if u.verified),
             "banned": sum(1 for u in users if u.banned), "hidden": sum(1 for u in users if u.hidden),
-            "admins": Users.query.filter_by(type="admin").count(),
+            "admins": Users.query.filter_by(type="admin").count(), "all_players": len(_players()) if filtered else None,
             "teams": Teams.query.count() if teams_mode() else None,
             "with_solves": sum(1 for u in users if u.id in solvers),
             "with_answers": sum(1 for u in users if u.id in answerers),
@@ -70,8 +99,8 @@ def players(filters=None):
                     "created": _iso(u.created), "last_seen": _iso(last_seen.get(u.id)),
                     "verified": bool(u.verified), "banned": bool(u.banned), "hidden": bool(u.hidden),
                     "solved": u.id in solvers}
-                   for u in sorted(_filter_users(users, f, last_seen), key=lambda u: u.created or now, reverse=True)[:500]],
-        "filtered": any(f.get(k) for k in ("since", "until", "user", "country", "institution", "status")),
+                   for u in sorted(users, key=lambda u: u.created or now, reverse=True)[:500]],
+        "filtered": filtered,
     }
 
 
@@ -225,8 +254,9 @@ def geography(since=None, until=None):
             ct = cities[key]
             ct["players"] |= players_here; ct["ips"] += 1; ct["logins"] += r["logins"]
             ct["lat"], ct["lon"] = round(g["lat"], 2), round(g["lon"], 2)
+    active = {uid for r in rows.values() for uid in r["users"]} if (since or until) else None
     for u in users.values():
-        if u.country:
+        if u.country and (active is None or u.id in active):
             by_country[u.country]["profile_players"] += 1
     countries = sorted(({"code": k, "name": _cname(k), "ip_players": len(v["ip_players"]),
                          "profile_players": v["profile_players"], "ips": v["ips"], "logins": v["logins"],
@@ -258,17 +288,18 @@ def solves(since=None, until=None, challenge=None):
     for uid, cid, first in (db.session.query(Tracking.user_id, Tracking.target, db.func.min(Tracking.date))
                             .filter(Tracking.type == "challenges.open").group_by(Tracking.user_id, Tracking.target).all()):
         opened[(uid, cid)] = first
-    openers = Counter(cid for (uid, cid) in opened if uid not in hidden)
-    fails = Counter(cid for (cid,) in db.session.query(Fails.challenge_id)
-                    .filter(~Fails.user_id.in_(hidden or {0})).all())
+    openers = Counter(cid for (uid, cid), first in opened.items() if uid not in hidden and _in(first, since, until))
+    fails = Counter(cid for (cid, d) in db.session.query(Fails.challenge_id, Fails.date)
+                    .filter(~Fails.user_id.in_(hidden or {0})).all() if _in(d, since, until))
     qtotal = Counter(cid for (cid,) in db.session.query(AtlasQuestion.challenge_id).all())
     ans_ok, ans_bad = Counter(), Counter()
-    for cid, ok in db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.solved_key.isnot(None)) \
+    for cid, ok, d in db.session.query(AtlasAnswer.challenge_id, AtlasAnswer.solved_key.isnot(None), AtlasAnswer.date) \
             .filter(~AtlasAnswer.user_id.in_(hidden or {0})).all():
-        (ans_ok if ok else ans_bad)[cid] += 1
+        if _in(d, since, until):
+            (ans_ok if ok else ans_bad)[cid] += 1
     per = defaultdict(list)
     recent, by_hour, by_day = [], Counter(), Counter()
-    day0 = (now - timedelta(days=29)).date()
+    days = _window(since, until, default=30)
     sq = Solves.query
     if since:
         sq = sq.filter(Solves.date >= since)
@@ -281,8 +312,7 @@ def solves(since=None, until=None, challenge=None):
         took = int((s.date - start).total_seconds()) if start and s.date >= start else None
         per[s.challenge_id].append((s.date, s.user_id, took))
         by_hour[s.date.hour] += 1
-        if s.date.date() >= day0:
-            by_day[s.date.date()] += 1
+        by_day[s.date.date()] += 1
         recent.append({"challenge": chals[s.challenge_id].name, "user": names.get(s.user_id), "user_id": s.user_id,
                        "date": _iso(s.date), "seconds": took})
     rows = []
@@ -305,18 +335,19 @@ def solves(since=None, until=None, challenge=None):
     if challenge:
         rows = [r for r in rows if challenge.lower() in r["name"].lower()]
     rows.sort(key=lambda r: (-r["solves"], r["name"].lower()))
-    since = now - timedelta(days=CAL_DAYS)
+    cal_days = _window(since, until, default=CAL_DAYS)
+    lo = datetime.combine(cal_days[0], datetime.min.time()) if cal_days else now
     flag_days = Counter(d.date() for (uid, d) in db.session.query(Solves.user_id, Solves.date)
-                        .filter(Solves.date >= since).all() if uid not in hidden)
+                        .filter(Solves.date >= lo).all() if uid not in hidden)
     answer_days = Counter(d.date() for (uid, d) in db.session.query(AtlasAnswer.user_id, AtlasAnswer.date)
-                          .filter(AtlasAnswer.date >= since, AtlasAnswer.solved_key.isnot(None)).all() if uid not in hidden)
+                          .filter(AtlasAnswer.date >= lo, AtlasAnswer.solved_key.isnot(None)).all() if uid not in hidden)
     return {
-        "calendar_flags": _day_list(flag_days),
-        "calendar_answers": _day_list(answer_days),
+        "window": _span(days), "calendar_window": _span(cal_days),
+        "calendar_flags": _day_list(flag_days, days=cal_days),
+        "calendar_answers": _day_list(answer_days, days=cal_days),
         "challenges": rows,
         "by_hour": [by_hour.get(h, 0) for h in range(24)],
-        "by_day": [{"day": (day0 + timedelta(days=i)).isoformat(), "n": by_day.get(day0 + timedelta(days=i), 0)}
-                   for i in range(30)],
+        "by_day": [{"day": d.isoformat(), "n": by_day.get(d, 0)} for d in days],
         "recent": list(reversed(recent))[:50],
         "total": sum(len(v) for v in per.values()),
     }
@@ -331,12 +362,12 @@ CAL_DAYS = 371   # 53 weeks, like a contribution calendar
 PRESENCE = ("login", "register", "visit")
 
 
-def _day_list(counts, extra=None):
-    today = utcnow().date()
-    day0 = today - timedelta(days=CAL_DAYS - 1)
+def _day_list(counts, extra=None, days=None):
+    if days is None:
+        today = utcnow().date()
+        days = [today - timedelta(days=CAL_DAYS - 1 - i) for i in range(CAL_DAYS)]
     out = []
-    for i in range(CAL_DAYS):
-        d = day0 + timedelta(days=i)
+    for d in days:
         row = {"day": d.isoformat(), "n": counts.get(d, 0)}
         if extra and d in extra:
             row["inferred"] = True
@@ -364,15 +395,16 @@ def _activity_days(user_id=None, since=None):
     return seen
 
 
-def calendar(user_id=None):
+def calendar(user_id=None, since=None, until=None):
     """Logins and visits per UTC day for the last 53 weeks (oldest first).
 
     A day counts every password login and registration, plus one "visit" for the first time a player used the
     site that day while still logged in from before (sessions last 7 days). Days before visits were recorded,
     or missed for any reason, still count once if the player did something that day (flag, answer, ...);
-    those are marked "inferred".
+    those are marked "inferred". With since / until the calendar covers that range instead.
     """
-    since = utcnow() - timedelta(days=CAL_DAYS)
+    days = _window(since, until, default=CAL_DAYS)
+    since = datetime.combine(days[0], datetime.min.time()) if days else utcnow()
     q = db.session.query(AtlasLogin.user_id, AtlasLogin.date).filter(AtlasLogin.kind.in_(PRESENCE), AtlasLogin.date >= since)
     if user_id is not None:
         q = q.filter(AtlasLogin.user_id == user_id)
@@ -386,7 +418,7 @@ def calendar(user_id=None):
             counts[day] += 1
             present.add((uid, day))
             inferred.add(day)
-    return _day_list(counts, inferred)
+    return _day_list(counts, inferred, days=days)
 
 
 def note_visit(user):
@@ -440,21 +472,25 @@ def logins(user_id=None, filters=None):
     base = AtlasLogin.query
     if user_id is not None:
         base = base.filter(AtlasLogin.user_id == user_id)
-    since = now - timedelta(days=CAL_DAYS)
+    lo, hi = f.get("since"), f.get("until")
+    ranged = bool(lo or hi)
+    since = lo or now - timedelta(days=CAL_DAYS)
     week = [[0] * 24 for _ in range(7)]
     for (d,) in db.session.query(AtlasLogin.date).filter(AtlasLogin.kind.in_(PRESENCE),
-                                                         AtlasLogin.date >= since,
+                                                         AtlasLogin.date >= since, *([AtlasLogin.date < hi] if hi else []),
                                                          *( [AtlasLogin.user_id == user_id] if user_id is not None else [])).all():
         week[d.weekday()][d.hour] += 1
+    fail_lo = lo or now - timedelta(days=30)
+    fail_rng = [AtlasLogin.kind == "failed", AtlasLogin.date >= fail_lo] + ([AtlasLogin.date < hi] if hi else [])
 
     def count(kind, days):
         return base.filter(AtlasLogin.kind == kind, AtlasLogin.date >= now - timedelta(days=days)).count()
 
     failed_ips = (db.session.query(AtlasLogin.ip, db.func.count(AtlasLogin.id))
-                  .filter(AtlasLogin.kind == "failed", AtlasLogin.date >= now - timedelta(days=30))
+                  .filter(*fail_rng)
                   .group_by(AtlasLogin.ip).order_by(db.func.count(AtlasLogin.id).desc()).limit(15).all())
     failed_names = (db.session.query(AtlasLogin.name, db.func.count(AtlasLogin.id))
-                    .filter(AtlasLogin.kind == "failed", AtlasLogin.date >= now - timedelta(days=30))
+                    .filter(*fail_rng)
                     .group_by(AtlasLogin.name).order_by(db.func.count(AtlasLogin.id).desc()).limit(15).all())
     first = db.session.query(db.func.min(AtlasLogin.date)).scalar()
     rq = base
@@ -469,7 +505,17 @@ def logins(user_id=None, filters=None):
     if f.get("kind") in ("login", "failed", "register", "visit"):
         rq = rq.filter(AtlasLogin.kind == f["kind"])
     recent = rq.order_by(AtlasLogin.date.desc()).limit(300).all()
+    in_range = None
+    if ranged:
+        rb = base.filter(*([AtlasLogin.date >= lo] if lo else []), *([AtlasLogin.date < hi] if hi else []))
+        in_range = {k: rb.filter(AtlasLogin.kind == k).count() for k in ("login", "failed", "register", "visit")}
+        in_range["users"] = rb.filter(AtlasLogin.kind.in_(PRESENCE), AtlasLogin.user_id.isnot(None)) \
+            .with_entities(db.func.count(db.distinct(AtlasLogin.user_id))).scalar() or 0
+    cal = calendar(user_id, lo, hi)
     return {
+        "range_totals": in_range,
+        "window": {"from": cal[0]["day"], "to": cal[-1]["day"], "days": len(cal)} if cal else None,
+        "failed_window": {"from": fail_lo.date().isoformat(), "to": ((hi - timedelta(days=1)).date() if hi else now.date()).isoformat()},
         "since": _iso(first),
         "totals": {
             "logins_24h": count("login", 1), "logins_7d": count("login", 7), "logins_30d": count("login", 30),
@@ -483,7 +529,7 @@ def logins(user_id=None, filters=None):
                         .filter(AtlasLogin.kind == "login", AtlasLogin.date >= now - timedelta(days=7),
                                 *([AtlasLogin.user_id == user_id] if user_id is not None else [])).scalar() or 0,
         },
-        "calendar": calendar(user_id),
+        "calendar": cal,
         "week_hours": week,
         "failed_ips": [{"ip": ip, "n": n, "country": (geo.lookup(ip) or {}).get("country")} for ip, n in failed_ips],
         "failed_names": [{"name": nm, "n": n} for nm, n in failed_names],
@@ -730,7 +776,10 @@ def overview(since=None, until=None):
             continue
         c = cats.setdefault(p["category"], {"name": p["category"], "challenges": 0, "points": 0, "solves": 0})
         c["challenges"] += 1; c["points"] += p["value"]; c["solves"] += p["solves"]
-    ranking = insights.rankings("players")
+    if since or until:
+        ranking = _ranking_in(since, until, hidden, users)
+    else:
+        ranking = insights.rankings("players")
     scores = [r["points"] for r in ranking]
     bins = []
     if scores:
@@ -743,7 +792,9 @@ def overview(since=None, until=None):
     return {
         "totals": {
             "users": len(users), "teams": Teams.query.count() if teams_mode() else None,
-            "ips": db.session.query(db.func.count(db.distinct(Tracking.ip))).filter(Tracking.type.is_(None)).scalar() or 0,
+            "ips": rng(db.session.query(db.func.count(db.distinct(Tracking.ip))).filter(Tracking.type.is_(None)), Tracking.date).scalar() or 0,
+            "active_users": len({uid for (uid,) in rng(db.session.query(Tracking.user_id).filter(Tracking.type.is_(None)), Tracking.date).distinct().all()
+                                 if uid not in hidden}) if (since or until) else None,
             "challenges": len(visible), "hidden_challenges": len(chals) - len(visible),
             "points": sum(p["value"] for p in per if p["state"] == "visible"),
             "solves": total_solves, "wrong": total_fails,
@@ -756,7 +807,31 @@ def overview(since=None, until=None):
         "categories": sorted(cats.values(), key=lambda c: (-c["points"], c["name"].lower())),
         "score_bins": bins,
         "top": ranking[:20],
+        "window": _span(_window(since, until)) if (since or until) else None,
     }
+
+
+def _ranking_in(since, until, hidden, users):
+    """Users ranked by the points they earned between since and until (final flags + question awards)."""
+    from CTFd.models import Awards
+    names = {u.id: u.name for u in users if u.id not in hidden}
+    value = dict(db.session.query(Challenges.id, Challenges.value).all())
+    pts, solved, questions = Counter(), Counter(), Counter()
+    for uid, cid, d in db.session.query(Solves.user_id, Solves.challenge_id, Solves.date).all():
+        if uid in names and _in(d, since, until):
+            pts[uid] += int(value.get(cid) or 0); solved[uid] += 1
+    for uid, v, d in db.session.query(Awards.user_id, Awards.value, Awards.date).all():
+        if uid in names and _in(d, since, until):
+            pts[uid] += int(v or 0)
+    for uid, d in db.session.query(AtlasAnswer.user_id, AtlasAnswer.date).filter(AtlasAnswer.solved_key.isnot(None)).all():
+        if uid in names and _in(d, since, until):
+            questions[uid] += 1
+    ids = set(pts) | set(questions)
+    rows = sorted(({"id": uid, "name": names[uid], "points": pts.get(uid, 0), "solved": solved.get(uid, 0),
+                    "questions": questions.get(uid, 0)} for uid in ids), key=lambda r: (-r["points"], r["name"].lower()))
+    for n, r in enumerate(rows, start=1):
+        r["rank"] = n
+    return rows
 
 
 

@@ -17,7 +17,9 @@
 				<label><span>IP address</span><input class="form-control form-control-sm" name="ip" placeholder="e.g. 102.89."></label>
 				<label><span>Level</span><select class="form-control form-control-sm" name="level"><option value="">All</option><option value="warning">Warnings and errors</option><option value="error">Errors</option></select></label>
 				<label class="ls-grow"><span>Search</span><input class="form-control form-control-sm" name="q" placeholder="any text: message, what was typed, browser, ..."></label>
+				<button type="button" class="btn btn-sm btn-primary ls-go" id="ls-go" title="Search now (or press Enter). Results also update as you type."><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" style="vertical-align:-2px"><path fill="currentColor" d="M9.5 3a6.5 6.5 0 0 1 5.2 10.4l5.4 5.4-1.4 1.4-5.4-5.4A6.5 6.5 0 1 1 9.5 3m0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9"/></svg> Search</button>
 				<button type="button" class="btn btn-sm btn-outline-secondary" id="ls-clear">Clear</button>
+				<small class="text-muted ls-hint">Updates as you type. Enter or Search runs it at once.</small>
 			</form>
 			<div class="ls-sources" id="ls-sources">
 				<span class="text-muted small mr-1">Show:</span>
@@ -47,6 +49,7 @@
 </div>
 <style>
 	.ls-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
+	.ls-hint { flex-basis: 100%; margin-top: -.2rem; }
 	.ls-filters label { display: flex; flex-direction: column; margin: 0; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; }
 	.ls-filters label input, .ls-filters label select { min-width: 9.5rem; font-weight: 400; text-transform: none; letter-spacing: 0; }
 	.ls-grow { flex: 1; } .ls-grow input { min-width: 16rem; }
@@ -145,6 +148,9 @@
 		if (e.target.type === "date" || e.target.tagName === "SELECT") return;
 		clearTimeout(t); t = setTimeout(function () { load(true); }, 350);
 	});
+	function goNow() { clearTimeout(t); load(true); }
+	document.getElementById("ls-go").onclick = goNow;
+	document.getElementById("ls-form").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); goNow(); } });
 	document.getElementById("ls-form").addEventListener("change", function (e) { if (e.target.type === "date" || e.target.tagName === "SELECT") load(true); });
 	document.getElementById("ls-sources").addEventListener("change", function () { load(true); });
 	document.getElementById("ls-all").onclick = function (e) { e.preventDefault(); document.querySelectorAll("#ls-sources input").forEach(function (i) { i.checked = true; }); load(true); };
