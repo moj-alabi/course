@@ -44,7 +44,7 @@
 
         {% if authed() %}
             <a class="button textButton alternate" href="{{ url_for('challenges.listing') }}">
-                <iconify-icon icon="fluent:music-note-2-24-filled"></iconify-icon>
+                <iconify-icon icon="mdi:flag-variant"></iconify-icon>
                 <span>{% trans %}Challenges{% endtrans %}</span>
             </a>
             <a class="button textButton alternate buttonNotification" id="mainMenuTitleBtn" href="{{ url_for('views.notifications') }}">

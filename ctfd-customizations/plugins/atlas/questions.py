@@ -15,7 +15,7 @@ from CTFd.models import Awards, db
 from CTFd.utils.user import get_ip
 
 from . import events
-from .models import AtlasAnswer, AtlasQuestion, utcnow
+from .models import AtlasAnswer, AtlasHintLink, AtlasQuestion, utcnow
 
 KINDS = ("choice", "multi", "text")
 KIND_LABELS = {"choice": "Multiple choice", "multi": "Tick all that apply", "text": "Answer / flag"}
@@ -99,6 +99,72 @@ def points_for(challenge):
     return {"flag": flag, "questions": q, "total": flag + q}
 
 
+# --------------------------------------------------------------------------
+# Hints that belong to a question
+# --------------------------------------------------------------------------
+def challenge_hints(challenge_id):
+    """The challenge's CTFd hints in the order CTFd numbers them (Hint 1, Hint 2, ...)."""
+    from CTFd.models import Hints
+    return Hints.query.filter_by(challenge_id=challenge_id).order_by(Hints.id).all()
+
+
+def hint_links(challenge_id):
+    """{hint_id: question_id} for this challenge."""
+    ids = [h.id for h in challenge_hints(challenge_id)]
+    if not ids:
+        return {}
+    return {l.hint_id: l.question_id for l in AtlasHintLink.query.filter(AtlasHintLink.hint_id.in_(ids))}
+
+
+def check_hint_ids(challenge_id, hint_ids):
+    valid = {h.id for h in challenge_hints(challenge_id)}
+    try:
+        wanted = {int(h) for h in (hint_ids or [])}
+    except (TypeError, ValueError):
+        raise QuestionError("Hints must be hint IDs.")
+    if not wanted <= valid:
+        raise QuestionError("A chosen hint does not belong to this challenge.")
+    return wanted
+
+
+def set_hints(q, hint_ids):
+    """Attach exactly these hints (of the same challenge) to question q."""
+    wanted = check_hint_ids(q.challenge_id, hint_ids)
+    AtlasHintLink.query.filter(AtlasHintLink.question_id == q.id,
+                               ~AtlasHintLink.hint_id.in_(wanted or {0})).delete(synchronize_session=False)
+    for hid in wanted:
+        link = AtlasHintLink.query.get(hid)
+        if link is None:
+            db.session.add(AtlasHintLink(hint_id=hid, question_id=q.id))
+        else:
+            link.question_id = q.id          # a hint belongs to one question at most
+    db.session.commit()
+
+
+def hints_for_player(challenge_id, user):
+    """Per question (and None = general) the hints, numbered like CTFd, with unlock state."""
+    from CTFd.models import Unlocks
+    from CTFd.utils import get_config
+    from CTFd.utils.modes import TEAMS_MODE
+    hints = challenge_hints(challenge_id)
+    links = hint_links(challenge_id)
+    unlocked = set()
+    if user is not None and hints:
+        q = Unlocks.query.filter(Unlocks.type == "hints", Unlocks.target.in_([h.id for h in hints]))
+        if get_config("user_mode") == TEAMS_MODE and user.team_id:
+            q = q.filter(Unlocks.team_id == user.team_id)
+        else:
+            q = q.filter(Unlocks.user_id == user.id)
+        unlocked = {u.target for u in q.all()}
+    out = {}
+    for n, h in enumerate(hints, start=1):
+        out.setdefault(links.get(h.id), []).append({
+            "id": h.id, "number": n, "cost": h.cost or 0,
+            "available": (h.cost or 0) == 0 or h.id in unlocked,
+        })
+    return out
+
+
 def for_challenge(challenge_id):
     return (AtlasQuestion.query.filter_by(challenge_id=challenge_id)
             .order_by(AtlasQuestion.position, AtlasQuestion.id).all())
@@ -111,8 +177,9 @@ def _solved_ids(challenge_id, account_id):
     return {r.question_id for r in rows}
 
 
-def student_view(challenge_id, account_id):
+def student_view(challenge_id, account_id, user=None):
     """What a student may see: never the answers."""
+    hints = hints_for_player(challenge_id, user)
     solved = _solved_ids(challenge_id, account_id)
     tries = dict(db.session.query(AtlasAnswer.question_id, db.func.count(AtlasAnswer.id))
                  .filter_by(challenge_id=challenge_id, account_id=account_id)
@@ -123,6 +190,7 @@ def student_view(challenge_id, account_id):
             "id": q.id, "number": n, "kind": q.kind, "kind_label": KIND_LABELS[q.kind],
             "prompt": q.prompt, "options": json.loads(q.options) if q.options else [],
             "points": q.points, "solved": q.id in solved, "attempts": tries.get(q.id, 0),
+            "hints": hints.get(q.id, []),
         })
     return out
 
@@ -140,6 +208,7 @@ def admin_view(q):
         data["accepted"] = ans
     data["solved_by"] = AtlasAnswer.query.filter(
         AtlasAnswer.question_id == q.id, AtlasAnswer.solved_key.isnot(None)).count()
+    data["hint_ids"] = [l.hint_id for l in AtlasHintLink.query.filter_by(question_id=q.id)]
     return data
 
 
@@ -226,6 +295,7 @@ def delete_question(q):
     if award_ids:
         Awards.query.filter(Awards.id.in_(award_ids)).delete(synchronize_session=False)
     AtlasAnswer.query.filter_by(question_id=q.id).delete(synchronize_session=False)
+    AtlasHintLink.query.filter_by(question_id=q.id).delete(synchronize_session=False)
     db.session.delete(q)
     db.session.commit()
     _clear_standings()

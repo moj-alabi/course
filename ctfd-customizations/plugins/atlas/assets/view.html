@@ -99,16 +99,20 @@
   <span class="lf-progress-text" x-text="me.earned + ' / ' + total + ' pts (' + pct + '%)'"></span>
   <small class="pve-muted" x-show="questions > 0" x-text="me.answered + '/' + questions + ' questions · flag ' + (me.flag ? '✓' : '—')"></small>
 </div>
-{% if hints %}
+{% set lf_linked = atlas_hint_links(challenge.id) if atlas_hint_links is defined else [] %}
+{% set lf_general = (hints or []) | rejectattr("id", "in", lf_linked) | list %}
+{% if lf_general %}
 <div class="lf-hints">
-  <span class="lf-hints-label">Hints</span>
+  <span class="lf-hints-label">{{ 'General hints' if lf_linked else 'Hints' }}</span>
   {% for hint in hints %}
+  {% if hint.id not in lf_linked %}
   {% if hint.content %}
   <button type="button" class="pve-btn" @click="showHint({{ hint.id }}, false)">{{ gettext('View hint %(id)s', id=loop.index) }}</button>
   {% elif hint.cost == 0 %}
   <button type="button" class="pve-btn" @click="showHint({{ hint.id }}, true)">{{ gettext('View hint %(id)s', id=loop.index) }}</button>
   {% else %}
   <button type="button" class="pve-btn" @click="showHint({{ hint.id }}, true)" title="Costs {{ hint.cost }} points from your total">{{ gettext('Unlock hint %(id)s for %(points)s points', id=loop.index, points=hint.cost) }}</button>
+  {% endif %}
   {% endif %}
   {% endfor %}
 </div>
@@ -133,6 +137,15 @@
         <span class="lf-q-ok" x-show="q.solved">&#10003; Solved</span>
       </div>
       <div class="lf-q-prompt" x-text="q.prompt"></div>
+      <div class="lf-q-hints" x-show="q.hints && q.hints.length">
+        <template x-for="h in q.hints" :key="h.id">
+          <button type="button" class="pve-btn lf-hint-btn" @click="showHint(h.id, !h.available); refreshHints()"
+                  :title="h.available ? 'Show this hint' : 'Costs ' + h.cost + ' points from your total'">
+            <iconify-icon icon="mdi:lightbulb-on-outline" aria-hidden="true"></iconify-icon>
+            <span x-text="h.available ? 'Hint ' + h.number : 'Hint ' + h.number + ' (-' + h.cost + ' pts)'"></span>
+          </button>
+        </template>
+      </div>
 
       <div class="lf-q-body" :class="{ 'is-text': q.kind === 'text' }">
         <div class="lf-q-answer">
@@ -223,6 +236,8 @@
   .lf-opts{display:flex;flex-direction:column;gap:.35rem;margin-bottom:.45rem}
   .lf-opt{display:flex;gap:.55rem;align-items:center;cursor:pointer;margin:0;font-size:1.05rem}
   .lf-opt input{width:1.05rem;height:1.05rem;margin:0}
+  .lf-q-hints{display:flex;gap:.4rem;flex-wrap:wrap;margin:-.15rem 0 .5rem}
+  .lf-hint-btn{gap:.3rem;height:1.7rem;font-size:.8rem;color:#8a5a00;border-color:rgba(178,106,0,.45);background:#fffaf0}
   .lf-q-body{display:flex;gap:.75rem;align-items:flex-end}
   .lf-q-answer{flex:1 1 auto;min-width:0}
   .lf-q-answer .lf-opts{margin-bottom:0}

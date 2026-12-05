@@ -588,7 +588,7 @@ def student_questions(challenge_id):
     chal, err = _challenge_for(user, challenge_id)
     if err:
         return err
-    items = qmod.student_view(chal.id, user.account_id)
+    items = qmod.student_view(chal.id, user.account_id, user)
     return _ok(questions=items, earned=sum(q["points"] for q in items if q["solved"]),
                available=sum(q["points"] for q in items))
 
@@ -667,7 +667,9 @@ def student_answer(question_id):
 @admins_only
 def admin_questions(challenge_id):
     ProxmoxChallenge.query.get_or_404(challenge_id)
-    return _ok(questions=[qmod.admin_view(q) for q in qmod.for_challenge(challenge_id)])
+    hints = [{"id": h.id, "number": n, "cost": h.cost or 0, "preview": (h.content or "")[:80]}
+             for n, h in enumerate(qmod.challenge_hints(challenge_id), start=1)]
+    return _ok(questions=[qmod.admin_view(q) for q in qmod.for_challenge(challenge_id)], hints=hints)
 
 
 @bp.route("/admin/questions/<int:challenge_id>", methods=["POST"])
@@ -676,12 +678,19 @@ def admin_question_create(challenge_id):
     chal = ProxmoxChallenge.query.get_or_404(challenge_id)
     try:
         values = qmod.clean(request.get_json(silent=True) or {})
+        qmod.check_hint_ids(chal.id, (request.get_json(silent=True) or {}).get("hint_ids"))
     except qmod.QuestionError as exc:
         return _error(str(exc), 400)
     last = db.session.query(db.func.max(AtlasQuestion.position)).filter_by(challenge_id=chal.id).scalar()
     q = AtlasQuestion(challenge_id=chal.id, position=(last or 0) + 1, **values)
     db.session.add(q)
     db.session.commit()
+    data = request.get_json(silent=True) or {}
+    if "hint_ids" in data:
+        try:
+            qmod.set_hints(q, data["hint_ids"])
+        except qmod.QuestionError as exc:
+            return _error(str(exc), 400)
     events.record("question_added", "Question added: %s" % q.prompt[:100], challenge=chal)
     return _ok(question=qmod.admin_view(q))
 
@@ -692,11 +701,18 @@ def admin_question_update(question_id):
     q = AtlasQuestion.query.get_or_404(question_id)
     try:
         values = qmod.clean(request.get_json(silent=True) or {})
+        qmod.check_hint_ids(q.challenge_id, (request.get_json(silent=True) or {}).get("hint_ids"))
     except qmod.QuestionError as exc:
         return _error(str(exc), 400)
     for k, v in values.items():
         setattr(q, k, v)
     db.session.commit()
+    data = request.get_json(silent=True) or {}
+    if "hint_ids" in data:
+        try:
+            qmod.set_hints(q, data["hint_ids"])
+        except qmod.QuestionError as exc:
+            return _error(str(exc), 400)
     events.record("question_edited", "Question edited: %s" % q.prompt[:100],
                   challenge=ProxmoxChallenge.query.get(q.challenge_id))
     return _ok(question=qmod.admin_view(q))
@@ -748,6 +764,7 @@ def _show_total_points(state):
     app = state.app
     path_re = re.compile(r"^/api/v1/challenges(/\d+)?/?$")
     app.jinja_env.globals["atlas_points"] = lambda challenge: qmod.points_for(challenge)
+    app.jinja_env.globals["atlas_hint_links"] = lambda challenge_id: set(qmod.hint_links(challenge_id))
 
     @app.after_request
     def _add_question_points(response):
@@ -784,6 +801,47 @@ def _show_total_points(state):
                     }
             response.set_data(json.dumps(payload))
         except Exception:  # noqa: BLE001 - never break the challenge API
+            pass
+        return response
+
+
+@bp.record_once
+def _label_scoreboard_timeline(state):
+    """Name each point on the scoreboard's Top 10 graph (final flag, question, hint)."""
+    import json
+    import re
+    from CTFd.models import Awards, Challenges
+    from CTFd.utils.dates import isoformat
+    app = state.app
+    path_re = re.compile(r"^/api/v1/scoreboard/top/\d+/?$")
+
+    @app.after_request
+    def _add_labels(response):
+        try:
+            if (request.method != "GET" or response.status_code != 200 or not response.is_json
+                    or not path_re.match(request.path)):
+                return response
+            payload = response.get_json(silent=True) or {}
+            data = payload.get("data") or {}
+            entries = [e for acc in data.values() if isinstance(acc, dict) for e in acc.get("solves", [])]
+            if not entries:
+                return response
+            cids = {e["challenge_id"] for e in entries if e.get("challenge_id")}
+            names = dict(db.session.query(Challenges.id, Challenges.name).filter(Challenges.id.in_(cids or {0})).all())
+            uids = {e["user_id"] for e in entries if not e.get("challenge_id") and e.get("user_id")}
+            tids = {e["team_id"] for e in entries if not e.get("challenge_id") and e.get("team_id")}
+            awards = {}
+            if uids or tids:
+                q = Awards.query.filter(db.or_(Awards.user_id.in_(uids or {0}), Awards.team_id.in_(tids or {0})))
+                for a in q.all():
+                    awards[(a.user_id, a.team_id, a.value, isoformat(a.date))] = a.name
+            for e in entries:
+                if e.get("challenge_id"):
+                    e["label"] = names.get(e["challenge_id"], "")
+                else:
+                    e["label"] = awards.get((e.get("user_id"), e.get("team_id"), e.get("value"), e.get("date")), "")
+            response.set_data(json.dumps(payload))
+        except Exception:  # noqa: BLE001 - never break the scoreboard
             pass
         return response
 

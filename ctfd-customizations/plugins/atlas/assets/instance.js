@@ -214,6 +214,20 @@
           self.earned = r.earned; self.available = r.available;
         });
       },
+      // After a hint is opened or unlocked, refresh only the hint buttons (answers being typed stay).
+      refreshHints: function () {
+        var self = this;
+        [1200, 4000].forEach(function (ms) {
+          setTimeout(function () {
+            api("GET", "questions/" + self.cid).then(function (r) {
+              if (!r.success) return;
+              var byId = {};
+              r.questions.forEach(function (x) { byId[x.id] = x.hints || []; });
+              self.questions.forEach(function (q) { if (byId[q.id]) q.hints = byId[q.id]; });
+            });
+          }, ms);
+        });
+      },
       submit: function (q, el) {
         var card = el && el.closest ? el.closest(".lf-q") : null;
         var self = this, answer;

@@ -1,5 +1,5 @@
 {% extends "framed.html" %}
-{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list %}
+{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list, timeline_key %}
 {% from "macros/rank.html" import get_rank %}
 {% from "macros/input.html" import wtf_input_field, wtf_dropdown_field %}
 {% from "macros/forms.html" import render_extra_fields %}
@@ -209,6 +209,7 @@
 </div>
 <div class="tabPane" id="tabTimeline">
   <div class="frameContentWrapper pveStackedOnly"><h3 class="sectionTitle">{% trans %}Timeline{% endtrans %}</h3></div>
+  {{ timeline_key() }}
   <div class="chartContainer pveTimeline">
   {% if solves %}
     <div id="score-graph" x-ref="scoregraph" style="width: 100%; height: 100%;">

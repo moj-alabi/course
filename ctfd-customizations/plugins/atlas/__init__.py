@@ -138,7 +138,7 @@ class ProxmoxChallengeType(BaseChallenge):
 
 # Earlier names of this plugin: "proxmox_instances" (deployed), then "labforge" (dev only).
 OLD_NAMES = ("proxmox", "labforge")
-TABLES = ("challenge", "instances", "events", "questions", "answers")
+TABLES = ("challenge", "instances", "events", "questions", "answers")  # (hint_links is new in ATLAS)
 RENAMED_TABLES = tuple(("%s_%s" % (old, t), "atlas_%s" % t) for old in OLD_NAMES for t in TABLES)
 
 

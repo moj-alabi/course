@@ -1,4 +1,5 @@
 {% extends "tabbed.html" %}
+{% from "macros/profile_extras.html" import timeline_key %}
 {% from "macros/rank.html" import get_rank_int %}
 
 {% block title %}Ranking{% endblock %}
@@ -59,6 +60,7 @@
   </div>
 </div>
 <div class="hidden tabPane" id="tabTimeline">
+  {{ timeline_key() }}
   <div class="chartContainer">
     <div id="score-graph" style="width: 100%; height: 100%;" x-data="ScoreboardDetail" x-ref="scoregraph">
       Loading...

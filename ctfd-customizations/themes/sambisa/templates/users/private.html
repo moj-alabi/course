@@ -1,5 +1,5 @@
 {% extends "framed.html" %}
-{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list %}
+{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list, timeline_key %}
 {% from "macros/rank.html" import get_rank %}
 
 {% block title %}Users{% endblock %}
@@ -92,7 +92,7 @@
     </div>
     #}
 
-    <h3 class="sectionTitle">{% trans %}Solves{% endtrans %}</h3>
+    <h3 class="sectionTitle">{% trans %}Activity: final flags, questions and hints{% endtrans %}</h3>
     {{ activity_list(solves, awards) }}
 
   </div>
@@ -195,6 +195,7 @@
 </div>
 <div class="tabPane" id="tabTimeline">
   <div class="frameContentWrapper pveStackedOnly"><h3 class="sectionTitle">{% trans %}Timeline{% endtrans %}</h3></div>
+  {{ timeline_key() }}
   <div class="chartContainer pveTimeline">
   {% if solves %}
     <div id="score-graph" x-ref="scoregraph" style="width: 100%; height: 100%;">

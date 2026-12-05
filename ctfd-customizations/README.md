@@ -217,9 +217,13 @@ normal flag box. Right answers are never sent to the browser. Every answer, righ
 * The profile **Solves** list shows each question's points and each hint deduction with the time.
 * Hidden or banned accounts are left out of what players see (admins see everyone).
 ### Hints
-Hints are CTFd's normal hints (add them on the challenge). Unlocking a hint with a cost deducts those points
-from the student's (or team's) total. ATLAS records each unlock in the event log ("Hint 2 unlocked (-5 points)")
-and names the deduction `Hint <n> · <challenge>`, so students see it in their Solves list.
+Hints are CTFd's normal hints: add them in the challenge's **Hints** tab. Unlocking a hint with a cost deducts
+those points from the student's (or team's) total; ATLAS logs each unlock ("Hint 2 unlocked (-5 points)") and
+names the deduction `Hint <n> · <challenge>`.
+* **Hints on a question:** in the question editor, tick the hints that belong to that question under
+  **Hints shown with this question**. They then appear as a small hint button inside that question
+  ("Hint 2 (-5 pts)"). A hint belongs to at most one question; ticking it on another question moves it.
+* Hints not attached to a question stay in the challenge header as **General hints**.
 ### Upgrading from an older version
 The plugin used to be called `proxmox_instances` (and briefly `labforge`). On first start, ATLAS renames the
 old tables and turns existing "proxmox" challenges into "atlas" challenges, keeping machines, questions,
@@ -352,6 +356,17 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
    category tabs and the challenge list, giving the challenge pane the whole width. The browser remembers the choice.
 17. **Solves list includes question points and hint deductions** (profiles, all four pages). They are listed in time
    order with the solves: `+10 P` for a question, `-5 P` in red for a hint.
+19. **Clearer score timelines.** On profiles and in the scoreboard panel every point on the line is labelled
+   (`Q1 +10`, `Hint -5`, `Flag +100`) and coloured: green = final flag (challenge solved), blue = question,
+   red = hint, purple = other award. A key sits above each timeline, and pointing at a dot names the challenge or
+   question. The scoreboard's Top 10 graph uses the same colours and tooltips. The profile list is now called
+   **Activity** and tags each row (FINAL FLAG, QUESTION, HINT).
+20. **Home page.** `/` now uses the theme's title screen (it showed the plain framed "Info" page before) with the
+   moving stripes background, like play.sheflabs.com. After "Click to start", the home screen shows the logo
+   and countdown beside an autoplaying, muted, looping showcase video (`static/media/preview.mp4`, the Shef Labs
+   overview). To use another video, upload it in Admin > Config > Files and set the theme setting
+   `"home_video": "/files/<path>/your.mp4"`; `"home_video": "none"` hides it. Also fixed: the countdown crashed
+   when no start time is set, and the Challenges icon is a flag instead of a music note.
 18. **English only.** The theme's Japanese text (an alternative "song selection" mode with Japanese labels,
    Japanese song lyrics shown as tooltips on the home page, and Japanese subtitles on the list-style picker)
    is replaced or switched off. The hidden key sequence that turned that mode on, and its download of song

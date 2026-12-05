@@ -152,3 +152,11 @@ class AtlasAnswer(db.Model):
     # "<question>:<account>" on the one correct answer that earned the points, NULL otherwise.
     # Unique, so the points can never be given twice, even for simultaneous submissions.
     solved_key = db.Column(db.String(64), unique=True, nullable=True)
+
+
+class AtlasHintLink(db.Model):
+    """Shows a CTFd hint inside one question instead of in the challenge header."""
+    __tablename__ = "atlas_hint_links"
+    hint_id = db.Column(db.Integer, db.ForeignKey("hints.id", ondelete="CASCADE"), primary_key=True)
+    question_id = db.Column(db.Integer, db.ForeignKey("atlas_questions.id", ondelete="CASCADE"),
+                            nullable=False, index=True)

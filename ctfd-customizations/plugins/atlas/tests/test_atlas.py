@@ -1238,3 +1238,44 @@ def test_question_progress_is_tracked_per_player(app):
         # hidden accounts are left out for players
         Users.query.filter_by(name="alice").first().hidden = True; db.session.commit()
         assert {x["name"] for x in bob.get("/plugins/atlas/api/progress/%d" % cid).get_json()["rows"]} == {"bob"}
+
+
+def test_hints_can_belong_to_a_question(app):
+    from CTFd.models import Hints
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        cid, ids = _setup_questions(app)
+        h1 = Hints(challenge_id=cid, content="general", cost=0); h2 = Hints(challenge_id=cid, content="look at /var/www", cost=5)
+        db.session.add_all([h1, h2]); db.session.commit()
+        h1id, h2id = h1.id, h2.id
+        other = make_challenge(name="Other")
+        h3 = Hints(challenge_id=other, content="x", cost=1); db.session.add(h3); db.session.commit(); h3id = h3.id
+        adm = login_as_user(app, name="admin", password="password")
+
+        def admin_api(_app, method, path, body=None):
+            fn = getattr(adm, method)
+            return fn("/plugins/atlas/admin/" + path, **({"json": body if body is not None else {}} if method != "get" else {}))
+        # a hint from another challenge is refused, and nothing is changed
+        assert admin_api(app, "post", "questions/q/%d" % ids[1], dict(Q_TEXT, hint_ids=[h3id])).status_code == 400
+        assert admin_api(app, "post", "questions/q/%d" % ids[1], dict(Q_TEXT, hint_ids=[h2id])).status_code == 200
+        data = admin_api(app, "get", "questions/%d" % cid).get_json()
+        assert [h["number"] for h in data["hints"]] == [1, 2]
+        assert data["questions"][1]["hint_ids"] == [h2id] and data["questions"][0]["hint_ids"] == []
+        register_user(app)
+        c = login_as_user(app)
+        qs = c.get("/plugins/atlas/api/questions/%d" % cid).get_json()["questions"]
+        assert qs[1]["hints"] == [{"id": h2id, "number": 2, "cost": 5, "available": False}] and qs[0]["hints"] == []
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        assert "showHint(%d" % h1id in view and "showHint(%d," % h2id not in view.split('class="lf-desc"')[0]
+        from CTFd.models import Users
+        db.session.add(Awards(user_id=Users.query.filter_by(name="user").first().id, name="seed", value=50)); db.session.commit()
+        assert c.post("/api/v1/unlocks", json={"target": h2id, "type": "hints"}).status_code == 200
+        qs = c.get("/plugins/atlas/api/questions/%d" % cid).get_json()["questions"]
+        assert qs[1]["hints"][0]["available"] is True
+        # moving the hint to another question, then deleting that question, frees it again
+        assert admin_api(app, "post", "questions/q/%d" % ids[0], dict(Q_CHOICE, hint_ids=[h2id])).status_code == 200
+        data = admin_api(app, "get", "questions/%d" % cid).get_json()["questions"]
+        assert data[0]["hint_ids"] == [h2id] and data[1]["hint_ids"] == []
+        admin_api(app, "post", "questions/q/%d/delete" % ids[0])
+        assert all(q["hint_ids"] == [] for q in admin_api(app, "get", "questions/%d" % cid).get_json()["questions"])

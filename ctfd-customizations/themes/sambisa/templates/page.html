@@ -1,4 +1,5 @@
-{% extends "framed.html" %}
+{# The home page ("index" page, served at /) uses the title-screen layout; other pages are framed. #}
+{% extends "index.html" if request.path in ("/", "/index") else "framed.html" %}
 
 {% block title %}Info{% endblock %}
 {% block subtitle %}{{ gettext('Privacy Policy') if request.path == '/privacy' else gettext('Terms of Service') if request.path == '/tos' else gettext('Rules') if request.path == '/rules' else title }}{% endblock %}

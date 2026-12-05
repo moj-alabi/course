@@ -62,7 +62,7 @@ CTFd.plugin.run(function () {
       body: body ? JSON.stringify(body) : undefined }).then(function (r) { return r.json(); });
   }
   function load() {
-    call("GET", BASE + cid).then(function (d) { QS = d.questions || []; render(); });
+    call("GET", BASE + cid).then(function (d) { QS = d.questions || []; HINTS = d.hints || []; render(); });
   }
   function render() {
     if (!QS.length) { list.innerHTML = '<p class="text-muted mb-0">No questions yet. Students only see the flag box.</p>'; return; }
@@ -77,7 +77,8 @@ CTFd.plugin.run(function () {
         '<button type="button" class="btn btn-sm btn-outline-secondary" data-down="' + i + '"' + (i === QS.length - 1 ? " disabled" : "") + ' title="Move down">&darr;</button> ' +
         '<button type="button" class="btn btn-sm btn-outline-primary" data-edit="' + i + '">Edit</button> ' +
         '<button type="button" class="btn btn-sm btn-outline-danger" data-del="' + i + '">Delete</button></span></div>' +
-        '<div class="mt-1" style="white-space:pre-wrap">' + esc(q.prompt) + '</div><small class="text-muted">' + detail + '</small></div>';
+        '<div class="mt-1" style="white-space:pre-wrap">' + esc(q.prompt) + '</div><small class="text-muted">' + detail + '</small>' +
+        ((q.hint_ids || []).length ? '<div><small class="text-muted">Hints: ' + HINTS.filter(function (h) { return q.hint_ids.indexOf(h.id) >= 0; }).map(function (h) { return "Hint " + h.number + (h.cost ? " (-" + h.cost + ")" : ""); }).join(", ") + '</small></div>' : '') + '</div>';
     }).join("");
   }
   function optRow(text, checked) {
@@ -104,6 +105,20 @@ CTFd.plugin.run(function () {
     if (!rows.length) rows = [["", false], ["", false], ["", false], ["", false]];
     rows.forEach(function (r) { opts.appendChild(optRow(r[0], r[1])); });
   }
+  var HINTS = [];
+  function renderHintPicker(q) {
+    var box = document.getElementById("lf-hints");
+    if (!HINTS.length) { box.innerHTML = '<small class="text-muted">This challenge has no hints yet.</small>'; return; }
+    var owner = {};
+    QS.forEach(function (x, i) { (x.hint_ids || []).forEach(function (h) { owner[h] = { id: x.id, n: i + 1 }; }); });
+    box.innerHTML = HINTS.map(function (h) {
+      var o = owner[h.id], mine = q && o && o.id === q.id;
+      return '<div class="form-check"><input class="form-check-input lf-hint-pick" type="checkbox" form="lf-noform" id="lf-h' + h.id + '" value="' + h.id + '"' + (mine ? " checked" : "") + '>' +
+        '<label class="form-check-label" for="lf-h' + h.id + '">Hint ' + h.number + (h.cost ? ' (costs ' + h.cost + ')' : ' (free)') +
+        (h.preview ? ' <small class="text-muted">' + esc(h.preview) + '</small>' : '') +
+        (o && !mine ? ' <span class="badge badge-warning">now in Q' + o.n + '; ticking moves it here</span>' : '') + '</label></div>';
+    }).join("");
+  }
   function open(q) {
     editing = q || null;
     document.getElementById("lf-err").textContent = "";
@@ -114,6 +129,7 @@ CTFd.plugin.run(function () {
     document.getElementById("lf-case").checked = !!(q && q.case_sensitive);
     var opts = document.getElementById("lf-opts"); opts.innerHTML = "";
     (q && q.options && q.options.length ? q.options : []).forEach(function (o, j) { opts.appendChild(optRow(o, q.correct.indexOf(j) >= 0)); });
+    renderHintPicker(q);
     showKind();
     form.style.display = ""; document.getElementById("lf-prompt").focus();
   }
@@ -135,6 +151,7 @@ CTFd.plugin.run(function () {
       body.options = rows.map(function (r) { return r.querySelector('input[type="text"]').value; });
       body.correct = rows.map(function (r, j) { return r.querySelector('input[name="lf-right"]').checked ? j : -1; }).filter(function (j) { return j >= 0; });
     }
+    body.hint_ids = Array.prototype.map.call(document.querySelectorAll("#lf-hints .lf-hint-pick:checked"), function (c) { return +c.value; });
     var url = editing ? "/plugins/atlas/admin/questions/q/" + editing.id : BASE + cid;
     call("POST", url, body).then(function (r) {
       if (!r.success) { document.getElementById("lf-err").textContent = r.error || "Could not save."; return; }
