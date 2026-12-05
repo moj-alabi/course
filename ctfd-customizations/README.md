@@ -66,20 +66,26 @@ Everything below is run on a Proxmox node as root. Replace the names to suit you
 pveum pool add ctf-students --comment "CTFd student machines"
 
 # Starting-point role. Check it against your Proxmox version (see 2.3).
-pveum role add CTFdStudents --privs "VM.Allocate VM.Clone VM.Audit VM.PowerMgmt VM.Config.Disk VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Options VM.Config.HWType VM.Config.Cloudinit Datastore.AllocateSpace Datastore.Audit Pool.Audit SDN.Use"
-pveum role add CTFdTemplates --privs "VM.Audit VM.Clone"
+# Proxmox VE 9: VM.GuestAgent.Audit lets CTFd read a VM's IP through the QEMU guest agent.
+# Proxmox VE 8: use VM.Monitor instead (VE 9 removed it).
+pveum role add CTFdStudents --privs "VM.Allocate VM.Clone VM.Audit VM.PowerMgmt VM.Config.Disk VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Options VM.Config.HWType VM.Config.Cloudinit Datastore.AllocateSpace Datastore.Audit Pool.Audit SDN.Use VM.GuestAgent.Audit"
 
 pveum user add ctfd@pve --comment "CTFd service account"
 pveum user token add ctfd@pve students --privsep 1     # prints the secret ONCE. Save it.
 
 # Token (privilege separated) permissions
 pveum acl modify /pool/ctf-students --tokens 'ctfd@pve!students' --roles CTFdStudents
-pveum acl modify /vms/9001 --tokens 'ctfd@pve!students' --roles CTFdTemplates   # one line per template
+pveum acl modify /vms/9001 --tokens 'ctfd@pve!students' --roles PVETemplateUser   # one line per template (built-in role: view + clone)
 pveum acl modify /storage/local-lvm --tokens 'ctfd@pve!students' --roles PVEDatastoreUser
 # if you use an SDN VNet:  pveum acl modify /sdn/zones/<zone>/<vnet> --tokens 'ctfd@pve!students' --roles PVESDNUser
 ```
 
 The token can only touch the pool, the listed templates and the storage. It cannot reach other VMs.
+
+In the web interface the same steps are under **Datacenter > Permissions**: Pools > Create, Roles > Create,
+Users > Add (realm *Proxmox VE authentication server*), API Tokens > Add (user `ctfd@pve`, token ID `students`,
+keep *Privilege Separation* ticked; the secret is shown once), then Permissions > Add > API Token Permission
+for each path above. The token ID to enter in CTFd is `ctfd@pve!students`.
 If the token leaks, delete it: `pveum user token remove ctfd@pve students`.
 
 ### 2.3 Check it works before a class
