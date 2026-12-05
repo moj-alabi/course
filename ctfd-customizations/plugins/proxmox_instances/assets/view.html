@@ -24,7 +24,10 @@
   <template x-if="state === 'running'">
     <div>
       <div class="pve-conn">
-        <code x-text="inst.ip + ':' + inst.port"></code>
+        <template x-if="inst.url">
+          <a class="pve-link" :href="inst.url" target="_blank" rel="noopener noreferrer"><code x-text="inst.url"></code> &#8599;</a>
+        </template>
+        <template x-if="!inst.url"><code x-text="inst.ip + ':' + inst.port"></code></template>
         <small class="pve-muted" x-text="inst.label"></small>
         <button type="button" class="button textButton shade btn btn-sm btn-secondary" @click="copy()">
           <span x-text="copied ? 'Copied' : 'Copy'"></span>
@@ -61,6 +64,7 @@
   .pve-line{margin:.5rem 0}
   .pve-conn{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;margin:.25rem 0}
   .pve-conn code{font-size:1.1em}
+  .pve-link{text-decoration:underline}
   .pve-muted{opacity:.7}
   .pve-error{color:#c0392b;margin:.5rem 0 0}
 </style>

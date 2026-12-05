@@ -66,7 +66,7 @@
       stop: function () { return this.act("stop"); },
       renew: function () { return this.act("renew"); },
       copy: function () {
-        var self = this, text = this.inst.ip + ":" + this.inst.port;
+        var self = this, text = this.inst.url || (this.inst.ip + ":" + this.inst.port);
         (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
           self.copied = true; setTimeout(function () { self.copied = false; }, 1500);
         }).catch(function () {});

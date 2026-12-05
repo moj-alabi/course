@@ -80,14 +80,23 @@ def serialize(inst, challenge, admin=False):
         left = max(0, int((inst.expires_at - utcnow()).total_seconds()))
     port = challenge.service_port
     hint = challenge.connection_hint or ""
+    url = None
+    scheme = (challenge.service_scheme or "").lower()
+    path = challenge.service_path or ""
+    if running and inst.ip and scheme in ("http", "https"):
+        default_port = {"http": 80, "https": 443}[scheme]
+        host = inst.ip if (not port or int(port) == default_port) else "%s:%s" % (inst.ip, port)
+        url = "%s://%s%s" % (scheme, host, path or "/")
     if running:
-        hint = hint.replace("{ip}", inst.ip or "").replace("{port}", str(port or ""))
+        hint = (hint.replace("{ip}", inst.ip or "").replace("{port}", str(port or ""))
+                    .replace("{path}", path).replace("{url}", url or ""))
     data = {
         "status": inst.status,
         "ip": inst.ip if running else None,
         "port": port,
         "label": challenge.service_label,
         "hint": hint if running else "",
+        "url": url,
         "guest_type": inst.guest_type,
         "expires_at": _iso(inst.expires_at) if running else None,
         "seconds_left": left,

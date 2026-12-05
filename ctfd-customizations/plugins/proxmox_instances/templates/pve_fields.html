@@ -29,9 +29,25 @@
 			value="{{ challenge.service_label if challenge is defined and challenge.service_label else 'SSH' }}">
 	</div>
 </div>
+<div class="form-row">
+	<div class="form-group col-md-4">
+		<label>Link type<br><small class="form-text text-muted">Show students a clickable web address.</small></label>
+		<select class="form-control" name="service_scheme">
+			{% set sch = challenge.service_scheme if challenge is defined and challenge.service_scheme else '' %}
+			<option value="" {% if sch == '' %}selected{% endif %}>None (show IP:port only)</option>
+			<option value="http" {% if sch == 'http' %}selected{% endif %}>http://</option>
+			<option value="https" {% if sch == 'https' %}selected{% endif %}>https://</option>
+		</select>
+	</div>
+	<div class="form-group col-md-8">
+		<label>Path on the machine (optional)<br><small class="form-text text-muted">Where the challenge starts, e.g. <code>/DVWA</code>. Students get <code>http://&lt;ip&gt;/DVWA</code>.</small></label>
+		<input type="text" class="form-control" name="service_path" maxlength="255" placeholder="/DVWA"
+			value="{{ challenge.service_path if challenge is defined and challenge.service_path else '' }}">
+	</div>
+</div>
 <div class="form-group">
 	<label>Instructions shown to the student<br>
-		<small class="form-text text-muted">Optional. <code>{ip}</code> and <code>{port}</code> are replaced when the machine is running, e.g. <code>ssh student@{ip} -p {port}</code>.</small>
+		<small class="form-text text-muted">Optional. <code>{ip}</code>, <code>{port}</code>, <code>{path}</code> and <code>{url}</code> are replaced when the machine is running, e.g. <code>ssh student@{ip} -p {port}</code> or <code>Log in at {url} as admin / password</code>.</small>
 	</label>
 	<input type="text" class="form-control" name="connection_hint" maxlength="500"
 		value="{{ challenge.connection_hint if challenge is defined and challenge.connection_hint else '' }}">

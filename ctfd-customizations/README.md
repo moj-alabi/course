@@ -159,7 +159,10 @@ CTFd behind a Cloudflare tunnel:
 
 1. **Admin > Challenges > Create > "proxmox"**.
 2. Pick the **Proxmox template** (listed live from Proxmox). Set the service port, lifetime and how
-   many extensions are allowed. Optionally write instructions such as `ssh student@{ip} -p {port}`.
+   many extensions are allowed. For a web challenge, set **Link type** (`http` or `https`) and
+   **Path** (for example `/DVWA`): students then get a clickable `http://<ip>/DVWA` (the port is added
+   when it is not the default 80/443). Instructions can use `{ip}`, `{port}`, `{path}` and `{url}`,
+   for example `ssh student@{ip} -p {port}` or `Log in at {url} as admin / password`.
 3. Add a flag the usual way, then set the challenge to visible.
 4. Students open the challenge and press **Start machine**. They see `IP:port`, a countdown,
    **Extend** and **Stop**. Machines are destroyed on stop or expiry.
@@ -192,7 +195,8 @@ and team** the machine belongs to, the **challenge**, the machine (instance #, V
 triggered it**: the student, an admin, or the system (expiry, background start), with their IP. Names are copied into the log, so it
 still reads correctly after a user or challenge is deleted.
 
-* Errors carry the full detail. Click a row to expand it.
+* Errors carry the full detail. Click a row to expand it. The log scrolls inside its own box
+  (header stays visible) and shows 25, 50 or 100 events per page.
 * Filter by level, action, challenge, instance or free text (user, team, IP, message).
   The **Log** button on a machine row shows only that machine's events.
 * **Download CSV** exports the current filter (cells that look like spreadsheet formulas are escaped).

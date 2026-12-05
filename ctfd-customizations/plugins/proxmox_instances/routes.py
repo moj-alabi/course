@@ -500,7 +500,11 @@ def admin_events():
         page = max(1, int(request.args.get("page", 1)))
     except ValueError:
         page = 1
-    per = 50
+    try:
+        per = int(request.args.get("per_page", 25))
+    except ValueError:
+        per = 25
+    per = per if per in (25, 50, 100) else 25
     q = _event_query()
     total = q.count()
     rows = q.offset((page - 1) * per).limit(per).all()
@@ -509,7 +513,7 @@ def admin_events():
         ProxmoxEvent.challenge_id.isnot(None)).distinct().all()
     counts = {lvl: ProxmoxEvent.query.filter_by(level=lvl).count() for lvl in events.LEVELS}
     return jsonify({"success": True, "events": [_event_dict(e) for e in rows], "total": total,
-                    "page": page, "pages": max(1, (total + per - 1) // per), "actions": actions,
+                    "page": page, "pages": max(1, (total + per - 1) // per), "per_page": per, "actions": actions,
                     "challenges": sorted({(c, n) for c, n in chals if n}, key=lambda x: x[1]),
                     "counts": counts, "retention_days": settings.log_retention_days})
 

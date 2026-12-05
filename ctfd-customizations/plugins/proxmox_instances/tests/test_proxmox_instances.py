@@ -39,7 +39,7 @@ def make_challenge(name="Box", guest_type="qemu", vmid=9001, **kw):
     chal = ProxmoxChallenge(
         name=name, category="Labs", description="d", value=100, state="visible",
         type="proxmox", guest_type=guest_type, template_node="pve1",
-        template_vmid=vmid, template_name="tmpl", service_port=22,
+        template_vmid=vmid, template_name="tmpl", service_port=kw.pop("service_port", 22),
         service_label="SSH", ttl_minutes=kw.pop("ttl", 60),
         max_renewals=kw.pop("renewals", 2), **kw)
     db.session.add(chal)
@@ -794,3 +794,83 @@ def test_old_events_are_pruned(app):
         db.session.commit()
         assert ev_mod.prune(90) == 1
         assert [e.message for e in _events(action="test")] == ["new one"]
+
+
+# ---------------------------------------------------------------------------
+# Web address (scheme + path) shown to students
+# ---------------------------------------------------------------------------
+def _running_url(app, **chal_kw):
+    cid = make_challenge(**chal_kw)
+    register_user(app)
+    c = login_as_user(app)
+    api(c, "post", "start", {"challenge_id": cid})
+    return wait_for(c, cid, "running")["instance"]
+
+
+def test_link_uses_scheme_path_and_hides_default_port(app):
+    with app.app_context():
+        inst = _running_url(app, service_scheme="http", service_path="/DVWA",
+                            connection_hint="Open {url} (host {ip}, path {path})")
+        ip = inst["ip"]
+        assert inst["url"] == "http://%s:22/DVWA" % ip        # non-default port is kept in the link
+        assert inst["hint"] == "Open %s (host %s, path /DVWA)" % (inst["url"], ip)
+
+
+def test_link_variants(app):
+    from CTFd.plugins.proxmox_instances import service as svc
+    from CTFd.plugins.proxmox_instances.models import ProxmoxInstance as PI
+    with app.app_context():
+        inst = PI(status="running", ip="10.0.10.161", renewals=0, expires_at=utcnow())
+        def url(scheme, port, path):
+            ch = ProxmoxChallenge(service_scheme=scheme, service_port=port, service_path=path, max_renewals=0, connection_hint="")
+            return svc.serialize(inst, ch)["url"]
+        assert url("http", 80, "/DVWA") == "http://10.0.10.161/DVWA"
+        assert url("http", 8080, "/DVWA") == "http://10.0.10.161:8080/DVWA"
+        assert url("https", 443, "") == "https://10.0.10.161/"
+        assert url("https", 8443, "/app/login.php?x=1") == "https://10.0.10.161:8443/app/login.php?x=1"
+        assert url("", 80, "/DVWA") is None                    # no link type: IP:port only
+        inst.status = "provisioning"
+        assert url("http", 80, "/DVWA") is None                # nothing until it is running
+
+
+def test_path_is_checked_and_normalised(app):
+    with app.app_context():
+        base = {"name": "Web", "category": "Labs", "description": "d", "value": 100, "state": "visible",
+                "type": "proxmox", "guest_type": "lxc", "template_vmid": 9002, "template_node": "pve1",
+                "template_name": "t", "service_port": 80, "ttl_minutes": 60, "max_renewals": 1,
+                "service_scheme": "http"}
+        for bad in ("//evil.example/x", "javascript:alert(1)", "/a b", "/x\\y", "http://evil/"):
+            r = admin_api_raw(app, "post", "/api/v1/challenges", dict(base, service_path=bad))
+            assert r.status_code >= 400, (bad, r.status_code)
+        assert admin_api_raw(app, "post", "/api/v1/challenges", dict(base, service_scheme="ftp")).status_code >= 400
+        r = admin_api_raw(app, "post", "/api/v1/challenges", dict(base, service_path="DVWA"))
+        assert r.status_code == 200, r.get_json()
+        assert ProxmoxChallenge.query.get(r.get_json()["data"]["id"]).service_path == "/DVWA"
+
+
+def admin_api_raw(app, method, path, body):
+    admin = login_as_user(app, name="admin", password="password")
+    return getattr(admin, method)(path, json=body)
+
+
+def test_old_challenge_table_gets_link_columns(app):
+    from sqlalchemy import inspect, text
+    from CTFd.plugins.proxmox_instances import _add_missing_columns
+    with app.app_context():
+        with db.engine.begin() as conn:
+            for col in ("service_scheme", "service_path"):
+                conn.execute(text("ALTER TABLE proxmox_challenge DROP COLUMN %s" % col))
+        _add_missing_columns()
+        cols = {c["name"] for c in inspect(db.engine).get_columns("proxmox_challenge")}
+        assert {"service_scheme", "service_path"} <= cols
+
+
+def test_event_log_page_sizes(app):
+    with app.app_context():
+        for i in range(30):
+            ev_mod.record("test", "event %d" % i)
+        d = admin_api(app, "get", "events?action=test").get_json()
+        assert d["per_page"] == 25 and len(d["events"]) == 25 and d["pages"] == 2
+        d = admin_api(app, "get", "events?action=test&per_page=50").get_json()
+        assert d["per_page"] == 50 and len(d["events"]) == 30 and d["pages"] == 1
+        assert admin_api(app, "get", "events?per_page=9999").get_json()["per_page"] == 25

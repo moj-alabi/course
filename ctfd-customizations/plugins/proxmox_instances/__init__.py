@@ -45,10 +45,34 @@ def _validate(data, exc, creating):
                 raise exc("'%s' must be a number." % field)
             if not lo <= value <= hi:
                 raise exc("'%s' must be between %d and %d." % (field, lo, hi))
+    if data.get("service_scheme") not in (None, "", "http", "https"):
+        raise exc("Link type must be http, https or none.")
+    if "service_path" in data and data["service_path"] not in (None, ""):
+        data["service_path"] = clean_path(data["service_path"], exc)
     for field, limit in (("service_label", 64), ("connection_hint", 500),
                          ("template_name", 128), ("template_node", 64)):
         if field in data and data[field] and len(str(data[field])) > limit:
             raise exc("'%s' is too long (max %d characters)." % (field, limit))
+
+
+def _store_clean(challenge, data):
+    """Save the normalised path (e.g. 'DVWA' -> '/DVWA') after CTFd stored the raw form."""
+    if "service_path" in data:
+        challenge.service_path = data["service_path"] or ""
+        db.session.commit()
+    return challenge
+
+
+def clean_path(value, exc):
+    """A path on the student's machine, like /DVWA or /app/login.php?x=1. Never another host."""
+    p = str(value).strip()
+    if not p.startswith("/"):
+        p = "/" + p
+    if len(p) > 255:
+        raise exc("Path is too long (max 255 characters).")
+    if p.startswith("//") or "\\" in p or any(c.isspace() or ord(c) < 32 for c in p) or ":" in p.split("?")[0]:
+        raise exc("Path must look like /DVWA or /app/login.php (no spaces, no other host).")
+    return p
 
 
 class ProxmoxChallengeType(BaseChallenge):
@@ -74,7 +98,8 @@ class ProxmoxChallengeType(BaseChallenge):
     def create(cls, request):
         data = dict(request.form or request.get_json() or {})
         _validate(data, ChallengeCreateException, creating=True)
-        return super().create(request)
+        challenge = super().create(request)
+        return _store_clean(challenge, data)
 
     @classmethod
     def read(cls, challenge):
@@ -88,6 +113,8 @@ class ProxmoxChallengeType(BaseChallenge):
             "service_port": challenge.service_port,
             "service_label": challenge.service_label,
             "connection_hint": challenge.connection_hint,
+            "service_scheme": challenge.service_scheme or "",
+            "service_path": challenge.service_path or "",
             "ttl_minutes": challenge.ttl_minutes,
             "max_renewals": challenge.max_renewals,
         })
@@ -97,7 +124,8 @@ class ProxmoxChallengeType(BaseChallenge):
     def update(cls, challenge, request):
         data = dict(request.form or request.get_json() or {})
         _validate(data, ChallengeUpdateException, creating=False)
-        return super().update(challenge, request)
+        challenge = super().update(challenge, request)
+        return _store_clean(challenge, data)
 
     @classmethod
     def delete(cls, challenge):
@@ -108,7 +136,10 @@ class ProxmoxChallengeType(BaseChallenge):
 def _add_missing_columns():
     """Tiny forward-only migration for tables created by an earlier version of this plugin."""
     from sqlalchemy import inspect, text
-    wanted = {"proxmox_instances": {"marker": "VARCHAR(64)"}}
+    wanted = {
+        "proxmox_instances": {"marker": "VARCHAR(64)"},
+        "proxmox_challenge": {"service_scheme": "VARCHAR(8)", "service_path": "VARCHAR(255)"},
+    }
     insp = inspect(db.engine)
     for table, cols in wanted.items():
         if not insp.has_table(table):

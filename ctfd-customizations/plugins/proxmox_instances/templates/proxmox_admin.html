@@ -189,7 +189,7 @@
 			</form>
 			<div id="l-filter-note" class="small text-muted mb-1"></div>
 		</div>
-		<div class="table-responsive">
+		<div class="table-responsive pve-log-scroll">
 			<table class="table table-sm mb-0">
 				<thead class="thead-light"><tr><th>Time</th><th>Level</th><th>Action</th><th>What happened</th><th>Student / team</th><th>Challenge</th><th>Machine</th><th>Triggered by</th></tr></thead>
 				<tbody id="l-rows"><tr><td colspan="8" class="p-3">Loading...</td></tr></tbody>
@@ -199,6 +199,9 @@
 			<button class="btn btn-sm btn-outline-secondary" id="l-prev">Newer</button>
 			<span id="l-page" class="small"></span>
 			<button class="btn btn-sm btn-outline-secondary" id="l-next">Older</button>
+			<select class="form-control form-control-sm ml-2" id="l-per" style="width:auto" title="Events per page">
+				<option value="25">25 per page</option><option value="50">50 per page</option><option value="100">100 per page</option>
+			</select>
 			<small class="text-muted ml-auto" id="l-retention"></small>
 		</div>
 	</div>
@@ -216,6 +219,11 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<style>
+	/* the log keeps a fixed height and scrolls inside itself; the header row stays visible */
+	.pve-log-scroll { max-height: 420px; overflow-y: auto; }
+	.pve-log-scroll thead th { position: sticky; top: 0; z-index: 2; background: #e9ecef; }
+</style>
 <script>
 	var NONCE = {{ nonce | tojson }};
 	var BASE = "/plugins/proxmox_instances/admin/";
@@ -416,8 +424,11 @@
 	};
 
 	var LOG = { page: 1, pages: 1, open: {} };
+	var perSel = document.getElementById("l-per");
+	perSel.value = localStorage.getItem("pveLogPerPage") || "25";
+	perSel.onchange = function () { localStorage.setItem("pveLogPerPage", perSel.value); LOG.page = 1; loadLog(); };
 	function logParams() {
-		var p = { page: LOG.page, level: document.getElementById("l-level").value, action: document.getElementById("l-action").value,
+		var p = { page: LOG.page, per_page: perSel.value, level: document.getElementById("l-level").value, action: document.getElementById("l-action").value,
 			challenge_id: document.getElementById("l-chal").value, instance_id: document.getElementById("l-inst").value, q: document.getElementById("l-q").value };
 		return Object.keys(p).filter(function (k) { return p[k] !== "" && p[k] != null; }).map(function (k) { return k + "=" + encodeURIComponent(p[k]); }).join("&");
 	}
@@ -439,6 +450,7 @@
 			document.getElementById("l-c-warning").textContent = d.counts.warning + " warnings";
 			document.getElementById("l-c-info").textContent = d.counts.info + " info";
 			document.getElementById("l-page").textContent = "Page " + d.page + " of " + d.pages + " (" + d.total + " events)";
+			if (LOG.page !== LOG.lastPage) { document.querySelector(".pve-log-scroll").scrollTop = 0; LOG.lastPage = LOG.page; }
 			document.getElementById("l-prev").disabled = d.page <= 1;
 			document.getElementById("l-next").disabled = d.page >= d.pages;
 			document.getElementById("l-retention").textContent = "Events older than " + d.retention_days + " days are removed automatically.";

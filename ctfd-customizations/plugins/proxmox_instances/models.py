@@ -27,6 +27,10 @@ class ProxmoxChallenge(Challenges):
     # What the student connects to
     service_port = db.Column(db.Integer, default=22)
     service_label = db.Column(db.String(64), default="SSH")
+    # Optional web address shown to students, e.g. scheme "http" + path "/DVWA"
+    # gives http://<ip>/DVWA. Empty scheme = show ip:port only.
+    service_scheme = db.Column(db.String(8), default="")
+    service_path = db.Column(db.String(255), default="")
     connection_hint = db.Column(db.Text)  # e.g. "ssh student@<ip>, password: ..."
 
     ttl_minutes = db.Column(db.Integer, default=120)
