@@ -1,0 +1,111 @@
+{#- Inline player/team panel for the scoreboard. Included from scoreboard.html. -#}
+<style>
+  .scoreboardHint { display: flex; gap: .4rem; align-items: center; margin: 0 0 .75rem; padding: .5rem .75rem;
+    border-radius: .5rem; background: rgba(84,112,198,.1); font-size: .95rem; }
+  .scoreboardListItem[aria-expanded="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+  .sbDetail { position: relative; margin: .25rem 0 1rem; border: 1px solid rgba(128,128,128,.35); border-radius: .6rem; overflow: hidden; background: rgba(255,255,255,.6); }
+  .sbDetailBar { display: flex; align-items: center; gap: .75rem; padding: .4rem .75rem; border-bottom: 1px solid rgba(128,128,128,.25); font-size: .95rem; }
+  .sbDetailBar .sbSpacer { flex: 1; }
+  .sbDetailBar a, .sbDetailBar button { font: inherit; color: inherit; }
+  .sbDetailBar button { background: none; border: 1px solid rgba(128,128,128,.5); border-radius: .35rem; padding: .1rem .6rem; cursor: pointer; }
+  .sbDetail iframe { display: block; width: 100%; border: 0; height: 160px; }
+  .sbLoading { padding: 1rem; opacity: .7; }
+  /* loaded in the background: laid out at full width (so charts size correctly) but not shown */
+  .sbDetail.sbHidden { position: absolute; visibility: hidden; pointer-events: none; height: 0; overflow: hidden; margin: 0; border: 0; }
+</style>
+<script>
+(function () {
+  // Clicking a row opens that player's (or team's) solves, breakdown and timeline right under it.
+  // Ctrl/Cmd/Shift-click and middle-click still open the full profile page as usual.
+  var T = {{ {"open": gettext("Open full profile"), "close": gettext("Close"), "loading": gettext("Loading...")} | tojson }};
+  var open = null;      // the panel being shown
+  var ready = null;     // a panel loaded in the background while the pointer rests on a row
+  var hoverTimer = null;
+  function discard(p) {
+    if (!p) return;
+    if (p.timer) clearInterval(p.timer);
+    p.panel.remove();
+  }
+  function close() {
+    if (!open) return;
+    open.row.setAttribute("aria-expanded", "false");
+    discard(open);
+    open = null;
+  }
+  function fit(frame) {
+    try {
+      var doc = frame.contentDocument;
+      if (!doc || !doc.body) return false;
+      var h = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+      if (h > 0 && Math.abs(h - frame.offsetHeight) > 2) frame.style.height = h + "px";
+      return !!doc.querySelector("#tabSolves");
+    } catch (e) { return false; }
+  }
+  // Use the whole content area for the panel, not just the 800px ranking column.
+  function widen(panel) {
+    var area = panel.closest(".contentWrapper"), col = panel.parentElement;
+    if (!area || !col) return;
+    var pad = 16, a = area.getBoundingClientRect(), c = col.getBoundingClientRect();
+    var width = Math.min(1300, a.width - 2 * pad);
+    if (width <= c.width) { panel.style.width = ""; panel.style.marginLeft = ""; return; }
+    panel.style.width = width + "px";
+    panel.style.marginLeft = (a.left + (a.width - width) / 2 - c.left) + "px";
+  }
+  window.addEventListener("resize", function () { if (open) widen(open.panel); });
+
+  function build(row, hidden) {
+    var href = row.getAttribute("href");
+    var nameNode = row.querySelector(".listItemDetailsPrimary");
+    var name = (nameNode ? nameNode.firstChild.textContent : row.textContent).trim();
+    var panel = document.createElement("div");
+    panel.className = "sbDetail" + (hidden ? " sbHidden" : "");
+    var bar = document.createElement("div"); bar.className = "sbDetailBar";
+    var title = document.createElement("strong"); title.textContent = name;
+    var spacer = document.createElement("span"); spacer.className = "sbSpacer";
+    var link = document.createElement("a"); link.href = href; link.textContent = T.open + " \u2197";
+    var btn = document.createElement("button"); btn.type = "button"; btn.textContent = T.close;
+    btn.addEventListener("click", function () { close(); row.focus(); });
+    bar.append(title, spacer, link, btn);
+    var loading = document.createElement("div"); loading.className = "sbLoading"; loading.textContent = T.loading;
+    var frame = document.createElement("iframe");
+    frame.title = name;
+    frame.src = href + (href.indexOf("?") < 0 ? "?" : "&") + "embed=1";
+    panel.append(bar, loading, frame);
+    row.insertAdjacentElement("afterend", panel);
+    widen(panel);
+    var p = { row: row, panel: panel, timer: null };
+    // Show the content as soon as it is in the page; do not wait for fonts or images.
+    p.timer = setInterval(function () {
+      if (fit(frame) && loading.parentNode) loading.remove();
+    }, 150);
+    return p;
+  }
+  function show(row) {
+    var p;
+    if (ready && ready.row === row) { p = ready; ready = null; p.panel.classList.remove("sbHidden"); widen(p.panel); }
+    else { discard(ready); ready = null; p = build(row, false); }
+    row.setAttribute("aria-expanded", "true");
+    open = p;
+    setTimeout(function () { try { p.panel.querySelector("iframe").contentWindow.dispatchEvent(new Event("resize")); } catch (e) {} }, 50);
+  }
+  function prepare(row) {
+    if ((open && open.row === row) || (ready && ready.row === row)) return;
+    discard(ready);
+    ready = build(row, true);
+  }
+  document.querySelectorAll("a.scoreboardListItem").forEach(function (row) {
+    row.setAttribute("aria-expanded", "false");
+    // start loading when the pointer rests on a row, so the click opens it straight away
+    row.addEventListener("mouseenter", function () { clearTimeout(hoverTimer); hoverTimer = setTimeout(function () { prepare(row); }, 200); });
+    row.addEventListener("mouseleave", function () { clearTimeout(hoverTimer); });
+    row.addEventListener("focus", function () { clearTimeout(hoverTimer); hoverTimer = setTimeout(function () { prepare(row); }, 200); });
+    row.addEventListener("click", function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      var wasOpen = open && open.row === row;
+      close();
+      if (!wasOpen) show(row);
+    });
+  });
+})();
+</script>

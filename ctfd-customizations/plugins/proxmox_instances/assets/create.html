@@ -1,0 +1,18 @@
+{% extends "admin/challenges/create.html" %}
+{% block header %}
+<div class="alert alert-secondary" role="alert">
+	Each student gets their own copy of a Proxmox template (a QEMU VM or an LXC container).
+	The copy is created when they press Start and destroyed when it expires or they press Stop.
+	Flags work as usual: add a flag to this challenge after you create it.
+</div>
+{% endblock %}
+{% block value %}
+<div class="form-group">
+	<label>Value:<br><small class="form-text text-muted">Points for solving this challenge.</small></label>
+	<input type="number" class="form-control" name="value" placeholder="Enter value" required>
+</div>
+{% include "plugins/proxmox_instances/templates/pve_fields.html" %}
+{% endblock %}
+{% block type %}
+<input type="hidden" value="proxmox" name="type" id="chaltype">
+{% endblock %}

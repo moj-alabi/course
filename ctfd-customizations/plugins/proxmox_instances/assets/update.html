@@ -1,0 +1,8 @@
+{% extends "admin/challenges/update.html" %}
+{% block value %}
+<div class="form-group">
+	<label for="value">Value<br><small class="form-text text-muted">Points teams receive for solving this challenge.</small></label>
+	<input type="number" class="form-control chal-value" name="value" value="{{ challenge.value }}" required>
+</div>
+{% include "plugins/proxmox_instances/templates/pve_fields.html" %}
+{% endblock %}

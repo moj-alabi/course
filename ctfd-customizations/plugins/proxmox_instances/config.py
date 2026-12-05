@@ -1,0 +1,302 @@
+"""
+Plugin settings.
+
+Each setting is read from, in order:
+  1. the PROXMOX_* environment variable, if set (lets ops pin values; shown read-only in the panel)
+  2. the value saved in Admin > Proxmox (CTFd's config table, keys "proxmox_<name>")
+  3. the default below
+
+The API token secret is stored encrypted (Fernet, key derived from CTFd's SECRET_KEY) and is
+never sent back to the browser. If SECRET_KEY changes, re-enter the secret.
+"""
+import base64
+import hashlib
+import ipaddress
+import os
+import re
+
+from flask import current_app, has_app_context
+
+# name -> (type, default)
+FIELDS = {
+    "url": ("str", None),
+    "token_id": ("str", None),
+    "token_secret": ("secret", None),
+    "verify_tls": ("bool", True),
+    "ca_bundle": ("str", None),
+    "pool": ("str", None),
+    "name_prefix": ("str", "ctfd"),
+    "vmid_min": ("int", 0),
+    "vmid_max": ("int", 0),
+    "full_clone": ("bool", False),
+    "storage": ("str", None),
+    "ip_allowlist": ("str", ""),
+    "max_active_per_account": ("int", 2),
+    "max_active_total": ("int", 50),
+    "renew_minutes": ("int", 60),
+    "provision_timeout": ("int", 300),
+    "log_retention_days": ("int", 90),
+}
+DB_PREFIX = "proxmox_"
+ENCRYPTED_MARK = "fernet:"
+
+
+def env_name(field):
+    return "PROXMOX_" + field.upper()
+
+
+def _fernet():
+    from cryptography.fernet import Fernet
+    secret = str(current_app.config.get("SECRET_KEY") or "")
+    key = hashlib.sha256(("ctfd-proxmox-instances|" + secret).encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def encrypt(value):
+    return ENCRYPTED_MARK + _fernet().encrypt(value.encode()).decode()
+
+
+def decrypt(value):
+    if not value:
+        return None
+    if not value.startswith(ENCRYPTED_MARK):
+        return None  # never trust an unencrypted value written by something else
+    try:
+        return _fernet().decrypt(value[len(ENCRYPTED_MARK):].encode()).decode()
+    except Exception:  # noqa: BLE001 - wrong SECRET_KEY or tampered value
+        return None
+
+
+def _db_raw(field):
+    if not has_app_context():
+        return None
+    from CTFd.utils import get_config
+    value = get_config(DB_PREFIX + field)
+    return None if value in (None, "") else str(value)
+
+
+def source(field):
+    """Where a field's current value comes from: 'env', 'panel' or 'default'."""
+    if os.environ.get(env_name(field), "") != "":
+        return "env"
+    if _db_raw(field) is not None:
+        return "panel"
+    return "default"
+
+
+def _raw(field):
+    value = os.environ.get(env_name(field))
+    if value not in (None, ""):
+        return value
+    value = _db_raw(field)
+    if value is None:
+        return None
+    if FIELDS[field][0] == "secret":
+        return decrypt(value)
+    return value
+
+
+def _coerce(field, value):
+    kind, default = FIELDS[field]
+    if value is None:
+        return default
+    if kind == "bool":
+        return str(value).strip().lower() in ("1", "true", "yes", "on")
+    if kind == "int":
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+    return value
+
+
+def get(field):
+    return _coerce(field, _raw(field))
+
+
+# --------------------------------------------------------------------------
+# Validation used by the admin form
+# --------------------------------------------------------------------------
+INT_LIMITS = {
+    "vmid_min": (0, 999999999),
+    "vmid_max": (0, 999999999),
+    "max_active_per_account": (1, 50),
+    "max_active_total": (1, 10000),
+    "renew_minutes": (1, 1440),
+    "provision_timeout": (30, 3600),
+    "log_retention_days": (1, 3650),
+}
+_POOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,15}$")
+_TOKEN_RE = re.compile(r"^[^\s@!]+@[^\s@!]+![A-Za-z0-9][A-Za-z0-9_.-]*$")
+_STORAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def validate(field, value):
+    """Return (clean_value, error). value is the submitted string ('' clears it)."""
+    kind = FIELDS[field][0]
+    value = "" if value is None else str(value).strip()
+    if value == "":
+        return "", None
+    if kind == "bool":
+        return ("true" if value.lower() in ("1", "true", "yes", "on") else "false"), None
+    if kind == "int":
+        try:
+            n = int(value)
+        except ValueError:
+            return None, "must be a whole number"
+        lo, hi = INT_LIMITS[field]
+        if not lo <= n <= hi:
+            return None, "must be between %d and %d" % (lo, hi)
+        return str(n), None
+    if field == "url":
+        if not re.match(r"^https?://[A-Za-z0-9.\-\[\]:]+(:\d+)?/?$", value):
+            return None, "must look like https://pve.example.lan:8006"
+        return value.rstrip("/"), None
+    if field == "token_id":
+        if not _TOKEN_RE.match(value):
+            return None, "must look like user@realm!tokenname, e.g. ctfd@pve!students"
+        return value, None
+    if field == "token_secret":
+        if len(value) > 200 or any(c.isspace() for c in value):
+            return None, "does not look like a Proxmox token secret"
+        return value, None
+    if field == "pool":
+        if not _POOL_RE.match(value):
+            return None, "letters, digits, '-', '_' and '.' only"
+        return value, None
+    if field == "name_prefix":
+        if not _PREFIX_RE.match(value):
+            return None, "lowercase letters, digits and '-' only, up to 16 characters"
+        return value, None
+    if field == "storage":
+        if not _STORAGE_RE.match(value):
+            return None, "letters, digits, '-', '_' and '.' only"
+        return value, None
+    if field == "ip_allowlist":
+        parts = [p.strip() for p in value.split(",") if p.strip()]
+        for p in parts:
+            try:
+                ipaddress.ip_network(p, strict=False)
+            except ValueError:
+                return None, "'%s' is not a valid network like 10.50.0.0/24" % p
+        return ",".join(parts), None
+    if field == "ca_bundle":
+        if len(value) > 500:
+            return None, "path is too long"
+        return value, None
+    return value, None
+
+
+class Settings:
+    """Typed view over the effective settings (env > panel > default)."""
+
+    @property
+    def provider(self):
+        # "proxmox" (default) or "mock" (in-memory, for local testing only). Environment only.
+        return (os.environ.get("PROXMOX_PROVIDER") or "proxmox").strip().lower()
+
+    @property
+    def url(self):
+        return get("url")
+
+    @property
+    def token_id(self):
+        return get("token_id")
+
+    @property
+    def token_secret(self):
+        return get("token_secret")
+
+    @property
+    def verify_tls(self):
+        return get("verify_tls")
+
+    @property
+    def ca_bundle(self):
+        return get("ca_bundle")
+
+    @property
+    def pool(self):
+        return get("pool")
+
+    @property
+    def name_prefix(self):
+        prefix = "".join(c for c in (get("name_prefix") or "ctfd").lower()
+                         if c.isalnum() or c == "-")
+        return prefix or "ctfd"
+
+    @property
+    def full_clone(self):
+        return get("full_clone")
+
+    @property
+    def storage(self):
+        return get("storage")
+
+    @property
+    def vmid_min(self):
+        return get("vmid_min")
+
+    @property
+    def vmid_max(self):
+        return get("vmid_max")
+
+    @property
+    def ip_allowlist(self):
+        return [c.strip() for c in (get("ip_allowlist") or "").split(",") if c.strip()]
+
+    @property
+    def max_active_per_account(self):
+        return max(1, get("max_active_per_account"))
+
+    @property
+    def max_active_total(self):
+        return max(1, get("max_active_total"))
+
+    @property
+    def renew_minutes(self):
+        return max(1, get("renew_minutes"))
+
+    @property
+    def provision_timeout(self):
+        return max(30, get("provision_timeout"))
+
+    @property
+    def log_retention_days(self):
+        return max(1, get("log_retention_days"))
+
+    # Reaper knobs stay environment-only (read before an app context exists).
+    @property
+    def reaper_enabled(self):
+        return (os.environ.get("PROXMOX_DISABLE_REAPER") or "").strip().lower() not in (
+            "1", "true", "yes", "on")
+
+    @property
+    def reaper_interval(self):
+        try:
+            return max(5, int(os.environ.get("PROXMOX_REAPER_INTERVAL") or 30))
+        except ValueError:
+            return 30
+
+    def problems(self):
+        """Human readable configuration problems (empty list when fine)."""
+        if self.provider == "mock":
+            return [] if self.pool else ["Pick a pool in Admin > Proxmox."]
+        out = []
+        if self.provider != "proxmox":
+            out.append("PROXMOX_PROVIDER must be 'proxmox' or 'mock'.")
+        for label, value in (("Proxmox URL", self.url), ("API token ID", self.token_id),
+                             ("API token secret", self.token_secret), ("Pool", self.pool)):
+            if not value:
+                out.append("%s is not set." % label)
+        if _db_raw("token_secret") and not os.environ.get("PROXMOX_TOKEN_SECRET") \
+                and self.token_secret is None:
+            out.append("The saved API token secret can no longer be read (CTFd's SECRET_KEY "
+                       "changed?). Enter it again.")
+        if self.vmid_min and self.vmid_max and self.vmid_min >= self.vmid_max:
+            out.append("VM ID range: the minimum must be lower than the maximum.")
+        return out
+
+
+settings = Settings()

@@ -27,6 +27,7 @@ rsync -avz --progress \
   --exclude='.DS_Store' \
   --exclude='*.swp' \
   --exclude='deploy.sh.bak' \
+  --exclude='ctfd-customizations/' \
   "$LOCAL_PATH/" \
   "$SERVER_USER@$SERVER_HOST:$REMOTE_PATH/"
 

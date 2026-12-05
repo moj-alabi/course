@@ -1,0 +1,125 @@
+{#
+  Extra profile sections shared by user and team pages:
+    category_points(solves)  which challenges made up the points in each category
+    audit_trail(solves)      every solved flag with the exact time, oldest first
+  `solves` is the list of Solves rows already available on those pages.
+#}
+{% macro profile_extras_style() %}
+<style>
+  .pveBreakdown, .pveAudit { width: 100%; }
+  .catBreak { margin: .5rem 0; border: 1px solid rgba(128,128,128,.35); border-radius: .4rem; padding: .35rem .75rem; }
+  .radarWithKey { display: flex; gap: 1.25rem; align-items: stretch; flex-wrap: wrap; width: 100%; }
+  .radarKey { flex: 0 1 240px; display: flex; flex-direction: column; gap: .3rem; max-height: 380px; overflow-y: auto; padding-right: .25rem; align-self: center; }
+  .radarKeyRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; row-gap: .2rem; text-align: left; width: 100%; font-size: .85rem; line-height: 1.2;
+    background: transparent; border: 1px solid rgba(128,128,128,.35); border-radius: .35rem; padding: .3rem .5rem; color: inherit; font: inherit; cursor: pointer; }
+  .radarKeyRow:hover:not(:disabled) { border-color: currentColor; }
+  .radarKeyRow:disabled { cursor: default; opacity: .6; }
+  .listItem.pveFiltered { display: none !important; }
+  .radarKeyRow.is-filter { border-color: currentColor; background: rgba(84,112,198,.12); }
+  .radarKeyHead { display: flex; justify-content: space-between; font-size: .75rem; opacity: .7; padding: 0 .5rem; }
+  .radarKeyName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .radarKeyStats { white-space: nowrap; font-size: .92em; }
+  .radarKeyBar { grid-column: 1 / -1; height: 3px; background: rgba(128,128,128,.25); border-radius: 2px; overflow: hidden; }
+  .radarKeyBar span { display: block; height: 100%; background: #5470c6; }
+  @media (max-width: 800px) { .radarKey { flex-basis: 100%; max-height: none; } }
+  .catBreak summary { cursor: pointer; display: flex; justify-content: space-between; gap: 1rem; padding: .25rem 0; }
+  .catBreak ul { list-style: none; margin: .25rem 0 .5rem; padding: 0; }
+  .catBreak li { display: grid; grid-template-columns: 1fr auto auto; gap: 1rem; padding: .2rem 0; border-top: 1px solid rgba(128,128,128,.2); }
+  .catBreak li time, .auditTable time { opacity: .75; }
+  .auditWrap { overflow-x: auto; }
+  .auditTable { width: 100%; border-collapse: collapse; }
+  .auditTable th, .auditTable td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid rgba(128,128,128,.25); vertical-align: top; }
+  .auditTable td.num, .auditTable th.num { text-align: right; white-space: nowrap; }
+  .auditTable small { opacity: .65; }
+</style>
+{% endmacro %}
+
+{% macro category_points(solves) %}
+{% if solves %}
+{{ profile_extras_style() }}
+<div class="progressBarChart pveBreakdown">
+  <h3 class="sectionTitle">{% trans %}Where the points came from{% endtrans %}</h3>
+  <p class="pveHint"><small>{% trans %}Open a category to see its challenges.{% endtrans %}</small></p>
+  {% for category, items in solves | groupby('challenge.category') %}
+  <details class="catBreak" data-category="{{ category }}">
+    <summary>
+      <strong>{{ category }}</strong>
+      <span>{{ items | sum(attribute='challenge.value') }} P &middot; {{ items | length }} {% trans %}solved{% endtrans %}</span>
+    </summary>
+    <ul>
+      {% for s in items | sort(attribute='date') %}
+      <li>
+        <span>{{ s.challenge.name }}</span>
+        <span>{{ s.challenge.value }} P</span>
+        <time data-time="{{ s.date | isoformat }}"></time>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro audit_trail(solves) %}
+{% if solves %}
+{{ profile_extras_style() }}
+{% set run = namespace(total=0) %}
+<div class="pveAudit auditWrap">
+  <table class="auditTable">
+    <thead>
+      <tr>
+        <th class="num">#</th>
+        <th>{% trans %}Flag captured{% endtrans %}</th>
+        <th>{% trans %}Challenge{% endtrans %}</th>
+        <th>{% trans %}Category{% endtrans %}</th>
+        <th class="num">{% trans %}Points{% endtrans %}</th>
+        <th class="num">{% trans %}Total from solves{% endtrans %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in solves | sort(attribute='date') %}
+      {% set run.total = run.total + s.challenge.value %}
+      <tr>
+        <td class="num">{{ loop.index }}</td>
+        <td>
+          <time data-time="{{ s.date | isoformat }}"></time><br>
+          <small>{{ s.date | isoformat }} UTC</small>
+        </td>
+        <td>{{ s.challenge.name }}</td>
+        <td>{{ s.challenge.category }}</td>
+        <td class="num">+{{ s.challenge.value }}</td>
+        <td class="num">{{ run.total }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="info" style="justify-content: center;">{% trans %}No solves yet.{% endtrans %}</div>
+{% endif %}
+{% endmacro %}
+
+{% macro stacked_profile_style() %}
+<style>
+  /* Profile sections shown one after another instead of as tabs */
+  .tabPane { height: auto !important; }
+  .tabPane + .tabPane { margin-top: 1.5rem; }
+  .tabPane .frameContentWrapper { min-height: 0 !important; }
+  .chartContainer.pveTimeline { height: 420px !important; max-width: 800px; margin: 0 auto; }
+  .chartContainer.pveTimeline > div { height: 100% !important; }
+</style>
+<script>
+  // Charts are drawn once their data arrives, sometimes while their box is still hidden
+  // (the tabs used to fix this on click). Redraw them whenever their box changes size.
+  document.addEventListener("DOMContentLoaded", function () {
+    if (!window.ResizeObserver) return;
+    var pending = null;
+    var ro = new ResizeObserver(function () {
+      clearTimeout(pending);
+      pending = setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 50);
+    });
+    document.querySelectorAll('[x-ref="categoryRadar"], [x-ref="scoregraph"]').forEach(function (el) { ro.observe(el); });
+  });
+</script>
+{% endmacro %}

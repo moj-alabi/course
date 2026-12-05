@@ -1,0 +1,796 @@
+"""
+Run from the CTFd root:  PYTHONPATH=. pytest CTFd/plugins/proxmox_instances/tests -q
+Uses the in-memory mock provider, so no Proxmox server is needed.
+"""
+import os
+import time
+from datetime import timedelta
+
+import pytest
+
+os.environ["PROXMOX_PROVIDER"] = "mock"
+os.environ["PROXMOX_POOL"] = "ctf-students"
+os.environ["PROXMOX_NAME_PREFIX"] = "ctfd"
+os.environ["PROXMOX_DISABLE_REAPER"] = "1"
+os.environ["PROXMOX_MAX_ACTIVE_PER_ACCOUNT"] = "2"
+# Provisioning runs in background threads, which need real (per-thread) DB
+# connections; the default in-memory SQLite shares a single connection.
+os.environ["TESTING_DATABASE_URL"] = "sqlite:////tmp/ctfd-proxmox-plugin-test.db"
+
+from CTFd.models import db  # noqa: E402
+from CTFd.plugins.proxmox_instances import service  # noqa: E402
+from CTFd.plugins.proxmox_instances.client import ProxmoxError, get_client, reset_mock  # noqa: E402
+from CTFd.plugins.proxmox_instances.models import ProxmoxChallenge, ProxmoxInstance, utcnow  # noqa: E402
+from tests.helpers import (  # noqa: E402
+    create_ctfd, destroy_ctfd, gen_team, login_as_user, register_user,
+)
+
+
+@pytest.fixture()
+def app():
+    reset_mock()
+    app = create_ctfd(enable_plugins=True)
+    yield app
+    destroy_ctfd(app)
+    reset_mock()
+
+
+def make_challenge(name="Box", guest_type="qemu", vmid=9001, **kw):
+    chal = ProxmoxChallenge(
+        name=name, category="Labs", description="d", value=100, state="visible",
+        type="proxmox", guest_type=guest_type, template_node="pve1",
+        template_vmid=vmid, template_name="tmpl", service_port=22,
+        service_label="SSH", ttl_minutes=kw.pop("ttl", 60),
+        max_renewals=kw.pop("renewals", 2), **kw)
+    db.session.add(chal)
+    db.session.commit()
+    return chal.id
+
+
+def api(client, method, path, body=None):
+    # The CTFd test client adds the CSRF header itself whenever json= is passed.
+    fn = getattr(client, method)
+    kwargs = {"json": body} if body is not None else {}
+    return fn("/plugins/proxmox_instances/api/" + path, **kwargs)
+
+
+def wait_for(client, cid, status, timeout=10):
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        last = client.get("/plugins/proxmox_instances/api/status/%d" % cid).get_json()
+        inst = last.get("instance")
+        if (inst and inst["status"] == status) or (status is None and not inst):
+            return last
+        time.sleep(0.1)
+    raise AssertionError("never reached %r, last=%r" % (status, last))
+
+
+def test_challenge_type_registered_and_templates_listed(app):
+    from CTFd.plugins.challenges import CHALLENGE_CLASSES
+    assert "proxmox" in CHALLENGE_CLASSES
+    with app.app_context():
+        admin = login_as_user(app, name="admin", password="password")
+        data = admin.get("/plugins/proxmox_instances/admin/templates").get_json()
+        assert data["success"]
+        assert {(t["type"], t["vmid"]) for t in data["templates"]} == {("qemu", 9001), ("lxc", 9002)}
+        # students must not see it
+        register_user(app)
+        student = login_as_user(app)
+        assert student.get("/plugins/proxmox_instances/admin/templates").status_code in (302, 403)
+
+
+def test_start_boots_a_clone_and_reports_ip(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        r = api(c, "post", "start", {"challenge_id": cid})
+        assert r.status_code == 200 and r.get_json()["instance"]["status"] == "provisioning"
+        inst = wait_for(c, cid, "running")["instance"]
+        assert inst["ip"].startswith("10.99.0.") and inst["port"] == 22
+        assert 0 < inst["seconds_left"] <= 3600
+        assert "vmid" not in inst and "node" not in inst  # students never see internals
+
+        row = ProxmoxInstance.query.one()
+        guest = get_client().get_guest(row.vmid)
+        assert guest["pool"] == "ctf-students" and guest["name"].startswith("ctfd-")
+        assert guest["template"] == 0 and guest["status"] == "running"
+        # the template itself is untouched
+        assert get_client().get_guest(9001)["template"] == 1
+
+
+def test_lxc_template_clones_as_lxc(app):
+    with app.app_context():
+        cid = make_challenge(guest_type="lxc", vmid=9002)
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        assert get_client().get_guest(ProxmoxInstance.query.one().vmid)["type"] == "lxc"
+
+
+def test_start_is_idempotent(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        assert ProxmoxInstance.query.count() == 1
+        assert len([g for g in get_client().list_guests() if g["name"].startswith("ctfd-")]) == 1
+
+
+def test_per_account_quota(app):
+    with app.app_context():
+        ids = [make_challenge(name="B%d" % i) for i in range(3)]
+        register_user(app)
+        c = login_as_user(app)
+        assert api(c, "post", "start", {"challenge_id": ids[0]}).status_code == 200
+        assert api(c, "post", "start", {"challenge_id": ids[1]}).status_code == 200
+        r = api(c, "post", "start", {"challenge_id": ids[2]})
+        assert r.status_code == 429 and "at most 2" in r.get_json()["error"]
+
+
+def test_stop_destroys_the_guest(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        vmid = ProxmoxInstance.query.one().vmid
+        assert api(c, "post", "stop", {"challenge_id": cid}).status_code == 200
+        wait_for(c, cid, None)
+        row = ProxmoxInstance.query.one()
+        assert row.status == "stopped" and row.active_key is None
+        assert get_client().get_guest(vmid) is None
+        # and can start again afterwards
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+
+
+def test_other_students_cannot_see_or_stop_my_machine(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        register_user(app, name="bob", email="b@e.com", password="pw123456")
+        alice = login_as_user(app, name="alice", password="pw123456")
+        bob = login_as_user(app, name="bob", password="pw123456")
+        api(alice, "post", "start", {"challenge_id": cid})
+        wait_for(alice, cid, "running")
+        assert bob.get("/plugins/proxmox_instances/api/status/%d" % cid).get_json()["instance"] is None
+        assert api(bob, "post", "stop", {"challenge_id": cid}).status_code == 404
+        assert api(bob, "post", "renew", {"challenge_id": cid}).status_code == 404
+        assert ProxmoxInstance.query.one().status == "running"
+
+
+def test_renew_is_capped(app):
+    with app.app_context():
+        cid = make_challenge(renewals=1)
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        before = wait_for(c, cid, "running")["instance"]["seconds_left"]
+        r = api(c, "post", "renew", {"challenge_id": cid}).get_json()
+        assert r["instance"]["seconds_left"] > before + 3000
+        assert r["instance"]["renewals_left"] == 0
+        assert api(c, "post", "renew", {"challenge_id": cid}).status_code == 409
+
+
+def test_expired_machines_are_reaped(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        row = ProxmoxInstance.query.one()
+        vmid = row.vmid
+        row.expires_at = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        assert service.reap_once()["expired"] == 1
+        assert ProxmoxInstance.query.one().status == "expired"
+        assert get_client().get_guest(vmid) is None
+        assert service.reap_once()["expired"] == 0  # idempotent
+
+
+def test_failed_clone_is_cleaned_up_and_hides_details(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        get_client().fail_on = {"clone"}
+        api(c, "post", "start", {"challenge_id": cid})
+        res = wait_for(c, cid, "failed")["instance"]
+        assert "mock failure" not in str(res)            # no internals to students
+        assert "could not be started" in res["error"]
+        row = ProxmoxInstance.query.one()
+        assert "mock failure" in row.error and row.active_key is None
+        get_client().fail_on = set()
+        api(c, "post", "start", {"challenge_id": cid})   # can retry right away
+        wait_for(c, cid, "running")
+
+
+def test_missing_ip_fails_and_destroys(app):
+    with app.app_context():
+        os.environ["PROXMOX_PROVISION_TIMEOUT"] = "30"
+        try:
+            cid = make_challenge()
+            register_user(app)
+            c = login_as_user(app)
+            get_client().no_ip = True
+            # shorten the IP wait so the test is quick
+            from CTFd.plugins.proxmox_instances import config
+            orig = config.Settings.provision_timeout
+            config.Settings.provision_timeout = property(lambda self: 1)
+            try:
+                api(c, "post", "start", {"challenge_id": cid})
+                wait_for(c, cid, "failed", timeout=15)
+            finally:
+                config.Settings.provision_timeout = orig
+            vmid = ProxmoxInstance.query.one().vmid
+            assert get_client().get_guest(vmid) is None
+        finally:
+            os.environ.pop("PROXMOX_PROVISION_TIMEOUT", None)
+
+
+def _foreign(client, vmid, name, pool="ctf-students", desc="someone else's VM", status="running"):
+    client._guests[vmid] = {"type": "qemu", "node": "pve1", "vmid": vmid, "name": name, "template": 0,
+                            "status": status, "pool": pool, "description": desc}
+
+
+def test_clone_carries_a_unique_instance_id(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        row = ProxmoxInstance.query.one()
+        assert row.marker and len(row.marker) == 32
+        desc = get_client()._guests[row.vmid]["description"]
+        assert "ctfd-instance: %s" % row.marker in desc
+
+
+def test_destroy_exact_refuses_anything_that_is_not_exactly_ours(app):
+    with app.app_context():
+        client = get_client()
+        marker = "a" * 32
+        good_desc = service.description_for(marker, 1, 1)
+        _foreign(client, 700, "ctfd-c1-a1-good", desc=good_desc)
+        cases = [
+            (9001, "ubuntu-web-template", marker),        # template
+            (100, "someone-elses-vm", marker),            # other pool
+            (700, "ctfd-c1-a1-other", marker),            # wrong name
+            (700, "ctfd-c1-a1-good", "b" * 32),           # wrong instance id
+            (700, "ctfd-c1-a1-good", None),               # no instance id recorded
+        ]
+        for vmid, name, m in cases:
+            with pytest.raises(service.SafetyRefusal):
+                service.destroy_exact(client, vmid, name, m)
+        with pytest.raises(service.SafetyRefusal):
+            service.destroy_exact(client, 700, "ctfd-c1-a1-good", marker, node="pve2")   # wrong node
+        assert {100, 700, 9001} <= set(client._guests)
+        # the exact match is deleted
+        assert service.destroy_exact(client, 700, "ctfd-c1-a1-good", marker, node="pve1")
+        assert 700 not in client._guests
+
+
+def test_shared_pool_lookalike_is_never_touched(app):
+    """A VM in the same pool, named like ours but not created by CTFd, survives everything."""
+    with app.app_context():
+        client = get_client()
+        _foreign(client, 800, "ctfd-c1-a2-zzzz")                       # no CTFd instance id
+        _foreign(client, 801, "ctfd-lab-gateway", desc="ctfd-instance: not-a-real-id")
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        assert service.find_orphans() == []                               # not even listed
+        api(c, "post", "stop", {"challenge_id": cid})
+        wait_for(c, cid, None)
+        service.reap_once()
+        assert 800 in client._guests and 801 in client._guests
+
+
+def test_reused_vm_id_is_not_deleted_and_flagged(app):
+    """Our VM was removed by hand and someone reused its ID (even its name) in the pool."""
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        row = ProxmoxInstance.query.one()
+        client = get_client()
+        del client._guests[row.vmid]
+        _foreign(client, row.vmid, row.name)                               # same id, same name, no marker
+        api(c, "post", "stop", {"challenge_id": cid})
+        end = time.time() + 10
+        while time.time() < end:
+            db.session.expire_all()
+            if ProxmoxInstance.query.one().status == "attention":
+                break
+            time.sleep(0.1)
+        row = ProxmoxInstance.query.one()
+        assert row.status == "attention" and "instance ID" in row.error
+        assert row.vmid in client._guests                                  # untouched
+        service.reap_once()
+        assert row.vmid in client._guests                                  # reaper never retries it
+        # the student is not stuck: they can start a new machine
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+
+
+def test_renamed_machine_is_not_deleted(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        row = ProxmoxInstance.query.one()
+        get_client()._guests[row.vmid]["name"] = "renamed-by-a-human"
+        row.expires_at = utcnow() - timedelta(minutes=1)
+        db.session.commit()
+        service.reap_once()
+        db.session.expire_all()
+        assert ProxmoxInstance.query.one().status == "attention"
+        assert row.vmid in get_client()._guests
+
+
+def test_orphans_only_lists_and_deletes_ctfd_machines(app):
+    with app.app_context():
+        client = get_client()
+        m = "c" * 32
+        _foreign(client, 600, "ctfd-c9-a9-left", desc=service.description_for(m, 9, 9), status="stopped")
+        _foreign(client, 601, "ctfd-c9-a9-human")                          # lookalike, no id
+        found = service.find_orphans()
+        assert [(o["vmid"], o["marker"]) for o in found] == [(600, m)]
+        # a tampered selection cannot delete something else
+        res = service.delete_orphans([{"vmid": 601, "name": "ctfd-c9-a9-human", "node": "pve1", "marker": m}])
+        assert res[0]["deleted"] is False and 601 in client._guests
+        res = service.delete_orphans(found)
+        assert res[0]["deleted"] is True and 600 not in client._guests
+        assert {100, 601, 9001, 9002} <= set(client._guests)
+
+
+def test_deleting_a_challenge_destroys_its_machines(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        vmid = ProxmoxInstance.query.one().vmid
+        admin = login_as_user(app, name="admin", password="password")
+        r = admin.delete("/api/v1/challenges/%d" % cid, json="")
+        assert r.status_code == 200
+        assert get_client().get_guest(vmid) is None
+
+
+def test_hidden_challenge_and_logged_out_access(app):
+    with app.app_context():
+        cid = make_challenge()
+        ProxmoxChallenge.query.get(cid).state = "hidden"
+        db.session.commit()
+        register_user(app)
+        c = login_as_user(app)
+        assert api(c, "post", "start", {"challenge_id": cid}).status_code == 404
+        anon = app.test_client()
+        assert anon.get("/plugins/proxmox_instances/api/status/%d" % cid).status_code in (302, 403)
+
+
+def test_teams_mode_shares_one_machine_per_team_and_requires_a_team():
+    reset_mock()
+    app = create_ctfd(enable_plugins=True, user_mode="teams")
+    try:
+        with app.app_context():
+            cid = make_challenge()
+            register_user(app, name="loner", email="l@e.com", password="pw123456")
+            loner = login_as_user(app, name="loner", password="pw123456")
+            r = api(loner, "post", "start", {"challenge_id": cid})
+            assert r.status_code == 403 and "team" in r.get_json()["error"].lower()
+
+            team = gen_team(app.db, name="T", email="t@e.com", member_count=2)
+            from CTFd.models import Users
+            m1, m2 = [u for u in Users.query.filter_by(team_id=team.id).all()][:2]
+            c1 = login_as_user(app, name=m1.name, password="password")
+            c2 = login_as_user(app, name=m2.name, password="password")
+            api(c1, "post", "start", {"challenge_id": cid})
+            wait_for(c1, cid, "running")
+            # teammate sees the same machine and does not get a second one
+            assert wait_for(c2, cid, "running")["instance"]["ip"]
+            api(c2, "post", "start", {"challenge_id": cid})
+            assert ProxmoxInstance.query.count() == 1
+    finally:
+        destroy_ctfd(app)
+        reset_mock()
+
+
+# ---------------------------------------------------------------------------
+# Admin settings panel
+# ---------------------------------------------------------------------------
+SECRET = "0c5a1f7e-2b9d-4c3e-9a61-7d2f3b8e9c11"
+
+
+def admin_api(app, method, path, body=None):
+    admin = login_as_user(app, name="admin", password="password")
+    fn = getattr(admin, method)
+    # JSON body (even empty) so the test client sends the CSRF header, like the admin page does
+    return fn("/plugins/proxmox_instances/admin/" + path, **({"json": body if body is not None else {}} if method != "get" else {}))
+
+
+@pytest.fixture()
+def panel_env(monkeypatch):
+    """Let the panel own pool and prefix (the module pins them via env for other tests)."""
+    monkeypatch.delenv("PROXMOX_POOL", raising=False)
+    monkeypatch.delenv("PROXMOX_NAME_PREFIX", raising=False)
+    monkeypatch.delenv("PROXMOX_MAX_ACTIVE_PER_ACCOUNT", raising=False)
+
+
+def test_settings_saved_and_secret_never_leaves_the_server(app, panel_env):
+    from CTFd.utils import get_config
+    from CTFd.plugins.proxmox_instances import config as cfg
+    with app.app_context():
+        r = admin_api(app, "post", "settings", {
+            "url": "https://pve.lab.local:8006/", "token_id": "ctfd@pve!students",
+            "token_secret": SECRET, "pool": "ctf-students", "verify_tls": "true",
+            "max_active_per_account": "3", "ip_allowlist": "10.50.0.0/24, 10.51.0.0/24"})
+        assert r.status_code == 200, r.get_json()
+        assert SECRET not in r.get_data(as_text=True)
+        got = admin_api(app, "get", "settings")
+        body = got.get_data(as_text=True)
+        assert SECRET not in body
+        s = got.get_json()["settings"]
+        assert s["token_secret"]["is_set"] is True and "value" not in s["token_secret"]
+        assert s["url"]["value"] == "https://pve.lab.local:8006"      # trailing slash removed
+        assert s["pool"]["value"] == "ctf-students" and s["pool"]["source"] == "panel"
+        assert s["max_active_per_account"]["value"] == 3
+        stored = get_config("proxmox_token_secret")
+        assert stored.startswith("fernet:") and SECRET not in stored  # encrypted at rest
+        assert cfg.get("token_secret") == SECRET
+        from CTFd.plugins.proxmox_instances.config import settings
+        assert settings.ip_allowlist == ["10.50.0.0/24", "10.51.0.0/24"]
+
+
+def test_blank_secret_keeps_it_and_clear_removes_it(app, panel_env):
+    from CTFd.plugins.proxmox_instances import config as cfg
+    with app.app_context():
+        admin_api(app, "post", "settings", {"token_secret": SECRET, "pool": "ctf-students"})
+        admin_api(app, "post", "settings", {"token_secret": "", "url": "https://pve2.lab:8006"})
+        assert cfg.get("token_secret") == SECRET
+        admin_api(app, "post", "settings", {"clear_token_secret": True})
+        assert cfg.get("token_secret") is None
+
+
+def test_environment_pins_a_field(app, monkeypatch):
+    with app.app_context():
+        monkeypatch.setenv("PROXMOX_POOL", "pinned-pool")
+        admin_api(app, "post", "settings", {"pool": "something-else"})
+        s = admin_api(app, "get", "settings").get_json()["settings"]
+        assert s["pool"]["source"] == "env" and s["pool"]["value"] == "pinned-pool"
+
+
+def test_settings_validation(app, panel_env):
+    with app.app_context():
+        r = admin_api(app, "post", "settings", {
+            "url": "ftp://nope", "token_id": "no-realm", "ip_allowlist": "10.0.0.0/33",
+            "pool": "bad pool!", "name_prefix": "UPPER", "vmid_min": "9000", "vmid_max": "8000",
+            "max_active_per_account": "0"})
+        assert r.status_code == 400
+        errors = r.get_json()["errors"]
+        for field in ("url", "token_id", "ip_allowlist", "pool", "name_prefix", "vmid_max",
+                      "max_active_per_account"):
+            assert field in errors, field
+        # nothing was saved
+        s = admin_api(app, "get", "settings").get_json()["settings"]
+        assert s["url"]["value"] == "" and s["pool"]["value"] == ""
+
+
+def test_pool_and_prefix_locked_while_machines_run(app, panel_env):
+    with app.app_context():
+        admin_api(app, "post", "settings", {"pool": "ctf-students", "name_prefix": "ctfd"})
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "running")
+        r = admin_api(app, "post", "settings", {"pool": "lab-teaching"})
+        assert r.status_code == 400 and "running" in r.get_json()["errors"]["pool"]
+        r = admin_api(app, "post", "settings", {"name_prefix": "other"})
+        assert r.status_code == 400
+        # other settings can still change
+        assert admin_api(app, "post", "settings", {"renew_minutes": "30"}).status_code == 200
+
+
+def test_test_connection_lists_pools(app, panel_env):
+    with app.app_context():
+        r = admin_api(app, "post", "test-connection", {})
+        data = r.get_json()
+        assert r.status_code == 200 and data["pools"] == ["ctf-students", "lab-teaching", "production"]
+        assert data["version"]
+        bad = admin_api(app, "post", "test-connection", {"url": "not a url"})
+        assert bad.status_code == 400 and "url" in bad.get_json()["errors"]
+
+
+def test_students_cannot_read_or_change_settings(app):
+    with app.app_context():
+        register_user(app)
+        c = login_as_user(app)
+        for method, path, body in (("get", "settings", None), ("post", "settings", {"pool": "x"}),
+                                   ("post", "test-connection", {})):
+            fn = getattr(c, method)
+            r = fn("/plugins/proxmox_instances/admin/" + path, **({"json": body} if body is not None else {}))
+            assert r.status_code in (302, 403), (path, r.status_code)
+
+
+# ---------------------------------------------------------------------------
+# Only the starter (or an admin) can stop
+# ---------------------------------------------------------------------------
+def test_only_the_starter_or_an_admin_can_stop_a_team_machine():
+    reset_mock()
+    app = create_ctfd(enable_plugins=True, user_mode="teams")
+    try:
+        with app.app_context():
+            cid = make_challenge()
+            team = gen_team(app.db, name="T", email="t@e.com", member_count=2)
+            from CTFd.models import Users
+            starter, mate = [(u.id, u.name) for u in Users.query.filter_by(team_id=team.id).all()][:2]
+            c_starter = login_as_user(app, name=starter[1], password="password")
+            c_mate = login_as_user(app, name=mate[1], password="password")
+            api(c_starter, "post", "start", {"challenge_id": cid})
+            mine = wait_for(c_starter, cid, "running")["instance"]
+            theirs = wait_for(c_mate, cid, "running")["instance"]
+            assert mine["can_stop"] is True and mine["started_by_me"] is True
+            assert theirs["can_stop"] is False and theirs["started_by"] == starter[1]
+
+            r = api(c_mate, "post", "stop", {"challenge_id": cid})
+            assert r.status_code == 403
+            assert ProxmoxInstance.query.one().status == "running"
+            # the teammate can still extend it
+            assert api(c_mate, "post", "renew", {"challenge_id": cid}).status_code == 200
+
+            # an admin can stop it from the console
+            inst_id = ProxmoxInstance.query.one().id
+            assert admin_api(app, "post", "instances/%d/stop" % inst_id).status_code == 200
+            wait_for(c_starter, cid, None)
+
+            # and the starter can stop their own machine
+            api(c_starter, "post", "start", {"challenge_id": cid})
+            wait_for(c_starter, cid, "running")
+            assert api(c_starter, "post", "stop", {"challenge_id": cid}).status_code == 200
+            wait_for(c_starter, cid, None)
+    finally:
+        destroy_ctfd(app)
+        reset_mock()
+
+
+# ---------------------------------------------------------------------------
+# Admin monitor: list, edit, delete, forget
+# ---------------------------------------------------------------------------
+def _start_running(app, name="user", email="user@examplectf.com"):
+    cid = make_challenge(renewals=2)
+    register_user(app, name=name, email=email, password="password")
+    c = login_as_user(app, name=name, password="password")
+    api(c, "post", "start", {"challenge_id": cid})
+    wait_for(c, cid, "running")
+    return c, cid
+
+
+def test_admin_list_shows_who_started_it_and_live_state(app):
+    with app.app_context():
+        c, cid = _start_running(app, name="alice", email="alice@e.com")
+        data = admin_api(app, "get", "instances?scope=active").get_json()
+        row = data["instances"][0]
+        assert row["started_by"] == "alice" and row["challenge_name"] == "Box"
+        assert row["vmid"] and row["name"].startswith("ctfd-") and row["live"] == "running"
+        assert data["counts"]["running"] == 1
+        assert admin_api(app, "get", "instances?scope=active&q=nobody").get_json()["instances"] == []
+        assert len(admin_api(app, "get", "instances?scope=active&q=ALICE").get_json()["instances"]) == 1
+        # drift is visible
+        get_client()._guests[row["vmid"]]["name"] = "changed"
+        assert admin_api(app, "get", "instances").get_json()["instances"][0]["live"].startswith("MISMATCH")
+
+
+def test_admin_edit_time_left_and_extensions(app):
+    with app.app_context():
+        c, cid = _start_running(app)
+        api(c, "post", "renew", {"challenge_id": cid})
+        iid = ProxmoxInstance.query.one().id
+        r = admin_api(app, "post", "instances/%d/edit" % iid, {"minutes_left": 5, "reset_extensions": True})
+        assert r.status_code == 200
+        inst = r.get_json()["instance"]
+        assert 240 <= inst["seconds_left"] <= 300 and inst["renewals"] == 0
+        for bad in ({"minutes_left": 0}, {"minutes_left": 99999}, {"minutes_left": "x"}, {}):
+            assert admin_api(app, "post", "instances/%d/edit" % iid, bad).status_code == 400, bad
+
+
+def test_admin_bulk_delete_and_forget(app):
+    with app.app_context():
+        c1, cid = _start_running(app, name="u1", email="u1@e.com")
+        register_user(app, name="u2", email="u2@e.com", password="password")
+        c2 = login_as_user(app, name="u2", password="password")
+        api(c2, "post", "start", {"challenge_id": cid})
+        wait_for(c2, cid, "running")
+        ids = [i.id for i in ProxmoxInstance.query.all()]
+        vmids = [i.vmid for i in ProxmoxInstance.query.all()]
+        assert admin_api(app, "post", "instances/%d/forget" % ids[0]).status_code == 409   # running: refuse
+        assert admin_api(app, "post", "instances/bulk-stop", {"ids": ids}).status_code == 200
+        wait_for(c1, cid, None)
+        wait_for(c2, cid, None)
+        assert all(v not in get_client()._guests for v in vmids)
+        # forget: only drops the record, Proxmox untouched
+        api(c1, "post", "start", {"challenge_id": cid})
+        wait_for(c1, cid, "running")
+        row = ProxmoxInstance.query.filter_by(status="running").one()
+        get_client()._guests[row.vmid]["name"] = "renamed"
+        admin_api(app, "post", "instances/%d/stop" % row.id)
+        end = time.time() + 10
+        while time.time() < end:
+            db.session.expire_all()
+            if ProxmoxInstance.query.get(row.id).status == "attention":
+                break
+            time.sleep(0.1)
+        assert ProxmoxInstance.query.get(row.id).status == "attention"
+        assert admin_api(app, "post", "instances/%d/forget" % row.id).status_code == 200
+        db.session.expire_all()
+        assert ProxmoxInstance.query.get(row.id).status == "forgotten"
+        assert row.vmid in get_client()._guests
+
+
+def test_admin_monitor_is_admin_only(app):
+    with app.app_context():
+        register_user(app)
+        c = login_as_user(app)
+        for method, path in (("get", "instances"), ("post", "instances/1/stop"), ("post", "instances/1/edit"),
+                             ("post", "instances/1/forget"), ("post", "instances/bulk-stop"),
+                             ("post", "orphans/scan"), ("post", "orphans/delete")):
+            fn = getattr(c, method)
+            r = fn("/plugins/proxmox_instances/admin/" + path, **({"json": {}} if method == "post" else {}))
+            assert r.status_code in (302, 403), (path, r.status_code)
+
+
+def test_old_table_gets_the_new_column(app):
+    from sqlalchemy import inspect, text
+    from CTFd.plugins.proxmox_instances import _add_missing_columns
+    with app.app_context():
+        with db.engine.begin() as conn:
+            conn.execute(text("DROP INDEX IF EXISTS ix_proxmox_instances_marker"))
+            conn.execute(text("ALTER TABLE proxmox_instances DROP COLUMN marker"))
+        assert "marker" not in {c["name"] for c in inspect(db.engine).get_columns("proxmox_instances")}
+        _add_missing_columns()
+        assert "marker" in {c["name"] for c in inspect(db.engine).get_columns("proxmox_instances")}
+
+
+# ---------------------------------------------------------------------------
+# Event log
+# ---------------------------------------------------------------------------
+from CTFd.plugins.proxmox_instances.models import ProxmoxEvent  # noqa: E402
+from CTFd.plugins.proxmox_instances import events as ev_mod  # noqa: E402
+
+
+def _events(**kw):
+    db.session.expire_all()
+    return ProxmoxEvent.query.filter_by(**kw).order_by(ProxmoxEvent.id).all()
+
+
+def test_lifecycle_events_are_tagged(app):
+    with app.app_context():
+        c, cid = _start_running(app, name="alice", email="alice@e.com")
+        api(c, "post", "renew", {"challenge_id": cid})
+        api(c, "post", "stop", {"challenge_id": cid})
+        wait_for(c, cid, None)
+        inst = ProxmoxInstance.query.one()
+        end = time.time() + 10
+        while time.time() < end and not _events(action="deleted"):
+            time.sleep(0.1)   # the delete runs in a background thread
+        acts = [e.action for e in _events(instance_id=inst.id)]
+        for a in ("start_requested", "cloned", "running", "extended", "stop_requested", "deleted"):
+            assert a in acts, (a, acts)
+        for e in _events(instance_id=inst.id):
+            assert e.user_name == "alice" and e.challenge_name == "Box" and e.challenge_id == cid
+        start = _events(action="start_requested")[0]
+        assert start.actor_kind == "student" and start.actor_name == "alice" and start.actor_ip
+        assert _events(action="running")[0].actor_kind == "system" and _events(action="running")[0].vmid == inst.vmid
+
+
+def test_failed_start_logs_an_error_with_details(app):
+    with app.app_context():
+        cid = make_challenge()
+        register_user(app)
+        c = login_as_user(app)
+        get_client().fail_on = {"clone"}
+        api(c, "post", "start", {"challenge_id": cid})
+        wait_for(c, cid, "failed")
+        e = _events(action="start_failed")[0]
+        assert e.level == "error" and e.user_name == "user" and e.challenge_name == "Box"
+        assert "mock failure" in e.detail and "nothing was created" in e.detail
+
+
+def test_refused_delete_and_denied_stop_are_logged(app):
+    reset_mock()
+    app2 = create_ctfd(enable_plugins=True, user_mode="teams")
+    try:
+        with app2.app_context():
+            cid = make_challenge()
+            team = gen_team(app2.db, name="Red", email="r@e.com", member_count=2)
+            from CTFd.models import Users
+            (sid, sname), (mid, mname) = [(u.id, u.name) for u in Users.query.filter_by(team_id=team.id).all()][:2]
+            starter = login_as_user(app2, name=sname, password="password")
+            mate = login_as_user(app2, name=mname, password="password")
+            api(starter, "post", "start", {"challenge_id": cid})
+            wait_for(starter, cid, "running")
+            api(mate, "post", "stop", {"challenge_id": cid})
+            denied = _events(action="stop_denied")[0]
+            assert denied.level == "warning" and denied.actor_name == mname and denied.user_name == sname
+            assert denied.team_name == "Red"
+            row = ProxmoxInstance.query.one()
+            get_client()._guests[row.vmid]["name"] = "renamed"
+            api(starter, "post", "stop", {"challenge_id": cid})
+            end = time.time() + 10
+            while time.time() < end and not _events(action="delete_refused"):
+                time.sleep(0.1)
+            ref = _events(action="delete_refused")[0]
+            assert ref.level == "error" and "renamed" in ref.detail and ref.vmid == row.vmid
+    finally:
+        destroy_ctfd(app2)
+        reset_mock()
+
+
+def test_admin_actions_and_settings_are_logged_without_the_secret(app, panel_env):
+    with app.app_context():
+        admin_api(app, "post", "settings", {"pool": "ctf-students"})
+        c, cid = _start_running(app)
+        iid = ProxmoxInstance.query.one().id
+        admin_api(app, "post", "instances/%d/edit" % iid, {"minutes_left": 9})
+        e = _events(action="admin_edit")[0]
+        assert e.actor_kind == "admin" and e.actor_name == "admin" and "9 min" in e.message and e.user_name == "user"
+        admin_api(app, "post", "settings", {"token_secret": SECRET, "pool": "ctf-students", "renew_minutes": "45"})
+        s = _events(action="settings_changed")[-1]
+        assert "renew_minutes" in s.message and SECRET not in (s.message + (s.detail or ""))
+        assert "token_secret=(changed)" in s.detail
+        # anything that would echo the secret is scrubbed
+        ev_mod.record("test", "oops " + SECRET, detail="also " + SECRET)
+        t = _events(action="test")[0]
+        assert SECRET not in t.message and SECRET not in t.detail and "***" in t.message
+
+
+def test_event_api_filters_csv_and_access(app):
+    with app.app_context():
+        c, cid = _start_running(app)
+        get_client().fail_on = {"clone"}
+        register_user(app, name="bob", email="bob@e.com", password="password")
+        b = login_as_user(app, name="bob", password="password")
+        api(b, "post", "start", {"challenge_id": cid})
+        wait_for(b, cid, "failed")
+        allr = admin_api(app, "get", "events").get_json()
+        assert allr["total"] >= 5 and allr["counts"]["error"] >= 1 and "start_failed" in allr["actions"]
+        errs = admin_api(app, "get", "events?level=error").get_json()["events"]
+        assert errs and all(e["level"] == "error" for e in errs) and errs[0]["user_name"] == "bob"
+        iid = ProxmoxInstance.query.filter_by(user_id=2).first().id
+        mine = admin_api(app, "get", "events?instance_id=%d" % iid).get_json()["events"]
+        assert mine and all(e["instance_id"] == iid for e in mine)
+        assert all(e["user_name"] == "bob" for e in admin_api(app, "get", "events?q=bob").get_json()["events"])
+        ev_mod.record("test", "=HYPERLINK(\"http://evil\")")
+        csv_text = admin_api(app, "get", "events.csv").get_data(as_text=True)
+        assert csv_text.splitlines()[0].startswith("id,time,level,action,message")
+        assert "'=HYPERLINK" in csv_text
+        register_user(app, name="eve", email="eve@e.com", password="password")
+        eve = login_as_user(app, name="eve", password="password")
+        for path in ("events", "events.csv"):
+            assert eve.get("/plugins/proxmox_instances/admin/" + path).status_code in (302, 403)
+
+
+def test_old_events_are_pruned(app):
+    with app.app_context():
+        ev_mod.record("test", "old one")
+        ev_mod.record("test", "new one")
+        old = _events(action="test")[0]
+        old.created_at = utcnow() - timedelta(days=100)
+        db.session.commit()
+        assert ev_mod.prune(90) == 1
+        assert [e.message for e in _events(action="test")] == ["new one"]

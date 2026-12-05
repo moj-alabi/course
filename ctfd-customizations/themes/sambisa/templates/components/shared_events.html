@@ -1,0 +1,76 @@
+{#- One live-notification connection per browser instead of one per tab.
+
+    The theme opens an EventSource to /events on every page. Each one keeps an HTTP connection
+    open, and browsers allow only 6 per server over plain HTTP, so a few open tabs (or the
+    scoreboard panel) stalled every other request. This replaces EventSource for /events only:
+      * one tab (whoever holds the Web Lock "ctfd-events") keeps the real connection and
+        forwards every message to the other tabs with a BroadcastChannel;
+      * when that tab closes, the lock passes to another tab, which reconnects;
+      * inside the scoreboard panel (?embed=1) there is no connection at all;
+      * browsers without Web Locks / BroadcastChannel keep the normal per-tab behaviour.
+    Must run before the theme scripts. -#}
+<script>
+(function () {
+  var Native = window.EventSource;
+  if (!Native) return;
+  var embedded = /[?&]embed=1(&|$)/.test(location.search);
+  var shareable = !!(navigator.locks && window.BroadcastChannel);
+  var TYPES = ["message", "notification", "ping"];
+
+  function isEventsUrl(url) {
+    try { var u = new URL(url, location.href); return u.origin === location.origin && /\/events$/.test(u.pathname); }
+    catch (e) { return false; }
+  }
+
+  function Shared(url) {
+    var self = this;
+    this.url = url; this.readyState = 0; this.withCredentials = false;
+    this.onopen = this.onmessage = this.onerror = null;
+    this._listeners = {};
+    this._real = null;
+    if (embedded) return;               // the panel never needs live notifications
+    this._channel = new BroadcastChannel("ctfd-events");
+    this._channel.onmessage = function (e) { self._deliver(e.data.type, e.data.data, e.data.id); };
+    // Wait until this tab is the one holding the lock, then keep the real connection open.
+    navigator.locks.request("ctfd-events", function () {
+      return new Promise(function (release) {
+        self._release = release;
+        if (self.readyState === 2) { release(); return; }
+        var real = self._real = new Native(url);
+        real.onopen = function (e) { self.readyState = 1; if (self.onopen) self.onopen(e); };
+        real.onerror = function (e) { self.readyState = real.readyState; if (self.onerror) self.onerror(e); };
+        TYPES.forEach(function (type) {
+          real.addEventListener(type, function (e) {
+            self._channel.postMessage({ type: type, data: e.data, id: e.lastEventId });
+            self._deliver(type, e.data, e.lastEventId);
+          });
+        });
+      });
+    });
+    this.readyState = 1;
+  }
+  Shared.prototype._deliver = function (type, data, id) {
+    var ev = new MessageEvent(type, { data: data, lastEventId: id || "" });
+    (this._listeners[type] || []).slice().forEach(function (fn) { try { fn.call(this, ev); } catch (err) { console.error(err); } }, this);
+    if (type === "message" && this.onmessage) this.onmessage(ev);
+  };
+  Shared.prototype.addEventListener = function (type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); };
+  Shared.prototype.removeEventListener = function (type, fn) {
+    this._listeners[type] = (this._listeners[type] || []).filter(function (f) { return f !== fn; });
+  };
+  Shared.prototype.close = function () {
+    this.readyState = 2;
+    if (this._real) this._real.close();
+    if (this._channel) this._channel.close();
+    if (this._release) this._release();
+  };
+  Shared.CONNECTING = 0; Shared.OPEN = 1; Shared.CLOSED = 2;
+
+  window.EventSource = function (url, opts) {
+    if (isEventsUrl(url) && (embedded || shareable)) return new Shared(url);
+    return new Native(url, opts);
+  };
+  window.EventSource.prototype = Native.prototype;
+  window.EventSource.CONNECTING = 0; window.EventSource.OPEN = 1; window.EventSource.CLOSED = 2;
+})();
+</script>

@@ -1,0 +1,257 @@
+# CTFd customizations: sambisa theme + Proxmox instances
+
+This folder holds everything added on top of stock CTFd 3.8.x:
+
+| Item | Path | What it does |
+|---|---|---|
+| Theme | `themes/sambisa` | The sambisa look. Template fixes are listed at the bottom. |
+| Plugin | `plugins/proxmox_instances` | A "proxmox" challenge type. Students press **Start** and get their own QEMU VM or LXC container, cloned from a Proxmox template you pick on the challenge. |
+
+No Docker images are used for student machines. Everything goes through the Proxmox API.
+
+## 1. Install into a CTFd checkout
+
+```bash
+git clone https://github.com/CTFd/CTFd.git          # on the CTFd VM (or reuse your checkout)
+./install.sh /path/to/CTFd                            # copies theme + plugin into CTFd/CTFd/...
+```
+
+If CTFd runs from Docker Compose (the stock `docker-compose.yml` builds from the checkout),
+rebuild so the files are inside the image: `docker compose up -d --build`.
+
+Then, in the admin panel, pick **Config > Theme > sambisa**.
+Do this after the first-time setup, not during it.
+
+## 2. Prepare Proxmox
+
+Everything below is run on a Proxmox node as root. Replace the names to suit you.
+
+### 2.1 Templates
+
+* **QEMU templates:** install and enable the *QEMU guest agent* in the guest and tick
+  "QEMU Guest Agent" in the VM options. The plugin reads the VM's IP from the agent.
+* **LXC templates:** the container must get an IPv4 address by DHCP (or a static one baked in).
+* Convert each to a template (right-click > Convert to template). Only templates show up in the picker.
+* Put the student machines on an isolated network (own VLAN or SDN VNet) that your VPN can reach.
+  Students must not be able to reach CTFd, the Proxmox management network, or each other.
+  Use the Proxmox firewall or your switch for that. The plugin does not do network isolation.
+
+### 2.2 Pool, role, user and API token
+
+```bash
+pveum pool add ctf-students --comment "CTFd student machines"
+
+# Starting-point role. Check it against your Proxmox version (see 2.3).
+pveum role add CTFdStudents --privs "VM.Allocate VM.Clone VM.Audit VM.PowerMgmt VM.Config.Disk VM.Config.CPU VM.Config.Memory VM.Config.Network VM.Config.Options VM.Config.HWType VM.Config.Cloudinit Datastore.AllocateSpace Datastore.Audit Pool.Audit SDN.Use"
+pveum role add CTFdTemplates --privs "VM.Audit VM.Clone"
+
+pveum user add ctfd@pve --comment "CTFd service account"
+pveum user token add ctfd@pve students --privsep 1     # prints the secret ONCE. Save it.
+
+# Token (privilege separated) permissions
+pveum acl modify /pool/ctf-students --tokens 'ctfd@pve!students' --roles CTFdStudents
+pveum acl modify /vms/9001 --tokens 'ctfd@pve!students' --roles CTFdTemplates   # one line per template
+pveum acl modify /storage/local-lvm --tokens 'ctfd@pve!students' --roles PVEDatastoreUser
+# if you use an SDN VNet:  pveum acl modify /sdn/zones/<zone>/<vnet> --tokens 'ctfd@pve!students' --roles PVESDNUser
+```
+
+The token can only touch the pool, the listed templates and the storage. It cannot reach other VMs.
+If the token leaks, delete it: `pveum user token remove ctfd@pve students`.
+
+### 2.3 Check it works before a class
+
+Proxmox privilege names differ a little between versions, and I could only test the plugin against a
+built-in mock, not a real Proxmox. So test once, by hand:
+
+1. Fill in Admin > Proxmox (section 3) and press **Test connection and load pools**.
+2. Save. The page should say the settings look complete.
+3. Create a "proxmox" challenge. The **Proxmox template** dropdown must list your templates. If it is
+   empty, the token lacks `VM.Audit` on the templates.
+4. Log in as a test student, press **Start machine**. If it fails, the admin page shows the exact
+   Proxmox error in the *Detail* column (students only see a generic message).
+
+## 3. Configure CTFd
+
+Open **Admin > Proxmox** and fill in **Connection and settings**:
+
+1. Proxmox URL, API token ID and API token secret.
+2. Press **Test connection and load pools**. It shows the Proxmox version and fills the **Pool**
+   dropdown with the pools the token can see. If the list is empty, give the token `Pool.Audit`.
+3. Pick the pool, adjust the limits if you like, and press **Save settings**.
+   The green "Settings look complete" banner means students can start machines.
+
+How settings are stored:
+
+* Saved in CTFd's database. The API token secret is encrypted with a key derived from CTFd's
+  `SECRET_KEY` and is never sent back to the browser. The field shows "Saved. Leave blank to keep it."
+  If you change `SECRET_KEY`, enter the secret again.
+* Any `PROXMOX_*` environment variable (see `env.example`) overrides the panel. Those fields
+  show as read-only with the variable's name, which is useful for pinning the secret outside the database.
+* Pool and name prefix cannot be changed while machines are running, because machines are only ever deleted
+  when they match both. Stop them first.
+
+| Setting | Meaning |
+|---|---|
+| Proxmox URL | `https://host:8006` |
+| API token ID / secret | The token from section 2.2. |
+| Verify TLS, CA bundle | Keep verification on. Point the CA bundle at your lab CA if Proxmox uses one. |
+| Pool | Every clone goes in this pool. Only machines in it are ever deleted. |
+| Name prefix | Clone names start with this (default `ctfd`). Only machines with this prefix are ever deleted. |
+| VM ID from / to | Optional range of VM IDs for students. |
+| Full clones, storage | Linked clones are the default (fast, small). They need storage that supports them, such as ZFS, LVM-thin or Ceph. |
+| Only hand out IPs in | Optional CIDRs. Addresses outside them are ignored. |
+| Running per student/team | Default 2. |
+| Running in total | Default 50. Sized to protect your cluster. |
+| Minutes per extension | Default 60. |
+| Start timeout | Seconds to wait for clone, boot and an IP (default 300). |
+
+`PROXMOX_PROVIDER=mock` (environment only) swaps Proxmox for an in-memory fake, for testing.
+
+CTFd behind a Cloudflare tunnel:
+
+* Set `REVERSE_PROXY=true` (already in the stock compose file) so CTFd sees the real client IP.
+  Rate limits and logs depend on it. Check Admin > Submissions or the logs show real IPs, not the tunnel's.
+* Set a fixed `SECRET_KEY` if you run more than one worker.
+* Run CTFd with gunicorn (the stock Docker setup does), not `python serve.py`.
+* The page `/register` is public. Turn on email verification and, if your students share an email
+  domain, restrict registration to it (Admin > Config > Accounts). The machines are only reachable
+  over your VPN, but anyone who registers could otherwise start machines and use up capacity.
+  The per-account and total limits are your safety net.
+
+## 4. Use it
+
+1. **Admin > Challenges > Create > "proxmox"**.
+2. Pick the **Proxmox template** (listed live from Proxmox). Set the service port, lifetime and how
+   many extensions are allowed. Optionally write instructions such as `ssh student@{ip} -p {port}`.
+3. Add a flag the usual way, then set the challenge to visible.
+4. Students open the challenge and press **Start machine**. They see `IP:port`, a countdown,
+   **Extend** and **Stop**. Machines are destroyed on stop or expiry.
+
+### Monitoring (Admin > Proxmox > Student machines)
+
+* Counts of running, starting, stopping and needs-attention machines, refreshed every 10 seconds.
+* One row per machine: who started it (and their team), challenge, VM ID, name, node, IP, CTFd's status,
+  **what Proxmox currently reports** for that VM, start time, time left and extensions used.
+  A red **MISMATCH** means the VM in Proxmox no longer looks like the one CTFd created.
+* Filter (running and needing attention, or all) and search by user, team, challenge, VM ID or IP.
+* **Edit** a running machine: set the time left (1 minute to 7 days) and/or give back its extensions.
+* **Delete** one machine, or tick several and **Delete selected**. The confirmation names each exact VM.
+* **Remove from CTFd** (for needs-attention, failed or stuck rows) drops CTFd's record only and never touches Proxmox.
+  Use it after you have dealt with the VM in Proxmox yourself.
+* **Leftover CTFd machines**: **Scan** lists machines that carry a CTFd instance ID but that CTFd no longer
+  tracks (for example after a crash). Tick the ones to delete, then **Delete selected leftovers**.
+
+### Event log (Admin > Proxmox > Event log)
+
+Every step is recorded for troubleshooting:
+
+* **Starts:** requested, refused (limits, not configured), cloned, VM ID taken, running, failed, timed out.
+* **Stops:** requested, denied (teammate), deleted, expired, delete retried, delete refused.
+* **Changes:** extended, admin edit, admin delete, removed from CTFd, leftover deleted or refused,
+  settings changed, connection test failed.
+
+Each row shows the time, the level (info, warning or error) and what happened. It also shows the **student
+and team** the machine belongs to, the **challenge**, the machine (instance #, VM ID, node), and **who
+triggered it**: the student, an admin, or the system (expiry, background start), with their IP. Names are copied into the log, so it
+still reads correctly after a user or challenge is deleted.
+
+* Errors carry the full detail. Click a row to expand it.
+* Filter by level, action, challenge, instance or free text (user, team, IP, message).
+  The **Log** button on a machine row shows only that machine's events.
+* **Download CSV** exports the current filter (cells that look like spreadsheet formulas are escaped).
+* The API token secret is scrubbed from every message. Settings changes log *which* fields changed,
+  never the secret.
+* Events older than **Keep event log (days)** (default 90) are deleted automatically.
+* The same lines also go to CTFd's normal log output (`docker compose logs ctfd`).
+
+## 5. Safety rules built in
+
+Your pool can safely hold other VMs. CTFd only ever stops or deletes the exact VM it created:
+
+* Every clone gets a random **CTFd instance ID**, written into its Proxmox description
+  (`ctfd-instance: 3f9c...`) and stored in CTFd. Don't edit that line in Proxmox.
+* Before any stop or delete (student Stop, expiry, admin Delete, leftover cleanup, challenge deletion),
+  CTFd re-reads the VM from Proxmox and checks **all** of: VM ID, exact name, node, the configured pool,
+  not a template, and the instance ID in the description. It checks again right before the delete call.
+* If anything differs (renamed, moved, VM ID reused by someone else, description edited), **nothing is
+  touched**. The row turns red ("needs attention") with the exact reason, and it is never retried
+  automatically. The student can start a fresh machine.
+* Leftover cleanup never lists a VM without a CTFd instance ID, so other VMs in the pool are invisible to it.
+  It deletes only the rows you tick, re-checking each.
+* VM IDs are recorded only after Proxmox accepts the clone, so a failed start never points at someone else's VM.
+* Pool and name prefix cannot be changed while machines are running.
+* One live machine per account per challenge is enforced by the database. Per-account and global caps apply.
+* In team mode a machine belongs to the team. Any teammate sees it and can extend it, but only the
+  teammate who started it, or an admin, can stop and delete it.
+* Students never see the VM ID, node or Proxmox error text.
+
+The token still needs `VM.Audit` (to read the description) on the pool.
+
+## 6. Known limits
+
+* **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
+  would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
+* Not tested against a real Proxmox server. It is tested against a mock (16 automated tests, plus a
+  browser run of the whole flow in this theme). Do the check in section 2.3 first.
+* Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
+  stuck row is marked failed and cleaned up by the reaper within a few minutes.
+* The theme loads avatar images from `api.dicebear.com`. Students' browsers need internet access for those.
+* Run the tests: `PYTHONPATH=. pytest CTFd/plugins/proxmox_instances/tests -q` from the CTFd folder
+  (needs `pip install pytest`).
+
+## 7. What was changed in the sambisa theme
+
+The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
+
+1. The real theme was nested inside a full CTFd copy. It now sits directly at `CTFd/themes/sambisa`.
+2. `{% extends "templates/plain.html" %}` and similar paths fixed to `"plain.html"` etc.
+3. `base.html` was a placeholder (Bootstrap navbar, red "SAMBISA THEME ACTIVE" text). It now loads
+   `base.js`, which powers the menu. The stylesheet key is `assets/scss/main.scss`.
+4. `window.strings` is defined so the challenge page script no longer crashes before loading challenges.
+5. Removed `gravatar` calls (gone in CTFd 3.8), and `%(x)d` placeholders became `%(x)s` (MarkupSafe 3).
+6. The scoreboard no longer prints a solve count. CTFd does not provide one.
+7. The radar chart only shows with 3 or more challenge categories. That is by design in the theme.
+8. `setup.html` needs `assets/js/setup.js`, which is not built, so do not set this theme before first-time setup.
+9. Profile pages (user and team, private and public):
+   * **One page, no tabs.** Solves, Breakdown and Timeline (and Members for teams) are shown one after another.
+   * **Solves** keeps the theme's original look and is listed oldest first, so it reads as the history of when
+     each flag was captured (date and time to the second).
+   * **Key beside the radar**: one row per category with points, solved/total and a bar. Click a row to
+     open that category's challenge list. On narrow screens it sits under the radar. The radar keeps
+     the theme's original tooltip (category totals only). With exactly 2 categories the theme's bar
+     chart now shows (before, neither chart showed).
+   * The "Where the points came from" sections start collapsed, so long histories stay short.
+10. **Scoreboard**: the ranking is unchanged. A note at the top tells users they can click a player or team.
+   Clicking a row opens a **compact panel** under it that fits on one screen (about 540px tall on a desktop),
+   using the full page width, laid out in two rows:
+   **Solves | Solve percentages** on top, **Timeline | Category breakdown** (radar plus key) below.
+   Long solve lists scroll inside their own box. Clicking a category in the key filters the Solves column to that category.
+   The panel leaves out the profile header (the row shows name, rank and score), the per-challenge breakdown
+   list and team members. **Open full profile** has everything. **Close**, or clicking the row again, closes it, and
+   only one panel is open at a time. Ctrl/Cmd-click or middle-click opens the full profile page directly.
+   The 2 x 2 layout holds down to a 600px-wide panel (the key moves under the radar); phones get one column.
+   The panel shows the public profile URL with `?embed=1`, laid out by `templates/embed.html`.
+   Radar labels: long two-word category names wrap onto two lines so names at the sides are not cut off.
+   Speed: the panel shows as soon as its content is in the page (it does not wait for fonts or avatar images),
+   starts loading while the pointer rests on a row, and draws its charts without the intro animation.
+   On both the panel and full profiles, the four data requests (solves, fails, awards, challenges) now run
+   at the same time instead of one after another, which matters behind a tunnel.
+12. **One live-notification connection per browser** (`templates/components/shared_events.html`). The theme
+   opened its own `/events` connection in every tab. Browsers allow only 6 connections to one server over
+   plain HTTP (for example `http://127.0.0.1:4000`), so after 3 or 4 tabs every page hung. Now one tab keeps the
+   connection and passes notifications to the others, the scoreboard panel opens none, and notifications
+   still reach every tab. The admin pages (CTFd's own admin theme) still open their own connection.
+   Also fixed: the notification sound pointed at a non-existent `luna-vite` theme folder.
+13. **Run CTFd with gevent in production.** With gunicorn's default "sync" workers, every open page holds a
+   worker through its live connection, and pages took up to 28 s in testing (0.2 s with gevent). CTFd's
+   Docker setup already uses gevent. If you start gunicorn yourself, add `--worker-class gevent`.
+14. **Admin accounts don't count.** Admins are hidden by default, so an admin's solves are stored and show on
+   the admin's own profile, but not in public solve counts or on the scoreboard. Test with a student account.
+11. Fixed an original theme bug: with challenges set to private (the default) and scores public, anyone
+   **not logged in** got a script error on profile pages, and Breakdown and Timeline never appeared. The
+   profile now falls back to the categories of the solved challenges. When there are fewer than 3, the theme's
+   bar chart shows instead of the radar.
+
+   The key lives in the profile templates and `templates/macros/profile_extras.html`, not in the built JS.
+   Theme JS is cached by browsers for an hour, so changed built files get new names in `static/manifest.json`.
+   If you edit a built file by hand, rename it too, or students' browsers keep the old copy.

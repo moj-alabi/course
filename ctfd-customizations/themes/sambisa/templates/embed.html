@@ -1,0 +1,103 @@
+{#- Bare, compact layout for showing a profile inside the scoreboard (?embed=1).
+    Solves | Breakdown | Timeline side by side, sized to fit on one screen. -#}
+{% extends "base.html" %}
+{% block content %}
+<script>window.PVE_EMBED = true; /* charts skip their intro animation inside the panel */</script>
+<div class="embedProfile">
+  {% block framedContent %}{% endblock framedContent %}
+</div>
+{% endblock content %}
+{% block scripts %}
+{{ super() }}
+<style>
+  :root {
+    --icon-wall: url("{{ url_for('views.themes', path='img/assets/icon-wall.svg') }}");
+    --triangular-bg: url("{{ url_for('views.themes', path='img/triangular-bg.svg') }}");
+    --halftone-tail: url("{{ url_for('views.themes', path='img/halftone-tail.svg') }}");
+    --low-poly-bg: url("{{ url_for('views.themes', path='img/particles/lowpoly.svg') }}");
+  }
+  html, body { background: transparent !important; overflow: hidden; height: auto !important; min-height: 0 !important; }
+  .embedProfile { padding: .6rem .75rem .75rem; }
+
+  /* two rows:  Solves | Solve percentages
+                 Timeline | Category breakdown */
+  .embedProfile > [x-data] {
+    display: grid; gap: .75rem 1.25rem; align-items: start; height: auto !important;
+    grid-template-columns: minmax(260px, 1fr) minmax(440px, 1.25fr);
+    grid-template-areas: "solves pct" "timeline cat";
+  }
+  /* let the two charts inside the Breakdown section take their own cells */
+  .embedProfile #tabBreakdown, .embedProfile #tabBreakdown > .frameContentWrapper { display: contents !important; }
+  .embedProfile #tabSolves { grid-area: solves; }
+  .embedProfile #tabBreakdown .progressBarChart:nth-child(1),
+  .embedProfile #tabBreakdown > .frameContentWrapper > .info { grid-area: pct; }
+  .embedProfile #tabBreakdown .progressBarChart:nth-child(2) { grid-area: cat; }
+  .embedProfile #tabTimeline { grid-area: timeline; }
+  .embedProfile > [x-data] > :not(.tabPane) { grid-column: 1 / -1; }
+  .embedProfile > [x-data] > .frameContentWrap:empty,
+  .embedProfile > [x-data] > .frameContentWrap:not(:has(*)) { display: none; }
+  .embedProfile .tabPane { height: auto !important; margin: 0 !important; min-width: 0; }
+  .embedProfile .frameContentWrapper { max-width: none !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; }
+
+  /* the scoreboard row above already shows name, rank and score; the full profile has the rest */
+  .embedProfile #tabMembers, .embedProfile .profileDetailGroup, .embedProfile .totalScore,
+  .embedProfile .pveBreakdown, .embedProfile .pveHint { display: none !important; }
+
+  .embedProfile .sectionTitle { font-size: 1rem; margin: 0 0 .4rem; }
+
+  /* Solves: compact rows, scroll inside the column */
+  .embedProfile #tabSolves .frameContentWrapper { max-height: 190px; overflow-y: auto; padding-right: .25rem !important; }
+  .embedProfile #tabSolves .sectionTitle { position: sticky; top: 0; z-index: 1; background: #fff; padding-bottom: .2rem; }
+  .embedProfile #tabSolves .listItem { margin: 0 0 .35rem !important; padding: .35rem .6rem !important; min-height: 0 !important; border-width: 2px !important; }
+  .embedProfile #tabSolves .listItemDetailsPrimary { font-size: .9rem !important; line-height: 1.2; }
+  .embedProfile #tabSolves .listItemDetails > div:not(.listItemDetailsPrimary) { font-size: .72rem !important; line-height: 1.2; }
+  .embedProfile #tabSolves .listItem { flex-wrap: nowrap !important; align-items: center; gap: .5rem; border-bottom-width: 3px !important; border-radius: .6rem !important; }
+  .embedProfile #tabSolves .listItemNumber, .embedProfile #tabSolves .listItemDetails,
+  .embedProfile #tabSolves .listItemScore { min-height: 0 !important; padding: 0 !important; }
+  .embedProfile #tabSolves .listItemScore { width: auto !important; }
+  .embedProfile #tabSolves .listItemScoreValue { font-size: 1.05rem !important; }
+  .embedProfile #tabSolves .listItemScoreP { font-size: .75rem !important; }
+  .embedProfile #tabSolves .listItemDetails { min-width: 0; flex: 1 1 auto; }
+  .embedProfile #tabSolves .listItemDetails > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .embedProfile #tabSolves .listItemScore { font-size: 1rem !important; flex: 0 0 auto; }
+
+  /* Breakdown: small percentages bar, radar + key side by side */
+  .embedProfile .progressBarChart { margin: 0 !important; padding: 0 !important; min-height: 0 !important; }
+  .embedProfile .progressBarChart.chart { height: auto !important; }
+  .embedProfile .progressBarLegend small { font-size: .72rem; }
+  .embedProfile .radarWithKey { flex-wrap: nowrap; gap: .5rem; }
+  .embedProfile [x-ref="categoryRadar"] { flex: 1 1 300px !important; min-height: 270px !important; height: 270px !important; }
+  .embedProfile .radarKey { flex: 0 1 180px; max-height: 270px; gap: .2rem; align-self: center; }
+  .embedProfile .radarKeyRow { padding: .2rem .4rem; font-size: .78rem; }
+  .embedProfile .radarKeyHead { font-size: .68rem; }
+
+  /* Timeline */
+  .embedProfile .chartContainer.pveTimeline { height: 290px !important; max-width: none; }
+
+  /* medium panels: keep the 2 x 2 grid, put the key under the radar */
+  @media (max-width: 960px) {
+    .embedProfile > [x-data] { grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.15fr); gap: .75rem; }
+    .embedProfile .radarWithKey { flex-wrap: wrap; }
+    .embedProfile [x-ref="categoryRadar"] { flex-basis: 100% !important; height: 240px !important; min-height: 240px !important; }
+    .embedProfile .radarKey { flex-basis: 100%; max-height: 120px; }
+    .embedProfile .chartContainer.pveTimeline { height: 230px !important; }
+  }
+  /* phones: one column, same order */
+  @media (max-width: 600px) {
+    .embedProfile > [x-data] { grid-template-columns: 1fr; grid-template-areas: "solves" "pct" "cat" "timeline"; }
+  }
+</style>
+<script>
+  // Short times in the compact solves list ("4 Dec, 09:00"); the full profile keeps the long form.
+  window.addEventListener("load", function () {
+    setTimeout(function () {
+      document.querySelectorAll("#tabSolves time[data-time]").forEach(function (t) {
+        var d = new Date(t.getAttribute("data-time"));
+        if (!isNaN(d)) { t.textContent = d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); t.title = d.toLocaleString(); }
+      });
+    }, 300);
+  });
+  // Links inside the panel open in the main window, not inside the frame.
+  document.addEventListener("click", function (e) { var a = e.target.closest && e.target.closest("a[href]"); if (a && !a.target) a.target = "_top"; });
+</script>
+{% endblock scripts %}

@@ -1,0 +1,50 @@
+<div class="form-group">
+	<label>Proxmox template<br>
+		<small class="form-text text-muted">
+			Read live from Proxmox. Every student gets a clone of this template.
+		</small>
+	</label>
+	<select class="form-control" id="pve-template"
+		data-vmid="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}"
+		data-type="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}"
+		data-node="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}"
+		data-name="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
+		<option value="">Loading templates...</option>
+	</select>
+	<small class="form-text" id="pve-template-msg"></small>
+	<input type="hidden" name="guest_type" id="pve-guest-type" value="{{ challenge.guest_type if challenge is defined and challenge.guest_type else '' }}">
+	<input type="hidden" name="template_node" id="pve-template-node" value="{{ challenge.template_node if challenge is defined and challenge.template_node else '' }}">
+	<input type="hidden" name="template_vmid" id="pve-template-vmid" value="{{ challenge.template_vmid if challenge is defined and challenge.template_vmid else '' }}">
+	<input type="hidden" name="template_name" id="pve-template-name" value="{{ challenge.template_name if challenge is defined and challenge.template_name else '' }}">
+</div>
+<div class="form-row">
+	<div class="form-group col-md-6">
+		<label>Service port<br><small class="form-text text-muted">Port students connect to (22 for SSH, 80 for web, ...).</small></label>
+		<input type="number" class="form-control" name="service_port" min="1" max="65535"
+			value="{{ challenge.service_port if challenge is defined and challenge.service_port else 22 }}" required>
+	</div>
+	<div class="form-group col-md-6">
+		<label>Service label<br><small class="form-text text-muted">Shown next to the port, e.g. SSH, HTTP, RDP.</small></label>
+		<input type="text" class="form-control" name="service_label" maxlength="64"
+			value="{{ challenge.service_label if challenge is defined and challenge.service_label else 'SSH' }}">
+	</div>
+</div>
+<div class="form-group">
+	<label>Instructions shown to the student<br>
+		<small class="form-text text-muted">Optional. <code>{ip}</code> and <code>{port}</code> are replaced when the machine is running, e.g. <code>ssh student@{ip} -p {port}</code>.</small>
+	</label>
+	<input type="text" class="form-control" name="connection_hint" maxlength="500"
+		value="{{ challenge.connection_hint if challenge is defined and challenge.connection_hint else '' }}">
+</div>
+<div class="form-row">
+	<div class="form-group col-md-6">
+		<label>Lifetime (minutes)<br><small class="form-text text-muted">Machine is destroyed after this long (5 to 10080).</small></label>
+		<input type="number" class="form-control" name="ttl_minutes" min="5" max="10080"
+			value="{{ challenge.ttl_minutes if challenge is defined and challenge.ttl_minutes else 120 }}" required>
+	</div>
+	<div class="form-group col-md-6">
+		<label>Extensions allowed<br><small class="form-text text-muted">How many times a student can extend it.</small></label>
+		<input type="number" class="form-control" name="max_renewals" min="0" max="20"
+			value="{{ challenge.max_renewals if challenge is defined and challenge.max_renewals is not none else 3 }}" required>
+	</div>
+</div>

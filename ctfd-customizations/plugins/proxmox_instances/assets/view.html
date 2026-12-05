@@ -1,0 +1,67 @@
+{% extends "challenge.html" %}
+{% block description %}
+{{ super() }}
+<div class="pve-box" x-data="proxmoxInstance({{ challenge.id }})" x-cloak>
+  <template x-if="state === 'loading'"><p class="pve-line">Checking your machine...</p></template>
+
+  <template x-if="state === 'none'">
+    <div class="pve-line">
+      <button type="button" class="button textButton shade btn btn-primary" :disabled="busy" @click="start()">
+        <span>Start machine</span>
+      </button>
+      <small class="pve-muted">Your own {{ 'container' if challenge.guest_type == 'lxc' else 'virtual machine' }}, up to {{ challenge.ttl_minutes }} minutes.</small>
+    </div>
+  </template>
+
+  <template x-if="state === 'provisioning'">
+    <p class="pve-line">Starting your machine. This usually takes under a minute...</p>
+  </template>
+
+  <template x-if="state === 'stopping'">
+    <p class="pve-line">Shutting your machine down...</p>
+  </template>
+
+  <template x-if="state === 'running'">
+    <div>
+      <div class="pve-conn">
+        <code x-text="inst.ip + ':' + inst.port"></code>
+        <small class="pve-muted" x-text="inst.label"></small>
+        <button type="button" class="button textButton shade btn btn-sm btn-secondary" @click="copy()">
+          <span x-text="copied ? 'Copied' : 'Copy'"></span>
+        </button>
+      </div>
+      <p class="pve-line" x-show="inst.hint"><code x-text="inst.hint"></code></p>
+      <p class="pve-line">Time left: <strong x-text="clock"></strong></p>
+      <div class="pve-line">
+        <button type="button" class="button textButton shade btn btn-info" :disabled="busy || inst.renewals_left < 1" @click="renew()">
+          <span x-text="'Extend +' + inst.renew_minutes + ' min (' + inst.renewals_left + ' left)'"></span>
+        </button>
+        <button type="button" class="button textButton shade btn btn-danger" :disabled="busy" @click="stop()" x-show="inst.can_stop">
+          <span>Stop machine</span>
+        </button>
+      </div>
+      <p class="pve-line pve-muted" x-show="inst.started_by && !inst.started_by_me">
+        <small x-text="'Started by ' + inst.started_by + (inst.can_stop ? '' : '. Only they or an organiser can stop it.')"></small>
+      </p>
+    </div>
+  </template>
+
+  <template x-if="state === 'failed'">
+    <div class="pve-line">
+      <p x-text="inst.error"></p>
+      <button type="button" class="button textButton shade btn btn-primary" :disabled="busy" @click="start()"><span>Try again</span></button>
+    </div>
+  </template>
+
+  <p class="pve-error" x-show="message" x-text="message"></p>
+</div>
+<style>
+  [x-cloak]{display:none !important}
+  .pve-box{margin:1rem 0;padding:.75rem 1rem;border:1px solid rgba(128,128,128,.4);border-radius:.5rem}
+  .pve-line{margin:.5rem 0}
+  .pve-conn{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;margin:.25rem 0}
+  .pve-conn code{font-size:1.1em}
+  .pve-muted{opacity:.7}
+  .pve-error{color:#c0392b;margin:.5rem 0 0}
+</style>
+{% endblock %}

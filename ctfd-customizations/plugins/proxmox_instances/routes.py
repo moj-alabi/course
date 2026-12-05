@@ -1,0 +1,537 @@
+from flask import Blueprint, jsonify, render_template, request, session
+
+from CTFd.models import db
+from CTFd.utils.challenges import get_solve_ids_for_user_id
+from CTFd.utils.config import is_teams_mode
+from CTFd.utils.decorators import (
+    admins_only,
+    authed_only,
+    during_ctf_time_only,
+    ratelimit,
+    require_verified_emails,
+)
+from CTFd.utils.user import get_current_user, is_admin
+
+from CTFd.models import Users
+from CTFd.utils import set_config
+
+from . import config as cfg
+from . import events
+from . import service
+from .client import ProxmoxError, client_from, get_client
+from .config import settings
+from .models import ACTIVE_STATUSES, ProxmoxChallenge, ProxmoxEvent, ProxmoxInstance
+
+bp = Blueprint(
+    "proxmox_instances", __name__,
+    url_prefix="/plugins/proxmox_instances", template_folder="templates")
+
+
+def _error(message, code=400):
+    return jsonify({"success": False, "error": message}), code
+
+
+def _ok(**payload):
+    payload["success"] = True
+    return jsonify(payload)
+
+
+def _challenge_for(user, challenge_id):
+    """Load a challenge this user is allowed to see, or return (None, error)."""
+    chal = ProxmoxChallenge.query.filter_by(id=challenge_id).first()
+    if chal is None or (chal.state != "visible" and not is_admin()):
+        return None, _error("Challenge not found", 404)
+    prereqs = (chal.requirements or {}).get("prerequisites", [])
+    if prereqs and not is_admin() and not set(prereqs) <= get_solve_ids_for_user_id(user.id):
+        return None, _error("Challenge not found", 404)
+    if is_teams_mode() and user.team_id is None:
+        return None, _error("Join or create a team first.", 403)
+    return chal, None
+
+
+def _can_stop(inst, user):
+    """Only the student who started a machine, or an admin, may stop it."""
+    return inst is not None and (is_admin() or inst.user_id == user.id)
+
+
+def _with_owner(data, inst, user):
+    if data is None or inst is None:
+        return data
+    starter = Users.query.filter_by(id=inst.user_id).first()
+    data["started_by"] = starter.name if starter else None
+    data["started_by_me"] = inst.user_id == user.id
+    data["can_stop"] = _can_stop(inst, user)
+    return data
+
+
+def _challenge_id():
+    data = request.get_json(silent=True) or {}
+    try:
+        return int(data.get("challenge_id"))
+    except (TypeError, ValueError):
+        return None
+
+
+# ----------------------------------------------------------------------------
+# Student API
+# ----------------------------------------------------------------------------
+@bp.route("/api/status/<int:challenge_id>", methods=["GET"])
+@authed_only
+def status(challenge_id):
+    user = get_current_user()
+    chal, err = _challenge_for(user, challenge_id)
+    if err:
+        return err
+    inst = service.get_active(user.account_id, chal.id)
+    if inst is None:  # show the most recent failure so the student sees why
+        inst = (ProxmoxInstance.query
+                .filter_by(account_id=user.account_id, challenge_id=chal.id,
+                           status="failed")
+                .order_by(ProxmoxInstance.id.desc()).first())
+        if inst is not None and (service.utcnow() - inst.updated_at).total_seconds() > 600:
+            inst = None
+    return _ok(instance=_with_owner(service.serialize(inst, chal), inst, user), limits={
+        "max_active": settings.max_active_per_account,
+        "ttl_minutes": chal.ttl_minutes, "max_renewals": chal.max_renewals,
+        "renew_minutes": settings.renew_minutes})
+
+
+@bp.route("/api/start", methods=["POST"])
+@authed_only
+@during_ctf_time_only
+@require_verified_emails
+@ratelimit(method="POST", limit=10, interval=60)
+def start():
+    user = get_current_user()
+    chal, err = _challenge_for(user, _challenge_id())
+    if err:
+        return err
+    if settings.problems():
+        events.record("start_refused", "Start refused: plugin not configured", level="error", challenge=chal,
+                      user=user, detail="; ".join(settings.problems()))
+        return _error("Machines are not available right now. Tell an organiser.", 503)
+    try:
+        inst, created = service.start_instance(user, user.account_id, chal)
+    except service.QuotaError as exc:
+        events.record("start_refused", "Start refused: %s" % exc, level="warning", challenge=chal, user=user)
+        return _error(str(exc), 429)
+    return _ok(created=created, instance=_with_owner(service.serialize(inst, chal), inst, user))
+
+
+@bp.route("/api/stop", methods=["POST"])
+@authed_only
+@ratelimit(method="POST", limit=20, interval=60)
+def stop():
+    user = get_current_user()
+    chal, err = _challenge_for(user, _challenge_id())
+    if err:
+        return err
+    inst = service.get_active(user.account_id, chal.id)
+    if inst is None:
+        return _error("You have no running machine for this challenge.", 404)
+    if not _can_stop(inst, user):
+        events.record("stop_denied", "%s tried to stop a machine started by a teammate" % user.name,
+                      level="warning", inst=inst)
+        return _error("Only the teammate who started this machine, or an organiser, can stop it.", 403)
+    try:
+        events.record("stop_requested", "Stop requested", inst=inst)
+        if not service.stop_instance(inst):
+            return _error("The machine is already stopping.", 409)
+    except service.InstanceStateError as exc:
+        return _error(str(exc), 409)
+    db.session.refresh(inst)
+    return _ok(instance=_with_owner(service.serialize(inst, chal), inst, user))
+
+
+@bp.route("/api/renew", methods=["POST"])
+@authed_only
+@during_ctf_time_only
+@ratelimit(method="POST", limit=20, interval=60)
+def renew():
+    user = get_current_user()
+    chal, err = _challenge_for(user, _challenge_id())
+    if err:
+        return err
+    inst = service.get_active(user.account_id, chal.id)
+    if inst is None:
+        return _error("You have no running machine for this challenge.", 404)
+    try:
+        inst = service.renew_instance(inst, chal)
+    except service.InstanceStateError as exc:
+        return _error(str(exc), 409)
+    events.record("extended", "Extended by %s min (%s of %s extensions used)" % (
+        settings.renew_minutes, inst.renewals, chal.max_renewals), inst=inst)
+    return _ok(instance=_with_owner(service.serialize(inst, chal), inst, user))
+
+
+# ----------------------------------------------------------------------------
+# Admin
+# ----------------------------------------------------------------------------
+@bp.route("/admin", methods=["GET"])
+@admins_only
+def admin_console():
+    return render_template(
+        "plugins/proxmox_instances/templates/proxmox_admin.html", nonce=session.get("nonce"),
+        problems=settings.problems(), provider=settings.provider,
+        pool=settings.pool, prefix=settings.name_prefix,
+        max_per_account=settings.max_active_per_account,
+        max_total=settings.max_active_total)
+
+
+@bp.route("/admin/templates", methods=["GET"])
+@admins_only
+def admin_templates():
+    """Templates the challenge editor can choose from (read live from Proxmox)."""
+    problems = settings.problems()
+    if problems:
+        return jsonify({"success": False, "error": " ".join(problems), "templates": []})
+    try:
+        templates = get_client().list_templates()
+    except ProxmoxError as exc:
+        return jsonify({"success": False, "error": str(exc), "templates": []})
+    return jsonify({"success": True, "templates": [
+        {"type": t["type"], "node": t["node"], "vmid": t["vmid"], "name": t["name"]}
+        for t in templates]})
+
+
+@bp.route("/admin/instances", methods=["GET"])
+@admins_only
+def admin_instances():
+    """Machines with who started them and what Proxmox currently reports for each."""
+    scope = request.args.get("scope", "active")
+    q = (request.args.get("q") or "").strip().lower()[:100]
+    query = ProxmoxInstance.query
+    if scope == "active":
+        query = query.filter(ProxmoxInstance.status.in_(ACTIVE_STATUSES + ("attention",)))
+    rows = query.order_by(ProxmoxInstance.id.desc()).limit(500).all()
+
+    users = {u.id: u for u in Users.query.filter(Users.id.in_({r.user_id for r in rows} or {0})).all()}
+    from CTFd.models import Teams
+    team_ids = {u.team_id for u in users.values() if u.team_id}
+    teams = {t.id: t for t in Teams.query.filter(Teams.id.in_(team_ids or {0})).all()}
+    chals = {c.id: c for c in ProxmoxChallenge.query.filter(
+        ProxmoxChallenge.id.in_({r.challenge_id for r in rows} or {0})).all()}
+    live = service.live_state([r for r in rows if r.status in ACTIVE_STATUSES + ("attention",)])
+
+    out = []
+    for inst in rows:
+        chal = chals.get(inst.challenge_id)
+        if chal is None:
+            continue
+        u = users.get(inst.user_id)
+        t = teams.get(u.team_id) if u and u.team_id else None
+        item = dict(service.serialize(inst, chal, admin=True),
+                    challenge_name=chal.name,
+                    started_by=u.name if u else None,
+                    started_by_email=u.email if u else None,
+                    team_name=t.name if t else None,
+                    live=live.get(inst.vmid) if inst.vmid else None)
+        hay = " ".join(str(x or "") for x in (item["challenge_name"], item["started_by"],
+                                              item["team_name"], inst.name, inst.vmid, inst.ip)).lower()
+        if q and q not in hay:
+            continue
+        out.append(item)
+    counts = {
+        "running": ProxmoxInstance.query.filter_by(status="running").count(),
+        "starting": ProxmoxInstance.query.filter_by(status="provisioning").count(),
+        "stopping": ProxmoxInstance.query.filter_by(status="stopping").count(),
+        "attention": ProxmoxInstance.query.filter_by(status="attention").count(),
+    }
+    return jsonify({"success": True, "instances": out, "counts": counts,
+                    "proxmox_error": live.get("_error")})
+
+
+def _admin_delete(inst):
+    """Delete one machine for an admin. Always goes through the exact-match check."""
+    events.record("admin_delete", "Admin asked to delete VM %s '%s'" % (inst.vmid, inst.name), inst=inst)
+    if inst.status == "running":
+        if service.stop_instance(inst):
+            return "stopping"
+    elif inst.status in ("provisioning", "stopping", "attention"):
+        service._claim(inst.id, inst.status)
+        service.destroy_instance(inst.id, "stopped")
+    db.session.expire_all()
+    return ProxmoxInstance.query.get(inst.id).status
+
+
+@bp.route("/admin/instances/<int:instance_id>/stop", methods=["POST"])
+@admins_only
+def admin_stop(instance_id):
+    inst = ProxmoxInstance.query.get_or_404(instance_id)
+    status = _admin_delete(inst)
+    inst = ProxmoxInstance.query.get(instance_id)
+    return _ok(status=status, detail=inst.error if status == "attention" else None)
+
+
+@bp.route("/admin/instances/bulk-stop", methods=["POST"])
+@admins_only
+def admin_bulk_stop():
+    ids = (request.get_json(silent=True) or {}).get("ids") or []
+    try:
+        ids = sorted({int(i) for i in ids})[:200]
+    except (TypeError, ValueError):
+        return _error("ids must be a list of numbers")
+    results = []
+    for inst in ProxmoxInstance.query.filter(ProxmoxInstance.id.in_(ids or [0])).all():
+        status = _admin_delete(inst)
+        results.append({"id": inst.id, "status": status})
+    return _ok(results=results)
+
+
+@bp.route("/admin/instances/<int:instance_id>/edit", methods=["POST"])
+@admins_only
+def admin_edit(instance_id):
+    inst = ProxmoxInstance.query.get_or_404(instance_id)
+    data = request.get_json(silent=True) or {}
+    minutes = data.get("minutes_left")
+    if minutes in ("", None):
+        minutes = None
+    else:
+        try:
+            minutes = int(minutes)
+        except (TypeError, ValueError):
+            return _error("Time left must be a whole number of minutes.")
+        if not 1 <= minutes <= 10080:
+            return _error("Time left must be between 1 and 10080 minutes (7 days).")
+    reset = bool(data.get("reset_extensions"))
+    if minutes is None and not reset:
+        return _error("Nothing to change.")
+    try:
+        inst = service.admin_edit(inst, minutes_left=minutes, reset_extensions=reset)
+    except service.InstanceStateError as exc:
+        return _error(str(exc), 409)
+    chal = ProxmoxChallenge.query.get(inst.challenge_id)
+    return _ok(instance=service.serialize(inst, chal, admin=True))
+
+
+@bp.route("/admin/instances/<int:instance_id>/forget", methods=["POST"])
+@admins_only
+def admin_forget(instance_id):
+    """Drop CTFd's record without touching Proxmox (for machines already removed by hand)."""
+    inst = ProxmoxInstance.query.get_or_404(instance_id)
+    if inst.status == "running":
+        return _error("Stop it instead. Removing a running machine from CTFd would leave it running in Proxmox.", 409)
+    try:
+        service.forget_instance(inst)
+    except service.InstanceStateError as exc:
+        return _error(str(exc), 409)
+    return _ok()
+
+
+@bp.route("/admin/orphans/scan", methods=["POST"])
+@admins_only
+def admin_orphans_scan():
+    try:
+        return _ok(orphans=service.find_orphans())
+    except ProxmoxError as exc:
+        return _error(str(exc), 400)
+
+
+@bp.route("/admin/orphans/delete", methods=["POST"])
+@admins_only
+def admin_orphans_delete():
+    items = (request.get_json(silent=True) or {}).get("items") or []
+    if not isinstance(items, list) or not items:
+        return _error("Pick at least one machine from a scan.")
+    try:
+        return _ok(results=service.delete_orphans(items[:200]))
+    except ProxmoxError as exc:
+        return _error(str(exc), 400)
+
+
+# ----------------------------------------------------------------------------
+# Admin: settings
+# ----------------------------------------------------------------------------
+def _settings_payload():
+    out = {}
+    for field, (kind, default) in cfg.FIELDS.items():
+        src = cfg.source(field)
+        entry = {"source": src, "env": cfg.env_name(field)}
+        if kind == "secret":
+            entry["is_set"] = bool(cfg.get(field))   # never send the secret itself
+        else:
+            value = cfg.get(field)
+            entry["value"] = "" if value is None else value
+        out[field] = entry
+    return out
+
+
+@bp.route("/admin/settings", methods=["GET"])
+@admins_only
+def admin_settings():
+    return _ok(settings=_settings_payload(), problems=settings.problems(),
+               provider=settings.provider)
+
+
+@bp.route("/admin/settings", methods=["POST"])
+@admins_only
+def admin_settings_save():
+    data = request.get_json(silent=True) or {}
+    clean, errors = {}, {}
+    for field, (kind, _default) in cfg.FIELDS.items():
+        if field not in data:
+            continue
+        if cfg.source(field) == "env":
+            continue  # pinned by the environment; the panel cannot change it
+        if kind == "secret" and str(data.get(field) or "").strip() == "":
+            continue  # blank secret = keep the saved one
+        value, err = cfg.validate(field, data.get(field))
+        if err:
+            errors[field] = err
+        else:
+            clean[field] = value
+    if data.get("clear_token_secret") and cfg.source("token_secret") != "env":
+        clean["token_secret"] = ""
+
+    def effective(field):
+        if field in clean:
+            return int(clean[field] or 0)
+        return int(cfg.get(field) or 0)
+    vmin, vmax = effective("vmid_min"), effective("vmid_max")
+    if vmin and vmax and vmin >= vmax:
+        errors["vmid_max"] = "must be higher than the minimum"
+
+    # Running machines are only ever deleted if they match the pool and name prefix,
+    # so changing either while machines exist would strand them.
+    active = ProxmoxInstance.query.filter(ProxmoxInstance.status.in_(ACTIVE_STATUSES)).count()
+    if active:
+        for field in ("pool", "name_prefix"):
+            if field in clean and clean[field] != (cfg.get(field) or ""):
+                errors[field] = ("%d machine(s) are running. Stop them before changing this, "
+                                 "or they could not be cleaned up." % active)
+    if errors:
+        return jsonify({"success": False, "errors": errors}), 400
+
+    for field, value in clean.items():
+        if cfg.FIELDS[field][0] == "secret" and value:
+            value = cfg.encrypt(value)
+        set_config(cfg.DB_PREFIX + field, value)
+    if clean:
+        shown = ["%s=%s" % (f, "(changed)" if cfg.FIELDS[f][0] == "secret" else (v if v != "" else "(cleared)"))
+                 for f, v in sorted(clean.items())]
+        events.record("settings_changed", "Settings changed: " + ", ".join(sorted(clean)), detail="\n".join(shown))
+    return _ok(settings=_settings_payload(), problems=settings.problems(),
+               saved=sorted(clean))
+
+
+@bp.route("/admin/test-connection", methods=["POST"])
+@admins_only
+@ratelimit(method="POST", limit=20, interval=60)
+def admin_test_connection():
+    """Check credentials (saved or just typed) and list the pools they can see."""
+    data = request.get_json(silent=True) or {}
+
+    def pick(field):
+        if cfg.source(field) == "env":
+            return cfg.get(field)
+        typed = str(data.get(field) or "").strip()
+        if cfg.FIELDS[field][0] == "secret":
+            return typed or cfg.get(field)
+        return typed if field in data else cfg.get(field)
+
+    errors = {}
+    values = {}
+    for field in ("url", "token_id", "token_secret", "ca_bundle"):
+        raw = pick(field)
+        if raw:
+            value, err = cfg.validate(field, raw)
+            if err:
+                errors[field] = err
+            values[field] = value
+    if errors:
+        return jsonify({"success": False, "errors": errors}), 400
+    verify = pick("verify_tls")
+    verify = verify if isinstance(verify, bool) else str(verify).lower() in ("1", "true", "yes", "on")
+    try:
+        client = client_from(values.get("url"), values.get("token_id"), values.get("token_secret"),
+                             verify_tls=verify, ca_bundle=values.get("ca_bundle") or None)
+        version = client.version()
+        pools = client.list_pools()
+    except ProxmoxError as exc:
+        events.record("connection_failed", "Connection test failed for %s" % values.get("url"),
+                      level="warning", detail=str(exc))
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return _ok(version=version, pools=pools)
+
+
+# ----------------------------------------------------------------------------
+# Admin: event log
+# ----------------------------------------------------------------------------
+def _event_query():
+    a = request.args
+    q = ProxmoxEvent.query
+    if a.get("level") in events.LEVELS:
+        q = q.filter(ProxmoxEvent.level == a["level"])
+    if a.get("min_level") == "warning":
+        q = q.filter(ProxmoxEvent.level.in_(("warning", "error")))
+    if a.get("action"):
+        q = q.filter(ProxmoxEvent.action == a["action"][:32])
+    for field in ("challenge_id", "instance_id", "user_id", "vmid"):
+        if a.get(field):
+            try:
+                q = q.filter(getattr(ProxmoxEvent, field) == int(a[field]))
+            except ValueError:
+                pass
+    text_q = (a.get("q") or "").strip()[:100]
+    if text_q:
+        like = "%" + text_q.replace("%", "").replace("_", "") + "%"
+        q = q.filter(db.or_(ProxmoxEvent.message.ilike(like), ProxmoxEvent.detail.ilike(like),
+                            ProxmoxEvent.user_name.ilike(like), ProxmoxEvent.team_name.ilike(like),
+                            ProxmoxEvent.challenge_name.ilike(like), ProxmoxEvent.actor_name.ilike(like),
+                            ProxmoxEvent.actor_ip.ilike(like)))
+    return q.order_by(ProxmoxEvent.id.desc())
+
+
+def _event_dict(e):
+    return {
+        "id": e.id, "time": service._iso(e.created_at), "level": e.level, "action": e.action,
+        "message": e.message, "detail": e.detail,
+        "actor_kind": e.actor_kind, "actor_name": e.actor_name, "actor_ip": e.actor_ip,
+        "user_id": e.user_id, "user_name": e.user_name, "team_name": e.team_name,
+        "challenge_id": e.challenge_id, "challenge_name": e.challenge_name,
+        "instance_id": e.instance_id, "vmid": e.vmid, "node": e.node,
+    }
+
+
+@bp.route("/admin/events", methods=["GET"])
+@admins_only
+def admin_events():
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except ValueError:
+        page = 1
+    per = 50
+    q = _event_query()
+    total = q.count()
+    rows = q.offset((page - 1) * per).limit(per).all()
+    actions = [a for (a,) in db.session.query(ProxmoxEvent.action).distinct().order_by(ProxmoxEvent.action).all()]
+    chals = db.session.query(ProxmoxEvent.challenge_id, ProxmoxEvent.challenge_name).filter(
+        ProxmoxEvent.challenge_id.isnot(None)).distinct().all()
+    counts = {lvl: ProxmoxEvent.query.filter_by(level=lvl).count() for lvl in events.LEVELS}
+    return jsonify({"success": True, "events": [_event_dict(e) for e in rows], "total": total,
+                    "page": page, "pages": max(1, (total + per - 1) // per), "actions": actions,
+                    "challenges": sorted({(c, n) for c, n in chals if n}, key=lambda x: x[1]),
+                    "counts": counts, "retention_days": settings.log_retention_days})
+
+
+@bp.route("/admin/events.csv", methods=["GET"])
+@admins_only
+def admin_events_csv():
+    import csv
+    import io
+    from flask import Response
+
+    def cell(v):
+        v = "" if v is None else str(v)
+        return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v   # no spreadsheet formulas
+
+    cols = ["id", "time", "level", "action", "message", "user_name", "team_name", "challenge_name",
+            "instance_id", "vmid", "node", "actor_kind", "actor_name", "actor_ip", "detail"]
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    for e in _event_query().limit(20000).all():
+        d = _event_dict(e)
+        w.writerow([cell(d[c]) for c in cols])
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=proxmox-events.csv"})

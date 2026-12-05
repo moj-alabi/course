@@ -1,0 +1,137 @@
+"""
+Proxmox instances: give each student their own LXC container or QEMU VM,
+cloned from a Proxmox template chosen on the challenge.
+"""
+import hashlib
+import os
+
+from flask import Blueprint
+
+from CTFd.exceptions.challenges import (
+    ChallengeCreateException,
+    ChallengeUpdateException,
+)
+from CTFd.models import db
+from CTFd.plugins import (
+    register_admin_plugin_menu_bar,
+    register_plugin_assets_directory,
+    register_plugin_script,
+)
+from CTFd.plugins.challenges import CHALLENGE_CLASSES, BaseChallenge
+
+from . import service
+from .models import ProxmoxChallenge  # noqa: F401  (registers the tables)
+
+INT_RANGES = {
+    "template_vmid": (1, 999999999),
+    "service_port": (1, 65535),
+    "ttl_minutes": (5, 10080),
+    "max_renewals": (0, 20),
+}
+
+
+def _validate(data, exc, creating):
+    """Check the plugin's own fields before CTFd writes them."""
+    if creating or "guest_type" in data:
+        if data.get("guest_type") not in ("qemu", "lxc"):
+            raise exc("Pick a Proxmox template (guest type must be qemu or lxc).")
+    if creating and not data.get("template_vmid"):
+        raise exc("Pick a Proxmox template for this challenge.")
+    for field, (lo, hi) in INT_RANGES.items():
+        if field in data and data[field] not in (None, ""):
+            try:
+                value = int(data[field])
+            except (TypeError, ValueError):
+                raise exc("'%s' must be a number." % field)
+            if not lo <= value <= hi:
+                raise exc("'%s' must be between %d and %d." % (field, lo, hi))
+    for field, limit in (("service_label", 64), ("connection_hint", 500),
+                         ("template_name", 128), ("template_node", 64)):
+        if field in data and data[field] and len(str(data[field])) > limit:
+            raise exc("'%s' is too long (max %d characters)." % (field, limit))
+
+
+class ProxmoxChallengeType(BaseChallenge):
+    id = "proxmox"
+    name = "proxmox"
+    templates = {
+        "create": "/plugins/proxmox_instances/assets/create.html",
+        "update": "/plugins/proxmox_instances/assets/update.html",
+        "view": "/plugins/proxmox_instances/assets/view.html",
+    }
+    scripts = {
+        "create": "/plugins/proxmox_instances/assets/create.js",
+        "update": "/plugins/proxmox_instances/assets/update.js",
+        "view": "/plugins/proxmox_instances/assets/view.js",
+    }
+    route = "/plugins/proxmox_instances/assets/"
+    blueprint = Blueprint(
+        "proxmox_instances_assets", __name__,
+        template_folder="templates", static_folder="assets")
+    challenge_model = ProxmoxChallenge
+
+    @classmethod
+    def create(cls, request):
+        data = dict(request.form or request.get_json() or {})
+        _validate(data, ChallengeCreateException, creating=True)
+        return super().create(request)
+
+    @classmethod
+    def read(cls, challenge):
+        challenge = ProxmoxChallenge.query.filter_by(id=challenge.id).first()
+        data = super().read(challenge)
+        data.update({
+            "guest_type": challenge.guest_type,
+            "template_node": challenge.template_node,
+            "template_vmid": challenge.template_vmid,
+            "template_name": challenge.template_name,
+            "service_port": challenge.service_port,
+            "service_label": challenge.service_label,
+            "connection_hint": challenge.connection_hint,
+            "ttl_minutes": challenge.ttl_minutes,
+            "max_renewals": challenge.max_renewals,
+        })
+        return data
+
+    @classmethod
+    def update(cls, challenge, request):
+        data = dict(request.form or request.get_json() or {})
+        _validate(data, ChallengeUpdateException, creating=False)
+        return super().update(challenge, request)
+
+    @classmethod
+    def delete(cls, challenge):
+        service.destroy_for_challenge(challenge.id)
+        return super().delete(challenge)
+
+
+def _add_missing_columns():
+    """Tiny forward-only migration for tables created by an earlier version of this plugin."""
+    from sqlalchemy import inspect, text
+    wanted = {"proxmox_instances": {"marker": "VARCHAR(64)"}}
+    insp = inspect(db.engine)
+    for table, cols in wanted.items():
+        if not insp.has_table(table):
+            continue
+        have = {c["name"] for c in insp.get_columns(table)}
+        for col, ddl in cols.items():
+            if col not in have:
+                with db.engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, ddl)))
+
+
+def load(app):
+    with app.app_context():
+        db.create_all()
+        _add_missing_columns()
+    CHALLENGE_CLASSES["proxmox"] = ProxmoxChallengeType
+    register_plugin_assets_directory(app, base_path="/plugins/proxmox_instances/assets/")
+    from .routes import bp
+    app.register_blueprint(bp)
+    # Registers the Alpine component used by the player view (works in any theme).
+    # ?v=<hash of the file> so browsers fetch the new copy after an update (assets are cached)
+    with open(os.path.join(os.path.dirname(__file__), "assets", "instance.js"), "rb") as fh:
+        version = hashlib.sha1(fh.read()).hexdigest()[:8]
+    register_plugin_script("/plugins/proxmox_instances/assets/instance.js?v=" + version)
+    register_admin_plugin_menu_bar("Proxmox", "/plugins/proxmox_instances/admin")
+    service.start_reaper(app)

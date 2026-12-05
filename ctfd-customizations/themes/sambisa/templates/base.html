@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>{{ Configs.ctf_name }}</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  {% block stylesheets %}
+    {{ Assets.css("assets/scss/main.scss") }}
+  {% endblock %}
+
+  {{ Plugins.styles }}
+
+  <script type="text/javascript">
+      window.strings = window.strings || {};
+      window.init = {
+          'urlRoot': "{{ request.script_root }}",
+          'csrfNonce': "{{ Session.nonce }}",
+          'userMode': "{{ Configs.user_mode }}",
+          'userId': {{ Session.id }},
+          'userName': "{{ User.name }}",
+          'userEmail': "{{ User.email }}",
+          'teamId': {{ Team.id | tojson }}, 
+          'teamName': "{{ Team.name }}",
+          'start': {{ Configs.start | tojson }},
+          'end': {{ Configs.end | tojson }},
+          'themeSettings': {{ Configs.theme_settings | tojson }},
+          'themeName': {{ Configs.ctf_theme | tojson }}
+      }
+  </script>
+
+  {% include "components/shared_events.html" %}
+  {{ Configs.theme_header }}
+</head>
+<body>
+{% block content %}{% endblock %}
+{% block scripts %}
+  {{ Assets.js("assets/js/base.js") }}
+{% endblock %}
+{{ Plugins.scripts }}
+{{ Configs.theme_footer }}
+</body>
+</html>

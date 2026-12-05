@@ -1,0 +1,496 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="jumbotron">
+	<div class="container">
+		<h1>Proxmox instances</h1>
+	</div>
+</div>
+<div class="container">
+	<div id="pve-status"></div>
+
+	<div class="card mb-4">
+		<div class="card-header"><strong>Connection and settings</strong></div>
+		<div class="card-body">
+			<form id="pve-settings" autocomplete="off" onsubmit="return false;">
+				<h5>Proxmox API</h5>
+				<div class="form-row">
+					<div class="form-group col-md-6">
+						<label for="f-url">Proxmox URL</label>
+						<input class="form-control" id="f-url" data-field="url" placeholder="https://pve.lab.local:8006">
+						<small class="form-text text-muted pve-src" data-for="url"></small>
+					</div>
+					<div class="form-group col-md-6">
+						<label for="f-token_id">API token ID</label>
+						<input class="form-control" id="f-token_id" data-field="token_id" placeholder="ctfd@pve!students">
+						<small class="form-text text-muted pve-src" data-for="token_id"></small>
+					</div>
+				</div>
+				<div class="form-row">
+					<div class="form-group col-md-6">
+						<label for="f-token_secret">API token secret</label>
+						<input class="form-control" type="password" id="f-token_secret" data-field="token_secret" autocomplete="new-password">
+						<small class="form-text text-muted pve-src" data-for="token_secret"></small>
+						<div class="form-check mt-1" id="clear-secret-wrap" style="display:none">
+							<input class="form-check-input" type="checkbox" id="f-clear-secret">
+							<label class="form-check-label" for="f-clear-secret">Remove the saved secret</label>
+						</div>
+					</div>
+					<div class="form-group col-md-6">
+						<label>&nbsp;</label>
+						<div class="form-check">
+							<input class="form-check-input" type="checkbox" id="f-verify_tls" data-field="verify_tls">
+							<label class="form-check-label" for="f-verify_tls">Verify the TLS certificate (recommended)</label>
+						</div>
+						<small class="form-text text-muted pve-src" data-for="verify_tls"></small>
+						<label for="f-ca_bundle" class="mt-2">CA bundle path on the CTFd server (optional)</label>
+						<input class="form-control" id="f-ca_bundle" data-field="ca_bundle" placeholder="/etc/ssl/certs/lab-ca.pem">
+						<small class="form-text text-muted pve-src" data-for="ca_bundle"></small>
+					</div>
+				</div>
+				<button type="button" class="btn btn-outline-primary" id="pve-test">Test connection and load pools</button>
+				<span id="pve-test-msg" class="ml-2"></span>
+
+				<h5 class="mt-4">Where student machines go</h5>
+				<div class="form-row">
+					<div class="form-group col-md-6">
+						<label for="f-pool">Pool</label>
+						<select class="form-control" id="f-pool" data-field="pool">
+							<option value="">Test the connection to list pools...</option>
+						</select>
+						<small class="form-text text-muted">Every clone goes in this pool. Only machines in it are ever deleted.</small>
+						<small class="form-text text-muted pve-src" data-for="pool"></small>
+					</div>
+					<div class="form-group col-md-6">
+						<label for="f-name_prefix">Machine name prefix</label>
+						<input class="form-control" id="f-name_prefix" data-field="name_prefix" placeholder="ctfd">
+						<small class="form-text text-muted">Clones are named <code>prefix-c&lt;challenge&gt;-a&lt;account&gt;-xxxx</code>. Only machines with this prefix are ever deleted.</small>
+						<small class="form-text text-muted pve-src" data-for="name_prefix"></small>
+					</div>
+				</div>
+				<div class="form-row">
+					<div class="form-group col-md-3">
+						<label for="f-vmid_min">VM ID from</label>
+						<input class="form-control" type="number" id="f-vmid_min" data-field="vmid_min" placeholder="0 = any">
+						<small class="form-text text-muted pve-src" data-for="vmid_min"></small>
+					</div>
+					<div class="form-group col-md-3">
+						<label for="f-vmid_max">VM ID to</label>
+						<input class="form-control" type="number" id="f-vmid_max" data-field="vmid_max" placeholder="0 = any">
+						<small class="form-text text-muted pve-src" data-for="vmid_max"></small>
+					</div>
+					<div class="form-group col-md-6">
+						<label for="f-ip_allowlist">Only hand out IPs in (optional)</label>
+						<input class="form-control" id="f-ip_allowlist" data-field="ip_allowlist" placeholder="10.50.0.0/24, 10.51.0.0/24">
+						<small class="form-text text-muted pve-src" data-for="ip_allowlist"></small>
+					</div>
+				</div>
+				<div class="form-row">
+					<div class="form-group col-md-6">
+						<div class="form-check">
+							<input class="form-check-input" type="checkbox" id="f-full_clone" data-field="full_clone">
+							<label class="form-check-label" for="f-full_clone">Full clones (slower; use if your storage cannot do linked clones)</label>
+						</div>
+						<small class="form-text text-muted pve-src" data-for="full_clone"></small>
+					</div>
+					<div class="form-group col-md-6">
+						<label for="f-storage">Storage for full clones</label>
+						<input class="form-control" id="f-storage" data-field="storage" placeholder="local-lvm">
+						<small class="form-text text-muted pve-src" data-for="storage"></small>
+					</div>
+				</div>
+
+				<h5 class="mt-4">Limits</h5>
+				<div class="form-row">
+					<div class="form-group col-md-3">
+						<label for="f-max_active_per_account">Running per student/team</label>
+						<input class="form-control" type="number" id="f-max_active_per_account" data-field="max_active_per_account">
+						<small class="form-text text-muted pve-src" data-for="max_active_per_account"></small>
+					</div>
+					<div class="form-group col-md-3">
+						<label for="f-max_active_total">Running in total</label>
+						<input class="form-control" type="number" id="f-max_active_total" data-field="max_active_total">
+						<small class="form-text text-muted pve-src" data-for="max_active_total"></small>
+					</div>
+					<div class="form-group col-md-3">
+						<label for="f-renew_minutes">Minutes per extension</label>
+						<input class="form-control" type="number" id="f-renew_minutes" data-field="renew_minutes">
+						<small class="form-text text-muted pve-src" data-for="renew_minutes"></small>
+					</div>
+					<div class="form-group col-md-3">
+						<label for="f-provision_timeout">Start timeout (seconds)</label>
+						<input class="form-control" type="number" id="f-provision_timeout" data-field="provision_timeout">
+						<small class="form-text text-muted pve-src" data-for="provision_timeout"></small>
+					</div>
+				</div>
+				<div class="form-row">
+					<div class="form-group col-md-3">
+						<label for="f-log_retention_days">Keep event log (days)</label>
+						<input class="form-control" type="number" id="f-log_retention_days" data-field="log_retention_days">
+						<small class="form-text text-muted pve-src" data-for="log_retention_days"></small>
+					</div>
+				</div>
+
+				<button type="button" class="btn btn-primary" id="pve-save">Save settings</button>
+				<span id="pve-save-msg" class="ml-2"></span>
+			</form>
+		</div>
+	</div>
+
+	<div class="card mb-4">
+		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
+			<strong>Student machines</strong>
+			<span class="badge badge-success" id="c-running">0 running</span>
+			<span class="badge badge-info" id="c-starting">0 starting</span>
+			<span class="badge badge-secondary" id="c-stopping">0 stopping</span>
+			<span class="badge badge-danger" id="c-attention">0 need attention</span>
+			<div class="ml-auto d-flex" style="gap:.5rem">
+				<select class="form-control form-control-sm" id="m-scope" style="width:auto">
+					<option value="active">Running and needing attention</option>
+					<option value="all">All, including finished</option>
+				</select>
+				<input class="form-control form-control-sm" id="m-q" placeholder="Search user, team, challenge, VM, IP" style="width:260px">
+			</div>
+		</div>
+		<div class="card-body p-0">
+			<div class="alert alert-warning m-2" id="m-pve-err" style="display:none"></div>
+			<div class="table-responsive">
+			<table class="table table-sm table-hover mb-0" id="m-table">
+				<thead class="thead-light"><tr>
+					<th><input type="checkbox" id="m-all" title="Select all"></th>
+					<th>Started by</th><th>Challenge</th><th>Machine</th><th>IP</th>
+					<th>CTFd status</th><th>Proxmox says</th><th>Started</th><th>Time left</th><th>Ext.</th><th style="width:1%"></th>
+				</tr></thead>
+				<tbody id="pve-rows"><tr><td colspan="11" class="p-3">Loading...</td></tr></tbody>
+			</table>
+			</div>
+		</div>
+		<div class="card-footer d-flex align-items-center" style="gap:.75rem">
+			<button class="btn btn-sm btn-danger" id="m-bulk" disabled>Delete selected</button>
+			<small class="text-muted">Deleting re-checks each machine in Proxmox first: VM ID, exact name, node, pool and the CTFd instance ID in its description must all match, or nothing is touched. Refreshes every 10 seconds.</small>
+		</div>
+	</div>
+
+	<div class="card mb-4" id="log-card">
+		<div class="card-header d-flex align-items-center flex-wrap" style="gap:.75rem">
+			<strong>Event log</strong>
+			<span class="badge badge-danger" id="l-c-error">0 errors</span>
+			<span class="badge badge-warning" id="l-c-warning">0 warnings</span>
+			<span class="badge badge-light" id="l-c-info">0 info</span>
+			<a class="btn btn-sm btn-outline-secondary ml-auto" id="l-csv" href="#">Download CSV</a>
+		</div>
+		<div class="card-body pb-2">
+			<form class="form-row" onsubmit="return false;">
+				<div class="col-md-2 mb-2"><select class="form-control form-control-sm" id="l-level">
+					<option value="">All levels</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Info</option></select></div>
+				<div class="col-md-2 mb-2"><select class="form-control form-control-sm" id="l-action"><option value="">All actions</option></select></div>
+				<div class="col-md-3 mb-2"><select class="form-control form-control-sm" id="l-chal"><option value="">All challenges</option></select></div>
+				<div class="col-md-2 mb-2"><input class="form-control form-control-sm" id="l-inst" type="number" placeholder="Instance #"></div>
+				<div class="col-md-3 mb-2"><input class="form-control form-control-sm" id="l-q" placeholder="Search user, team, text, IP"></div>
+			</form>
+			<div id="l-filter-note" class="small text-muted mb-1"></div>
+		</div>
+		<div class="table-responsive">
+			<table class="table table-sm mb-0">
+				<thead class="thead-light"><tr><th>Time</th><th>Level</th><th>Action</th><th>What happened</th><th>Student / team</th><th>Challenge</th><th>Machine</th><th>Triggered by</th></tr></thead>
+				<tbody id="l-rows"><tr><td colspan="8" class="p-3">Loading...</td></tr></tbody>
+			</table>
+		</div>
+		<div class="card-footer d-flex align-items-center" style="gap:.5rem">
+			<button class="btn btn-sm btn-outline-secondary" id="l-prev">Newer</button>
+			<span id="l-page" class="small"></span>
+			<button class="btn btn-sm btn-outline-secondary" id="l-next">Older</button>
+			<small class="text-muted ml-auto" id="l-retention"></small>
+		</div>
+	</div>
+
+	<div class="card mb-4">
+		<div class="card-header"><strong>Leftover CTFd machines</strong></div>
+		<div class="card-body">
+			<p class="text-muted mb-2">Lists machines in the pool that carry a CTFd instance ID but that CTFd no longer tracks
+			(for example after a crash). Other machines in the pool have no CTFd instance ID and are never listed.</p>
+			<button class="btn btn-secondary btn-sm" id="pve-scan">Scan</button>
+			<button class="btn btn-danger btn-sm" id="pve-delete" disabled>Delete selected leftovers</button>
+			<div id="pve-orphans" class="mt-3"></div>
+		</div>
+	</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+	var NONCE = {{ nonce | tojson }};
+	var BASE = "/plugins/proxmox_instances/admin/";
+	var SECRET_SET = false;
+	function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+	function call(method, url, body) {
+		return fetch(url, { method: method, credentials: "same-origin",
+			headers: { "Content-Type": "application/json", "CSRF-Token": NONCE },
+			body: body ? JSON.stringify(body) : undefined })
+			.then(function (r) { return r.json().catch(function () { return { success: false, error: "Unexpected response (" + r.status + ")" }; }); });
+	}
+	function fields() { return Array.prototype.slice.call(document.querySelectorAll("[data-field]")); }
+	function msg(id, text, ok) { var el = document.getElementById(id); el.className = "ml-2 " + (ok ? "text-success" : "text-danger"); el.textContent = text; }
+	function clearErrors() {
+		fields().forEach(function (el) { el.classList.remove("is-invalid"); var n = el.parentNode.querySelector(".invalid-feedback"); if (n) n.remove(); });
+	}
+	function showErrors(errors) {
+		Object.keys(errors || {}).forEach(function (f) {
+			var el = document.querySelector('[data-field="' + f + '"]'); if (!el) return;
+			el.classList.add("is-invalid");
+			var d = document.createElement("div"); d.className = "invalid-feedback"; d.textContent = errors[f];
+			el.parentNode.insertBefore(d, el.nextSibling);
+		});
+	}
+	function setPoolOptions(pools, current) {
+		var sel = document.getElementById("f-pool"); sel.innerHTML = "";
+		var ph = document.createElement("option"); ph.value = ""; ph.textContent = pools.length ? "Select a pool..." : "No pools visible to this token"; sel.appendChild(ph);
+		var seen = false;
+		pools.forEach(function (p) { var o = document.createElement("option"); o.value = p; o.textContent = p; if (p === current) { o.selected = true; seen = true; } sel.appendChild(o); });
+		if (current && !seen) { var o = document.createElement("option"); o.value = current; o.textContent = current + " (saved, not in list)"; o.selected = true; sel.appendChild(o); }
+	}
+	function renderStatus(problems, provider) {
+		var box = document.getElementById("pve-status");
+		if (provider === "mock") box.innerHTML = '<div class="alert alert-warning">Running with the in-memory <code>mock</code> provider (PROXMOX_PROVIDER=mock). No real machines are created.</div>';
+		else box.innerHTML = "";
+		if (problems && problems.length) box.innerHTML += '<div class="alert alert-danger"><strong>Not ready:</strong><ul class="mb-0">' + problems.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul></div>";
+		else box.innerHTML += '<div class="alert alert-success">Settings look complete. Students can start machines.</div>';
+	}
+	function fill(data) {
+		var s = data.settings;
+		fields().forEach(function (el) {
+			var f = el.getAttribute("data-field"), e = s[f]; if (!e) return;
+			var pinned = e.source === "env";
+			if (el.type === "checkbox") el.checked = !!e.value;
+			else if (f === "token_secret") { el.value = ""; SECRET_SET = e.is_set; el.placeholder = e.is_set ? "Saved. Leave blank to keep it." : "Paste the token secret"; }
+			else if (f === "pool") setPoolOptions([], e.value || "");
+			else el.value = (e.value === 0 && (f === "vmid_min" || f === "vmid_max")) ? "" : e.value;
+			el.disabled = pinned;
+			var src = document.querySelector('.pve-src[data-for="' + f + '"]');
+			if (src) src.innerHTML = pinned ? "Set by the environment variable <code>" + esc(e.env) + "</code>, so it cannot be changed here." : "";
+		});
+		document.getElementById("clear-secret-wrap").style.display = (SECRET_SET && s.token_secret.source !== "env") ? "" : "none";
+		renderStatus(data.problems, data.provider);
+	}
+	function collect() {
+		var body = {};
+		fields().forEach(function (el) { if (el.disabled) return; var f = el.getAttribute("data-field"); body[f] = el.type === "checkbox" ? (el.checked ? "true" : "false") : el.value; });
+		if (document.getElementById("f-clear-secret").checked) body.clear_token_secret = true;
+		return body;
+	}
+	function loadSettings() { return call("GET", BASE + "settings").then(fill); }
+
+	document.getElementById("pve-test").onclick = function () {
+		clearErrors(); msg("pve-test-msg", "Testing...", true);
+		var current = document.getElementById("f-pool").value;
+		call("POST", BASE + "test-connection", collect()).then(function (r) {
+			if (!r.success) { showErrors(r.errors); msg("pve-test-msg", r.error || "Fix the highlighted fields.", false); return; }
+			msg("pve-test-msg", "Connected to Proxmox " + r.version + ". " + r.pools.length + " pool(s) found.", true);
+			setPoolOptions(r.pools, current);
+		});
+	};
+	document.getElementById("pve-save").onclick = function () {
+		clearErrors(); msg("pve-save-msg", "Saving...", true);
+		var poolChoice = document.getElementById("f-pool").innerHTML;
+		call("POST", BASE + "settings", collect()).then(function (r) {
+			if (!r.success) { showErrors(r.errors); msg("pve-save-msg", r.error || "Not saved. Fix the highlighted fields.", false); return; }
+			var keep = document.getElementById("f-pool").value;
+			fill(r);
+			// keep the pool list from the last connection test
+			document.getElementById("f-pool").innerHTML = poolChoice; document.getElementById("f-pool").value = keep;
+			document.getElementById("f-clear-secret").checked = false;
+			msg("pve-save-msg", "Saved.", true);
+		});
+	};
+
+	var ROWS = [], selected = {}, editing = null;
+	function mins(sec) { if (sec <= 0) return "0 min"; var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? h + " h " + m + " min" : m + " min"; }
+	function when(iso) { if (!iso) return ""; var d = new Date(iso); return d.toLocaleString(); }
+	function statusBadge(st) {
+		var cls = { running: "success", provisioning: "info", stopping: "secondary", attention: "danger", failed: "warning", stopped: "light", expired: "light", forgotten: "light" }[st] || "light";
+		return '<span class="badge badge-' + cls + '">' + esc(st === "provisioning" ? "starting" : st === "attention" ? "needs attention" : st) + "</span>";
+	}
+	function liveText(l) { if (!l) return ""; var bad = l.indexOf("MISMATCH") === 0 || l === "not in Proxmox"; return '<span class="' + (bad ? "text-danger font-weight-bold" : "") + '">' + esc(l) + "</span>"; }
+	function vmLabel(i) { return "VM " + i.vmid + " '" + i.name + "' on " + i.node; }
+	function render() {
+		var tb = document.getElementById("pve-rows");
+		if (!ROWS.length) { tb.innerHTML = '<tr><td colspan="11" class="p-3">No machines.</td></tr>'; updateBulk(); return; }
+		tb.innerHTML = ROWS.map(function (i) {
+			var active = ["running", "provisioning", "stopping", "attention"].indexOf(i.status) >= 0;
+			var who = esc(i.started_by) + (i.team_name ? '<br><small class="text-muted">team ' + esc(i.team_name) + "</small>" : "");
+			var machine = i.vmid ? '<span class="text-nowrap"><code>' + esc(i.vmid) + "</code> " + esc(i.name) + "</span>" + '<br><small class="text-muted">' + esc(i.guest_type === "lxc" ? "LXC" : "VM") + " on " + esc(i.node) + "</small>" : '<small class="text-muted">not created</small>';
+			var left = i.status === "running" ? mins(i.seconds_left) : "";
+			var acts = '<button class="btn btn-sm btn-outline-secondary mr-1" data-log="' + i.id + '" title="Show this machine\'s events">Log</button>';
+			if (i.status === "running") acts += '<button class="btn btn-sm btn-outline-primary mr-1" data-edit="' + i.id + '">Edit</button>';
+			if (active) acts += '<button class="btn btn-sm btn-outline-danger mr-1" data-del="' + i.id + '">Delete</button>';
+			if (["attention", "failed", "stopping"].indexOf(i.status) >= 0) acts += '<button class="btn btn-sm btn-outline-secondary" data-forget="' + i.id + '" title="Remove the record from CTFd only. Proxmox is not touched.">Remove from CTFd</button>';
+			var row = "<tr" + (i.status === "attention" ? ' class="table-danger"' : "") + ">" +
+				"<td>" + (active ? '<input type="checkbox" data-sel="' + i.id + '"' + (selected[i.id] ? " checked" : "") + ">" : "") + "</td>" +
+				"<td>" + who + "</td><td>" + esc(i.challenge_name) + "</td><td>" + machine + "</td><td>" + esc(i.ip) + "</td>" +
+				"<td>" + statusBadge(i.status) + "</td><td>" + liveText(i.live) + "</td>" +
+				'<td><small>' + esc(when(i.created_at)) + "</small></td><td>" + left + "</td>" +
+				"<td>" + i.renewals + "/" + i.max_renewals + "</td>" +
+				'<td class="text-nowrap">' + acts + "</td></tr>";
+			if (i.detail && (i.status === "attention" || i.status === "failed" || i.status === "stopping"))
+				row += '<tr class="' + (i.status === "attention" ? "table-danger" : "") + '"><td></td><td colspan="10"><small>' + esc(i.detail) + "</small></td></tr>";
+			if (editing === i.id)
+				row += '<tr class="table-active"><td></td><td colspan="10"><form class="form-inline" data-editform="' + i.id + '" onsubmit="return false;">' +
+					'<label class="mr-2">Time left</label><input type="number" min="1" max="10080" class="form-control form-control-sm mr-1" style="width:110px" id="e-min" placeholder="' + Math.round(i.seconds_left / 60) + '">' +
+					'<span class="mr-3">minutes from now</span>' +
+					'<div class="form-check mr-3"><input class="form-check-input" type="checkbox" id="e-reset"><label class="form-check-label" for="e-reset">Give back all extensions</label></div>' +
+					'<button class="btn btn-sm btn-primary mr-1" data-save="' + i.id + '">Save</button><button class="btn btn-sm btn-link" data-cancel="1">Cancel</button>' +
+					'<span class="ml-2 text-danger" id="e-msg"></span></form></td></tr>';
+			return row;
+		}).join("");
+		updateBulk();
+	}
+	function updateBulk() {
+		var n = Object.keys(selected).filter(function (k) { return selected[k]; }).length;
+		var b = document.getElementById("m-bulk"); b.disabled = !n; b.textContent = n ? "Delete selected (" + n + ")" : "Delete selected";
+	}
+	function load() {
+		if (editing !== null) return; // do not wipe an open edit form
+		var scope = document.getElementById("m-scope").value, q = document.getElementById("m-q").value;
+		call("GET", BASE + "instances?scope=" + encodeURIComponent(scope) + "&q=" + encodeURIComponent(q)).then(function (d) {
+			ROWS = d.instances || [];
+			var ids = {}; ROWS.forEach(function (r) { ids[r.id] = 1; });
+			Object.keys(selected).forEach(function (k) { if (!ids[k]) delete selected[k]; });
+			var c = d.counts || {};
+			document.getElementById("c-running").textContent = (c.running || 0) + " running";
+			document.getElementById("c-starting").textContent = (c.starting || 0) + " starting";
+			document.getElementById("c-stopping").textContent = (c.stopping || 0) + " stopping";
+			document.getElementById("c-attention").textContent = (c.attention || 0) + " need attention";
+			var pe = document.getElementById("m-pve-err"); pe.style.display = d.proxmox_error ? "" : "none"; pe.textContent = d.proxmox_error || "";
+			render();
+		});
+	}
+	function byId(id) { return ROWS.filter(function (r) { return String(r.id) === String(id); })[0]; }
+	document.getElementById("m-scope").onchange = load;
+	var qTimer; document.getElementById("m-q").oninput = function () { clearTimeout(qTimer); qTimer = setTimeout(load, 300); };
+	document.getElementById("m-all").onchange = function (e) {
+		document.querySelectorAll("[data-sel]").forEach(function (cb) { cb.checked = e.target.checked; selected[cb.getAttribute("data-sel")] = e.target.checked; });
+		updateBulk();
+	};
+	document.addEventListener("change", function (e) { var id = e.target.getAttribute && e.target.getAttribute("data-sel"); if (id) { selected[id] = e.target.checked; updateBulk(); } });
+	document.addEventListener("click", function (e) {
+		var t = e.target; if (!t.getAttribute) return;
+		var id;
+		if ((id = t.getAttribute("data-edit"))) { editing = parseInt(id, 10); render(); return; }
+		if (t.getAttribute("data-cancel")) { editing = null; render(); load(); return; }
+		if ((id = t.getAttribute("data-save"))) {
+			var body = { minutes_left: document.getElementById("e-min").value, reset_extensions: document.getElementById("e-reset").checked };
+			call("POST", BASE + "instances/" + id + "/edit", body).then(function (r) {
+				if (!r.success) { document.getElementById("e-msg").textContent = r.error; return; }
+				editing = null; load();
+			});
+			return;
+		}
+		if ((id = t.getAttribute("data-del"))) {
+			var i = byId(id); if (!i) return;
+			var what = i.vmid ? vmLabel(i) : "this machine (not created in Proxmox yet)";
+			if (!confirm("Delete " + what + ", started by " + (i.started_by || "?") + "?\n\nProxmox is checked first; if the VM does not match exactly, nothing is deleted.")) return;
+			call("POST", BASE + "instances/" + id + "/stop").then(function (r) {
+				if (r.success && r.status === "attention") alert("Nothing was deleted:\n\n" + r.detail);
+				load();
+			});
+			return;
+		}
+		if ((id = t.getAttribute("data-forget"))) {
+			var j = byId(id);
+			if (!confirm("Remove this record from CTFd only?\n\n" + (j && j.vmid ? vmLabel(j) + " is NOT touched in Proxmox. Delete it there yourself if it still exists." : "Proxmox is not touched."))) return;
+			call("POST", BASE + "instances/" + id + "/forget").then(function (r) { if (!r.success) alert(r.error); load(); });
+		}
+	});
+	document.getElementById("m-bulk").onclick = function () {
+		var ids = Object.keys(selected).filter(function (k) { return selected[k]; });
+		var list = ids.map(function (k) { var i = byId(k); return i ? "- " + (i.vmid ? vmLabel(i) : "not created yet") + " (" + (i.started_by || "?") + ")" : ""; }).join("\n");
+		if (!confirm("Delete these " + ids.length + " machine(s)?\n\n" + list + "\n\nEach is checked in Proxmox first; any that does not match exactly is left alone.")) return;
+		call("POST", BASE + "instances/bulk-stop", { ids: ids.map(Number) }).then(function (r) {
+			selected = {};
+			var refused = (r.results || []).filter(function (x) { return x.status === "attention"; }).length;
+			if (refused) alert(refused + " machine(s) were not deleted because Proxmox did not match. They are marked 'needs attention'.");
+			load();
+		});
+	};
+
+	var LOG = { page: 1, pages: 1, open: {} };
+	function logParams() {
+		var p = { page: LOG.page, level: document.getElementById("l-level").value, action: document.getElementById("l-action").value,
+			challenge_id: document.getElementById("l-chal").value, instance_id: document.getElementById("l-inst").value, q: document.getElementById("l-q").value };
+		return Object.keys(p).filter(function (k) { return p[k] !== "" && p[k] != null; }).map(function (k) { return k + "=" + encodeURIComponent(p[k]); }).join("&");
+	}
+	function fillSelect(id, items, label) {
+		var sel = document.getElementById(id), cur = sel.value;
+		sel.innerHTML = '<option value="">' + label + "</option>" + items.map(function (it) { return '<option value="' + esc(it[0]) + '">' + esc(it[1]) + "</option>"; }).join("");
+		sel.value = cur;
+	}
+	function levelBadge(l) { return '<span class="badge badge-' + ({ error: "danger", warning: "warning", info: "light" }[l] || "light") + '">' + esc(l) + "</span>"; }
+	function loadLog() {
+		var qs = logParams();
+		document.getElementById("l-csv").href = BASE + "events.csv?" + qs.replace(/(^|&)page=\d+/, "");
+		call("GET", BASE + "events?" + qs).then(function (d) {
+			if (!d.success) return;
+			LOG.pages = d.pages;
+			fillSelect("l-action", d.actions.map(function (a) { return [a, a]; }), "All actions");
+			fillSelect("l-chal", d.challenges, "All challenges");
+			document.getElementById("l-c-error").textContent = d.counts.error + " errors";
+			document.getElementById("l-c-warning").textContent = d.counts.warning + " warnings";
+			document.getElementById("l-c-info").textContent = d.counts.info + " info";
+			document.getElementById("l-page").textContent = "Page " + d.page + " of " + d.pages + " (" + d.total + " events)";
+			document.getElementById("l-prev").disabled = d.page <= 1;
+			document.getElementById("l-next").disabled = d.page >= d.pages;
+			document.getElementById("l-retention").textContent = "Events older than " + d.retention_days + " days are removed automatically.";
+			var inst = document.getElementById("l-inst").value;
+			document.getElementById("l-filter-note").innerHTML = inst ? 'Showing events for instance #' + esc(inst) + ' only. <a href="#" id="l-clear-inst">Show all</a>' : "";
+			var tb = document.getElementById("l-rows");
+			if (!d.events.length) { tb.innerHTML = '<tr><td colspan="8" class="p-3">No events match.</td></tr>'; return; }
+			tb.innerHTML = d.events.map(function (e) {
+				var who = e.user_name ? esc(e.user_name) + (e.team_name ? '<br><small class="text-muted">team ' + esc(e.team_name) + "</small>" : "") : "";
+				var mach = (e.instance_id ? "#" + e.instance_id : "") + (e.vmid ? ' <code>' + esc(e.vmid) + "</code>" : "") + (e.node ? '<br><small class="text-muted">' + esc(e.node) + "</small>" : "");
+				var by = esc(e.actor_kind || "") + (e.actor_name ? ": " + esc(e.actor_name) : "") + (e.actor_ip ? '<br><small class="text-muted">' + esc(e.actor_ip) + "</small>" : "");
+				var cls = e.level === "error" ? "table-danger" : e.level === "warning" ? "table-warning" : "";
+				var row = '<tr class="' + cls + '"' + (e.detail ? ' style="cursor:pointer" data-ev="' + e.id + '" title="Click for details"' : "") + ">" +
+					'<td class="text-nowrap"><small>' + esc(when(e.time)) + "</small></td><td>" + levelBadge(e.level) + "</td><td><code>" + esc(e.action) + "</code></td>" +
+					"<td>" + esc(e.message) + (e.detail ? ' <small class="text-muted">[details]</small>' : "") + "</td><td>" + who + "</td><td>" + esc(e.challenge_name) + "</td><td>" + mach + "</td><td>" + by + "</td></tr>";
+				if (e.detail && LOG.open[e.id]) row += '<tr class="' + cls + '"><td colspan="8"><pre class="mb-0 small" style="white-space:pre-wrap">' + esc(e.detail) + "</pre></td></tr>";
+				return row;
+			}).join("");
+		});
+	}
+	["l-level", "l-action", "l-chal"].forEach(function (id) { document.getElementById(id).onchange = function () { LOG.page = 1; loadLog(); }; });
+	var lTimer; ["l-q", "l-inst"].forEach(function (id) { document.getElementById(id).oninput = function () { clearTimeout(lTimer); lTimer = setTimeout(function () { LOG.page = 1; loadLog(); }, 300); }; });
+	document.getElementById("l-prev").onclick = function () { if (LOG.page > 1) { LOG.page--; loadLog(); } };
+	document.getElementById("l-next").onclick = function () { if (LOG.page < LOG.pages) { LOG.page++; loadLog(); } };
+	document.addEventListener("click", function (e) {
+		var t = e.target; if (!t.closest) return;
+		var tr = t.closest("[data-ev]");
+		if (tr) { var id = tr.getAttribute("data-ev"); LOG.open[id] = !LOG.open[id]; loadLog(); return; }
+		var lb = t.getAttribute && t.getAttribute("data-log");
+		if (lb) { document.getElementById("l-inst").value = lb; LOG.page = 1; loadLog(); document.getElementById("log-card").scrollIntoView({ behavior: "smooth" }); return; }
+		if (t.id === "l-clear-inst") { e.preventDefault(); document.getElementById("l-inst").value = ""; LOG.page = 1; loadLog(); }
+	});
+	setInterval(function () { if (LOG.page === 1 && !Object.keys(LOG.open).some(function (k) { return LOG.open[k]; })) loadLog(); }, 10000);
+
+	var ORPHANS = [];
+	document.getElementById("pve-scan").onclick = function () {
+		var box = document.getElementById("pve-orphans"); box.textContent = "Scanning...";
+		call("POST", BASE + "orphans/scan").then(function (r) {
+			if (!r.success) { box.innerHTML = '<span class="text-danger">' + esc(r.error) + "</span>"; return; }
+			ORPHANS = r.orphans;
+			if (!ORPHANS.length) { box.textContent = "No leftover CTFd machines found."; document.getElementById("pve-delete").disabled = true; return; }
+			box.innerHTML = '<table class="table table-sm"><thead><tr><th></th><th>VM ID</th><th>Name</th><th>Node</th><th>Status</th><th>CTFd instance ID</th></tr></thead><tbody>' +
+				ORPHANS.map(function (o, n) { return '<tr><td><input type="checkbox" data-orph="' + n + '"></td><td><code>' + esc(o.vmid) + "</code></td><td>" + esc(o.name) + "</td><td>" + esc(o.node) + "</td><td>" + esc(o.status) + "</td><td><small><code>" + esc(o.marker) + "</code></small></td></tr>"; }).join("") + "</tbody></table>";
+			document.getElementById("pve-delete").disabled = false;
+		});
+	};
+	document.getElementById("pve-delete").onclick = function () {
+		var pick = Array.prototype.slice.call(document.querySelectorAll("[data-orph]:checked")).map(function (cb) { return ORPHANS[parseInt(cb.getAttribute("data-orph"), 10)]; });
+		if (!pick.length) { alert("Tick the machines to delete first."); return; }
+		if (!confirm("Delete exactly these " + pick.length + " machine(s)?\n\n" + pick.map(function (o) { return "- VM " + o.vmid + " '" + o.name + "' on " + o.node; }).join("\n"))) return;
+		call("POST", BASE + "orphans/delete", { items: pick }).then(function (r) {
+			var box = document.getElementById("pve-orphans");
+			box.innerHTML = (r.results || []).map(function (x) { return "<div>" + (x.deleted ? "Deleted" : '<span class="text-danger">Not deleted</span>') + " VM " + esc(x.vmid) + " " + esc(x.name) + (x.error ? ": " + esc(x.error) : "") + "</div>"; }).join("") || esc(r.error);
+			document.getElementById("pve-delete").disabled = true;
+		});
+	};
+	loadSettings(); load(); loadLog(); setInterval(load, 10000);
+</script>
+{% endblock %}
