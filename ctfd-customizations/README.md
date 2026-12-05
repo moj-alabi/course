@@ -221,6 +221,11 @@ and not the proxy's. You can also set the webhooks as environment variables
   user did (with what they typed) and everyone's solves and right answers (never what others typed).
 * A **heart** next to Share marks a favorite; the user's profile has a **Favorites** tab.
 
+### Log stream
+Admin > **Log stream** lists every log and user action in one place (logins, registrations, flags, answers,
+hints, challenges opened, ratings, writeups, awards, notifications, system log), newest first and live, with
+date, user, challenge, IP, level and text filters, a switch per source, and CSV download.
+
 ### Submissions and statistics
 * **Admin > Submissions** has a **Question answers** tab next to the final flags (answers to questions inside
   ATLAS challenges: answer given, result, points, IP; All / Correct / Incorrect; search; Download CSV).
@@ -410,7 +415,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-user flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (95 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (96 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
@@ -470,6 +475,9 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
    the admin's own profile, but not in public solve counts or on the scoreboard. Test with a user account.
 15. **Smaller sizing.** The base font size is 14px instead of 16px (set in `base.html`), so everything is a
    little smaller and more of a challenge fits on screen. The challenge list is narrower, so the challenge pane is wider.
+21. **Typography and menu.** `static/css/typography.min.css` (loaded by `base.html`) sets Inter with clearer
+   alternate glyphs and lined-up numbers, and gives every main-menu item the same size and weight, grouped into
+   Play, Your account and Site (`templates/components/menu.html`).
 16. **Collapsible challenge list.** On the challenges page a small tab on the edge of the list (« / ») hides the
    category tabs and the challenge list, giving the challenge pane the whole width. The browser remembers the choice.
 17. **Solves list includes question points and hint deductions** (profiles, all four pages). They are listed in time

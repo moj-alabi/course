@@ -1773,3 +1773,45 @@ def favorites_toggle(challenge_id):
     if err:
         return err
     return _ok(favorite=community.toggle_favorite(user, chal))
+
+
+
+# ----------------------------------------------------------------------------
+# Log stream: every log and user action in one searchable list
+# ----------------------------------------------------------------------------
+def _stream_args():
+    from . import logstream
+    f = _filters(request.args)
+    f["level"] = request.args.get("level") or None
+    raw = request.args.get("sources")
+    sources = None if raw is None else [x for x in raw.split(",") if x in logstream.SOURCE_KEYS]   # "none" -> []
+    return f, sources
+
+
+@bp.route("/admin/logs", methods=["GET"])
+@admins_only
+def admin_logs_page():
+    from . import logstream
+    return render_template("plugins/atlas/templates/atlas_logs.html", nonce=session.get("nonce"),
+                           sources=logstream.SOURCES, version=_version())
+
+
+@bp.route("/admin/logs/data", methods=["GET"])
+@admins_only
+def admin_logs_data():
+    from . import logstream
+    f, sources = _stream_args()
+    limit = min(max(request.args.get("limit", 100, type=int), 10), 500)
+    rows, more = logstream.stream(f, sources, before=request.args.get("before"), after=request.args.get("after"), limit=limit)
+    return _ok(entries=rows, more=more)
+
+
+@bp.route("/admin/logs.csv", methods=["GET"])
+@admins_only
+def admin_logs_csv():
+    from . import logstream
+    f, sources = _stream_args()
+    rows, _ = logstream.stream(f, sources, limit=50000)
+    return _csv_response("log-stream.csv", ["time_utc", "source", "what", "level", "user", "challenge", "ip", "country", "text", "detail"],
+                         [[r["t"], r["src"], r["kind"], r["level"], r["user"], r["challenge"], r["ip"], r["country"],
+                           r["text"], r["detail"]] for r in rows])

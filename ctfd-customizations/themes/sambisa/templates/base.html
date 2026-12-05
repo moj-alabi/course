@@ -10,6 +10,8 @@
   {% endblock %}
   {# Slightly smaller sizing across the theme (main.scss sets 16px). #}
   <style>:root { font-size: 14px; }</style>
+  {# Typography and the main menu #}
+  <link rel="stylesheet" href="{{ url_for('views.themes', path='css/typography.min.css') }}">
 
   {{ Plugins.styles }}
 

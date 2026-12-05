@@ -1,0 +1,53 @@
+/*
+ * ShefLabs CTF typography: one family (Inter, bundled with the theme), clear sizes and weights,
+ * tabular numbers for scores and times. Loaded after the theme's own stylesheet (base.html).
+ * Named .min.css so the platform serves it as is; its ?d= value changes on every restart, so browsers refetch it.
+ */
+:root {
+  --sl-font: InterVar, "Inter var", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sl-ink: #001253;
+  --sl-accent: #ec672c;
+}
+
+html, body {
+  font-family: var(--sl-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  /* Inter's alternates: straight-sided digits and a single-storey look that reads well at small sizes */
+  font-feature-settings: "cv11", "ss01", "ss03", "calt";
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4, h5, .sectionTitle, .modalHeader, .currentChallengeName { letter-spacing: -0.01em; }
+p, li, .challenge-desc { line-height: 1.6; }
+
+/* numbers line up in tables, scores and timers */
+.listItemScore, .totalScoreValue, .profileRankNumber, .currentChallengeScore, .labKpi strong, .lf-log time,
+.atlasKpi strong, table td, .challengeItem .score, #statusCountdown { font-variant-numeric: tabular-nums; }
+
+/* buttons and tabs: one weight, a little tracking, no shouting */
+.button span, .tab, .lf-tabbar button { letter-spacing: 0.01em; }
+.tabs .tab { font-weight: 600; font-size: 1rem; }
+
+/* ---------------------------------------------------------------- the main menu */
+#mainMenuModal.slMenu { width: min(54rem, 94vw); max-width: none; }
+.slMenu .modalHeader { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.02em; }
+#mainMenuModal.slMenu .modalBody { display: flex; flex-direction: column; gap: 1.1rem; padding-top: 1.1rem; padding-bottom: .4rem; }
+.slMenuGroup { margin: 0; }
+.slMenuLabel {
+  margin: 0 0 .45rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em;
+  color: var(--sl-ink); opacity: .55;
+}
+.slMenuGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .5rem .9rem; }
+.slMenu .slMenuItem {
+  display: flex; align-items: center; justify-content: flex-start; gap: .7rem;
+  min-height: 2.9rem; height: auto; margin: 3px 3px 6px; padding: .5rem .85rem; width: auto; min-width: 0; box-sizing: border-box;
+  font-family: var(--sl-font); font-size: 1rem; font-weight: 600; line-height: 1.2; letter-spacing: 0;
+  text-align: left; text-transform: none;
+}
+.slMenu .slMenuItem span { font-size: 1rem !important; font-weight: 600 !important; flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slMenu .slMenuItem iconify-icon { font-size: 1.3rem; flex: none; width: 1.3rem; color: var(--sl-accent); margin: 0 !important; }
+.slMenu .slMenuItem.slMenuQuiet iconify-icon { color: #8d9cc3; }
+.slMenu .modalFooter .button span { font-size: 1rem; font-weight: 600; }
+@media (max-width: 600px) { .slMenuGrid { grid-template-columns: 1fr 1fr; } #mainMenuModal.slMenu .modalBody { margin: 0 1rem; } }

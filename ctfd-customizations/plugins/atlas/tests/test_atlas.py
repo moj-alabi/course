@@ -2295,3 +2295,47 @@ def test_filtered_lists_for_platform_pages(app):
 def alice_cannot(app, url):
     c = login_as_user(app, name="alice", password="pw123456")
     return c.get(url).status_code in (302, 403)
+
+
+def test_log_stream(app):
+    from CTFd.models import Notifications
+    with app.app_context():
+        cid, ids, a = _seed_activity(app)          # alice: login from Lagos, opened, Q1 right, wrong flag, right flag
+        _login(_client_from(app, MTV), "alice", "wrong-password")
+        db.session.add(Notifications(title="Welcome", content="Hello all")); db.session.commit()
+        admin = login_as_user(app, name="admin", password="password")
+        page = admin.get("/plugins/atlas/admin/logs").get_data(as_text=True)
+        assert "Log stream" in page and 'value="flag"' in page
+        d = admin.get("/plugins/atlas/admin/logs/data").get_json()
+        srcs = {e["src"] for e in d["entries"]}
+        assert {"login", "account", "flag", "answer", "opened", "notification", "system"} <= srcs
+        times = [e["t"] for e in d["entries"]]
+        assert times == sorted(times, reverse=True)                                  # newest first
+        wrong = [e for e in d["entries"] if e["kind"] == "wrong flag"][0]
+        assert wrong["user"] == "alice" and wrong["detail"] == "nope" and wrong["ip"] == LAGOS and wrong["country"] == "NG"
+        failed = [e for e in d["entries"] if e["kind"] == "failed login"][0]
+        assert failed["ip"] == MTV and failed["level"] == "warning"
+        only = admin.get("/plugins/atlas/admin/logs/data?sources=flag,answer").get_json()["entries"]
+        assert {e["src"] for e in only} == {"flag", "answer"}
+        assert admin.get("/plugins/atlas/admin/logs/data?sources=none").get_json()["entries"] == []
+        assert all(e["ip"] == MTV for e in admin.get("/plugins/atlas/admin/logs/data?ip=8.8.8").get_json()["entries"])
+        mine = admin.get("/plugins/atlas/admin/logs/data?user=alice").get_json()["entries"]
+        assert mine and all(e["user"] == "alice" for e in mine)
+        assert all(e["challenge"] == "Box" for e in admin.get("/plugins/atlas/admin/logs/data?challenge=box").get_json()["entries"])
+        assert [e["kind"] for e in admin.get("/plugins/atlas/admin/logs/data?q=nope").get_json()["entries"]] == ["wrong flag"]
+        assert admin.get("/plugins/atlas/admin/logs/data?to=2000-01-01").get_json()["entries"] == []
+        warn = admin.get("/plugins/atlas/admin/logs/data?level=warning").get_json()["entries"]
+        assert warn and all(e["level"] in ("warning", "error") for e in warn)
+        p1 = admin.get("/plugins/atlas/admin/logs/data?limit=10").get_json()
+        assert len(p1["entries"]) == 10 and p1["more"]
+        p2 = admin.get("/plugins/atlas/admin/logs/data?limit=10&before=" + p1["entries"][-1]["t"]).get_json()["entries"]
+        assert p2 and p2[0]["t"] < p1["entries"][-1]["t"]
+        newest = d["entries"][0]["t"]
+        assert admin.get("/plugins/atlas/admin/logs/data?after=" + newest).get_json()["entries"] == []
+        qapi(a, ids[1], "Sup3rSecret")
+        live = admin.get("/plugins/atlas/admin/logs/data?sources=answer&after=" + newest).get_json()["entries"]
+        assert [e["kind"] for e in live] == ["right answer"]
+        csv = admin.get("/plugins/atlas/admin/logs.csv?user=alice").data
+        assert csv.startswith(b"\xef\xbb\xbftime_utc,source") and b"nope" in csv
+        assert alice_cannot(app, "/plugins/atlas/admin/logs/data")
+        assert "/plugins/atlas/admin/logs" in admin.get("/admin/statistics").get_data(as_text=True)   # in the admin menu

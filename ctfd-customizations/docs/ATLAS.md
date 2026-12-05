@@ -186,6 +186,14 @@ machine again. Other challenges are not affected. All of these are settings.
 * **Event log**: every start, stop, extension, answer, hint, setting change and error, with who did it and
   their IP, filterable and exportable.
 
+### 4.1b Admin > Log stream
+
+Every log and user action in one searchable list, newest first: logins, visits and failed logins,
+registrations, flag submissions and question answers (with what was typed), hints, challenges opened, ratings,
+writeups, awards, notifications and the ATLAS system log. Filter by dates, user, challenge, IP, level and any
+text, switch sources on and off, keep it **Live** (new entries every 5 seconds), page back with **Load older
+entries**, and download the result as CSV. Users and IP addresses link to User lookup.
+
 ### 4.1a Admin > Submissions and Admin > Statistics
 
 * **Submissions** has two tabs: **Final flags** (CTF's own list) and **Question answers** (every answer to a
@@ -338,6 +346,7 @@ ctfd-customizations/
     stats.py             Admin > Statistics tabs, player lookup, calendars, visits, question submissions
     geo.py               IP address -> country, city, coordinates (bundled city database)
     community.py         challenge tabs: reviews, writeups, activity; favorites
+    logstream.py         Admin > Log stream (all logs and user actions in one list)
     reports.py           report sections, PDF/CSV files, schedule, Discord and email delivery
     pdf.py               small PDF writer for reports (no extra software)
     branding.py          white label
@@ -350,7 +359,8 @@ ctfd-customizations/
                          admin-extra.js (Submissions/Statistics tabs), heatmap.js (login calendar),
                          world.json (map outline, Natural Earth, public domain)
     tests/test_atlas.py  automated tests (run against the mock hypervisor)
-  themes/sambisa/        the theme (templates, built scripts and styles, images, video)
+  themes/sambisa/        the theme (templates, built scripts and styles, images, video;
+                         static/css/typography.min.css: fonts and the main menu)
 ```
 
 Run the tests from the CTFd folder: `PYTHONPATH=. pytest CTFd/plugins/atlas/tests -q`.

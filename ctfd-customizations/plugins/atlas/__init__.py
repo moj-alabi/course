@@ -2,7 +2,7 @@
 ATLAS (Automated Training Lab Allocation System): give each user their own LXC container or QEMU VM,
 cloned from a hypervisor template chosen on the challenge.
 """
-__version__ = "1.2.4"   # see ctfd-customizations/CHANGELOG.md
+__version__ = "1.2.5"   # see ctfd-customizations/CHANGELOG.md
 
 import contextlib
 import hashlib
@@ -248,6 +248,7 @@ def load(app):
         version = hashlib.sha1(fh.read()).hexdigest()[:8]
     register_plugin_script("/plugins/atlas/assets/instance.js?v=" + version)
     register_admin_plugin_menu_bar("ATLAS", "/plugins/atlas/admin")
+    register_admin_plugin_menu_bar("Log stream", "/plugins/atlas/admin/logs")
     # Admin pages: full width and the same colours as the player theme (?v= busts the browser cache).
     with open(os.path.join(os.path.dirname(__file__), "assets", "admin-theme.css"), "rb") as fh:
         css_version = hashlib.sha1(fh.read()).hexdigest()[:8]

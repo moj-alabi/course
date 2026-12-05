@@ -1,0 +1,162 @@
+{% extends "admin/base.html" %}
+{% block content %}
+<div class="jumbotron">
+	<div class="container">
+		<h1>Log stream</h1>
+		<p class="text-muted mb-0">Every log and user action in one place: logins, registrations, flags, answers, hints, challenges opened, ratings, writeups, awards, notifications and the system log</p>
+	</div>
+</div>
+<div class="container-fluid">
+	<div class="card mb-3">
+		<div class="card-body pb-2">
+			<form id="ls-form" class="ls-filters" onsubmit="return false;" autocomplete="off">
+				<label><span>From</span><input type="date" class="form-control form-control-sm" name="from"></label>
+				<label><span>To</span><input type="date" class="form-control form-control-sm" name="to"></label>
+				<label><span>User</span><input class="form-control form-control-sm" name="user" placeholder="name or email"></label>
+				<label><span>Challenge</span><input class="form-control form-control-sm" name="challenge" placeholder="name"></label>
+				<label><span>IP address</span><input class="form-control form-control-sm" name="ip" placeholder="e.g. 102.89."></label>
+				<label><span>Level</span><select class="form-control form-control-sm" name="level"><option value="">All</option><option value="warning">Warnings and errors</option><option value="error">Errors</option></select></label>
+				<label class="ls-grow"><span>Search</span><input class="form-control form-control-sm" name="q" placeholder="any text: message, what was typed, browser, ..."></label>
+				<button type="button" class="btn btn-sm btn-outline-secondary" id="ls-clear">Clear</button>
+			</form>
+			<div class="ls-sources" id="ls-sources">
+				<span class="text-muted small mr-1">Show:</span>
+				{% for key, label in sources %}
+				<label class="ls-src ls-{{ key }}"><input type="checkbox" value="{{ key }}" checked> {{ label }} <b data-count="{{ key }}"></b></label>
+				{% endfor %}
+				<a href="#" class="small ml-2" id="ls-all">all</a> <a href="#" class="small" id="ls-none">none</a>
+			</div>
+		</div>
+	</div>
+	<div class="d-flex align-items-center flex-wrap mb-2" style="gap:.6rem">
+		<div class="custom-control custom-switch">
+			<input type="checkbox" class="custom-control-input" id="ls-live" checked>
+			<label class="custom-control-label" for="ls-live">Live (new entries appear every 5 seconds)</label>
+		</div>
+		<span class="badge badge-success" id="ls-livebadge">live</span>
+		<span class="small text-muted" id="ls-status"></span>
+		<a class="btn btn-sm btn-outline-secondary ml-auto" id="ls-csv" href="#">Download CSV</a>
+	</div>
+	<div class="table-responsive ls-wrap">
+		<table class="table table-sm mb-0 ls-table">
+			<thead><tr><th style="width:13rem">Time</th><th style="width:8.5rem">Source</th><th style="width:8.5rem">What</th><th>Details</th><th style="width:10rem">User</th><th style="width:11rem">Challenge</th><th style="width:10rem">IP address</th></tr></thead>
+			<tbody id="ls-rows"><tr><td colspan="7" class="p-3 text-muted">Loading...</td></tr></tbody>
+		</table>
+	</div>
+	<div class="text-center my-3"><button class="btn btn-outline-primary" id="ls-more" style="display:none">Load older entries</button></div>
+</div>
+<style>
+	.ls-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
+	.ls-filters label { display: flex; flex-direction: column; margin: 0; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; }
+	.ls-filters label input, .ls-filters label select { min-width: 9.5rem; font-weight: 400; text-transform: none; letter-spacing: 0; }
+	.ls-grow { flex: 1; } .ls-grow input { min-width: 16rem; }
+	.ls-sources { display: flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: center; margin-top: .7rem; }
+	.ls-src { margin: 0; font-size: .82rem; padding: .15rem .55rem; border-radius: 1rem; border: 1px solid #f0dcd0; background: #fff; cursor: pointer; }
+	.ls-src b { font-weight: 700; opacity: .7; }
+	.ls-wrap { max-height: 72vh; overflow: auto; border: 1px solid #f0dcd0; border-radius: .5rem; background: #fff; }
+	.ls-table th { position: sticky; top: 0; background: #fff5ef; z-index: 1; }
+	.ls-table td { vertical-align: top; font-size: .86rem; }
+	.ls-table td.ls-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.ls-table tr.ls-new { animation: lsNew 2.5s ease-out; }
+	@keyframes lsNew { from { background: #fff3c4; } to { background: transparent; } }
+	.ls-table tr.ls-warning td:first-child { box-shadow: inset 3px 0 0 #d4a017; }
+	.ls-table tr.ls-error td:first-child { box-shadow: inset 3px 0 0 #c0392b; }
+	.ls-badge { display: inline-block; font-size: .68rem; font-weight: 800; text-transform: uppercase; padding: .12rem .45rem; border-radius: .3rem; color: #fff; background: #8d9cc3; }
+	.ls-b-login { background: #5470c6; } .ls-b-account { background: #0ea5a4; } .ls-b-flag { background: #2e9e5b; } .ls-b-answer { background: #3b82f6; }
+	.ls-b-hint { background: #e5484d; } .ls-b-opened { background: #8d9cc3; } .ls-b-rating, .ls-b-writeup { background: #a855f7; }
+	.ls-b-award { background: #d4a017; } .ls-b-notification { background: #ec672c; } .ls-b-system { background: #001253; }
+	.ls-kind-bad { color: #c0392b; font-weight: 700; } .ls-kind-good { color: #2e9e5b; font-weight: 700; }
+	.ls-detail { display: block; color: #6c757d; font-size: .8rem; white-space: pre-wrap; word-break: break-word; max-height: 6rem; overflow: auto; }
+	.ls-detail code { font-size: .8rem; }
+</style>
+<script>
+(function () {
+	var BASE = "/plugins/atlas/admin/";
+	var state = { oldest: null, newest: null, loading: false, timer: null, counts: {} };
+	function esc(s) { var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+	function when(iso) {
+		if (!iso) return "";
+		var d = new Date(iso);
+		try { return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+			hour12: false, timeZone: window.ATLAS_TZ || "UTC", timeZoneName: "short" }).format(d); } catch (e) { return iso.replace("T", " ").slice(0, 19) + " UTC"; }
+	}
+	function flag(c) { return c && c.length === 2 ? String.fromCodePoint.apply(null, c.toUpperCase().split("").map(function (x) { return 127397 + x.charCodeAt(0); })) + " " : ""; }
+	function params() {
+		var f = document.getElementById("ls-form"), qs = [];
+		["from", "to", "user", "challenge", "ip", "level", "q"].forEach(function (k) { var v = f.elements[k].value.trim(); if (v) qs.push(k + "=" + encodeURIComponent(v)); });
+		var src = [].filter.call(document.querySelectorAll("#ls-sources input"), function (i) { return i.checked; }).map(function (i) { return i.value; });
+		qs.push("sources=" + (src.length ? src.join(",") : "none"));
+		return qs.join("&");
+	}
+	var KIND = { "wrong flag": "bad", "wrong answer": "bad", "failed login": "bad", "right flag": "good", "right answer": "good" };
+	function row(e, fresh) {
+		var user = e.user_id ? '<a href="/admin/statistics#lookup?uid=' + e.user_id + '" title="Open in User lookup">' + esc(e.user || "#" + e.user_id) + "</a>" : esc(e.user || "");
+		var chal = e.challenge_id ? '<a href="/admin/challenges/' + e.challenge_id + '">' + esc(e.challenge || "") + "</a>" : "";
+		var detail = e.detail ? '<span class="ls-detail">' + ((e.src === "flag" || e.src === "answer") ? "typed: <code>" + esc(e.detail) + "</code>" : esc(e.detail)) + "</span>" : "";
+		return '<tr class="ls-' + esc(e.level) + (fresh ? " ls-new" : "") + '"><td class="ls-time" title="' + esc(e.t) + ' UTC">' + esc(when(e.t)) + "</td>" +
+			'<td><span class="ls-badge ls-b-' + esc(e.src) + '">' + esc(e.src) + "</span></td>" +
+			'<td class="' + (KIND[e.kind] ? "ls-kind-" + KIND[e.kind] : "") + '">' + esc(e.kind) + "</td>" +
+			"<td>" + esc(e.text) + detail + "</td><td>" + user + "</td><td>" + chal + "</td>" +
+			"<td>" + (e.ip ? flag(e.country) + '<a href="/admin/statistics#lookup?q=' + encodeURIComponent(e.ip) + '" title="Who used this address"><code>' + esc(e.ip) + "</code></a>" : "") + "</td></tr>";
+	}
+	function count(entries) {
+		entries.forEach(function (e) { state.counts[e.src] = (state.counts[e.src] || 0) + 1; });
+		document.querySelectorAll("[data-count]").forEach(function (b) { var n = state.counts[b.getAttribute("data-count")]; b.textContent = n ? n : ""; });
+	}
+	function load(reset) {
+		if (state.loading) return; state.loading = true;
+		var qs = params();
+		document.getElementById("ls-csv").href = BASE + "logs.csv?" + qs;
+		if (reset) { state.oldest = null; state.newest = null; state.counts = {}; }
+		fetch(BASE + "logs/data?" + qs + (state.oldest && !reset ? "&before=" + encodeURIComponent(state.oldest) : ""), { credentials: "same-origin" })
+			.then(function (r) { return r.json(); }).then(function (d) {
+				state.loading = false;
+				var tb = document.getElementById("ls-rows");
+				if (!d.success) { tb.innerHTML = '<tr><td colspan="7" class="p-3 text-danger">' + esc(d.error || "Could not load.") + "</td></tr>"; return; }
+				if (reset) tb.innerHTML = "";
+				if (reset && !d.entries.length) tb.innerHTML = '<tr class="ls-empty"><td colspan="7" class="p-3 text-muted">Nothing matches these filters.</td></tr>';
+				tb.insertAdjacentHTML("beforeend", d.entries.map(function (e) { return row(e, false); }).join(""));
+				if (d.entries.length) {
+					state.oldest = d.entries[d.entries.length - 1].t;
+					if (!state.newest) state.newest = d.entries[0].t;
+				}
+				count(d.entries);
+				document.getElementById("ls-more").style.display = d.more ? "" : "none";
+				document.getElementById("ls-status").textContent = tb.querySelectorAll("tr:not(.ls-empty)").length + " entries shown, newest first";
+			}).catch(function () { state.loading = false; });
+	}
+	function poll() {
+		if (!document.getElementById("ls-live").checked || state.loading || document.hidden) return;
+		var qs = params();
+		var since = state.newest || new Date(Date.now() - 1000).toISOString();
+		fetch(BASE + "logs/data?" + qs + "&after=" + encodeURIComponent(since), { credentials: "same-origin" })
+			.then(function (r) { return r.json(); }).then(function (d) {
+				if (!d.success || !d.entries.length) return;
+				var tb = document.getElementById("ls-rows"), empty = tb.querySelector(".ls-empty");
+				if (empty) empty.remove();
+				tb.insertAdjacentHTML("afterbegin", d.entries.map(function (e) { return row(e, true); }).join(""));
+				state.newest = d.entries[0].t;
+				count(d.entries);
+				document.getElementById("ls-status").textContent = tb.querySelectorAll("tr").length + " entries shown, newest first";
+			});
+	}
+	var t = null;
+	document.getElementById("ls-form").addEventListener("input", function (e) {
+		if (e.target.type === "date" || e.target.tagName === "SELECT") return;
+		clearTimeout(t); t = setTimeout(function () { load(true); }, 350);
+	});
+	document.getElementById("ls-form").addEventListener("change", function (e) { if (e.target.type === "date" || e.target.tagName === "SELECT") load(true); });
+	document.getElementById("ls-sources").addEventListener("change", function () { load(true); });
+	document.getElementById("ls-all").onclick = function (e) { e.preventDefault(); document.querySelectorAll("#ls-sources input").forEach(function (i) { i.checked = true; }); load(true); };
+	document.getElementById("ls-none").onclick = function (e) { e.preventDefault(); document.querySelectorAll("#ls-sources input").forEach(function (i) { i.checked = false; }); load(true); };
+	document.getElementById("ls-clear").onclick = function () { document.getElementById("ls-form").reset(); load(true); };
+	document.getElementById("ls-more").onclick = function () { load(false); };
+	document.getElementById("ls-live").onchange = function () { document.getElementById("ls-livebadge").style.display = this.checked ? "" : "none"; };
+	// open with filters from the address, e.g. /plugins/atlas/admin/logs?user=alice&ip=102.89.
+	var u = new URLSearchParams(location.search);
+	["from", "to", "user", "challenge", "ip", "level", "q"].forEach(function (k) { if (u.get(k)) document.getElementById("ls-form").elements[k].value = u.get(k); });
+	load(true);
+	setInterval(poll, 5000);
+})();
+</script>
+{% endblock %}

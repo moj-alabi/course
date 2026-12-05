@@ -19,19 +19,41 @@ To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md
 
 ---
 
-## What's new in 1.2.4
+## What's new in 1.2.5
 
-* **Filters on every admin page**: date pickers and the filters that fit each page, including the platform's own
-  pages (Users, Submissions, Challenges, Scoreboard, Notifications, user and team pages).
-* **Activity stays private**: others only see solves and right answers; your machine and what you typed are
-  yours alone (also within a team).
-* **Exact times** in the CTF's time zone (new setting) instead of "14 hours ago".
-* **Effects**: a burst of hearts when you favorite a challenge, a shake for a wrong answer, thumbs for a rating
-  and a paper plane for a writeup (the confetti for a right answer stays).
+* **Log stream** in the admin menu: every log and user action in one list (logins, registrations, flags,
+  answers, hints, challenges opened, ratings, writeups, awards, notifications and the system log), live, with
+  date, user, challenge, IP, level and text search, and CSV.
+* **Cleaner typography and a tidier menu**: one font size and weight for every menu item, grouped into Play,
+  Your account and Site.
 
 ---
 
-## 1.2.4 (2026-12-05)
+## 1.2.5 (2026-12-05)
+
+* **Added** Admin > **Log stream** (new item in the admin menu, `/plugins/atlas/admin/logs`):
+  * One list, newest first, of: logins, visits and failed logins (with browser), registrations, flag
+    submissions (with what was typed), question answers (with what was typed), hints unlocked, challenges opened,
+    ratings and reviews, writeups, awards, notifications sent, and the ATLAS system log (machines, settings,
+    reports, errors with their detail).
+  * Each entry: exact time in the CTF's time zone, source, what happened, details, user (opens User lookup),
+    challenge, IP address with its country (opens User lookup for that address).
+  * Filters: From / To dates, user (name or email; failed logins also match the name typed), challenge, IP,
+    level (warnings and errors), free-text search over everything, and a switch per source with counts.
+  * **Live**: new entries appear at the top every 5 seconds (highlighted). **Load older entries** pages back.
+    **Download CSV** exports the current filters (up to 50,000 entries).
+  * Filters can be passed in the address, e.g. `/plugins/atlas/admin/logs?user=alice&ip=102.89.`.
+* **Changed** typography across the theme: Inter with its clearer alternate glyphs, consistent line heights,
+  numbers that line up in scores, tables and times, and steadier button and tab text
+  (`themes/sambisa/static/css/typography.min.css`).
+* **Changed** the main menu: every item has the same size, weight and icon alignment (before, sizes ranged from
+  13 to 21 px), grouped under **Play** (Challenges, Ranking, Users, Teams, Notifications, pages),
+  **Your account** (Profile, Your team, Settings, Admin panel, Log out / Register, Log in) and **Site**
+  (Home, Title screen).
+
+Upgrade: nothing to do.
+
+## 1.2.4 (2026-12-05), commit `4f2c9bd`
 
 * **Added** filters on every admin page:
   * **Admin > Users**: a "Search all users" panel across every page: registered from / to, seen since, user
