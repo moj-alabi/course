@@ -183,11 +183,16 @@ def renew():
 # ----------------------------------------------------------------------------
 # Admin
 # ----------------------------------------------------------------------------
+def _version():
+    from . import __version__
+    return __version__
+
+
 @bp.route("/admin", methods=["GET"])
 @admins_only
 def admin_console():
     return render_template(
-        "plugins/atlas/templates/atlas_admin.html", nonce=session.get("nonce"),
+        "plugins/atlas/templates/atlas_admin.html", nonce=session.get("nonce"), version=_version(),
         problems=settings.problems(), provider=settings.provider,
         pool=settings.pool, prefix=settings.name_prefix,
         max_per_account=settings.max_active_per_account,

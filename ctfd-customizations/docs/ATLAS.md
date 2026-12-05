@@ -1,0 +1,289 @@
+# ShefLabs CTF and ATLAS: the complete guide
+
+**ATLAS** (Automated Training Lab Allocation System) turns a CTF platform into a hands-on training lab. Each
+student presses **Start machine** on a challenge and gets their own virtual machine or container, cloned from a
+template on the academy's own hypervisor, for a limited time. Challenges can hold several questions as well as
+the final flag, so a lab can walk a student through an investigation step by step. Together with the
+**sambisa** theme it runs as **ShefLabs CTF**.
+
+It is built on CTFd 3.8 without changing any CTFd files: the theme and the plugin are added on top, so CTFd can
+be updated underneath them.
+
+| Document | For |
+|---|---|
+| This guide | What the tool is, how it came about, how it works, every feature |
+| [INSTALL.md](INSTALL.md) | Fresh install on an Ubuntu server with one command, updating, backups |
+| [README.md](../README.md) | Reference: hypervisor preparation, every setting, safety rules, theme changes |
+| [CHANGELOG.md](../CHANGELOG.md) | What changed in each version |
+
+---
+
+## 1. How ATLAS came about
+
+ATLAS was conceived and directed by **Sefunmi Alabi** for **Shef Labs Cyber Academy (SLCA)** and Shef Labs
+Technology ("We secure I.T. better").
+
+<!-- Sefunmi: add your own words here, for example what made you start it and who it is for. -->
+
+### The problem
+
+SLCA teaches defensive and offensive security through practice. Its course (in the `course` repository) runs
+from how a packet travels, through Wireshark, HTTP and HTTPS, log reading and anomaly detection, to Wazuh,
+SafeLine, Sophos forensics, Grafana, Kali reconnaissance, Bettercap, incident response triage and a capstone.
+Every module ends with something to do on a real machine.
+
+A standard CTF platform is good at handing out a challenge, checking a flag and keeping score, but every player
+gets the same static challenge. A lab course needs more:
+
+* **A machine of your own.** A student investigating a web server or running an attack must not trip over
+  another student's changes, and a broken machine must be replaceable in seconds.
+* **The academy's own hardware.** The labs run on SLCA's hypervisor, not on a cloud service and not in Docker
+  containers, so the lab machines are real VMs and containers built from the academy's templates.
+* **Guided learning, not only a final flag.** A lab is a sequence of findings ("which port does SSH use?",
+  "which user owns the web root?"), each worth points, before the final flag.
+* **Fair use of limited capacity.** A class shares one hypervisor, so machines must expire, extensions must be
+  limited, and nobody may hold a machine forever by restarting it.
+* **Something the academy can put its name on.** The platform should look like ShefLabs, not like a third-party
+  product, and should never expose the infrastructure behind it to students.
+
+### How it was built
+
+Sefunmi set the direction and the rules, and the tool was built in short rounds, each one tried in the browser
+and adjusted. Software development was done with an AI coding assistant (Kiro) working to his specifications;
+every behaviour described here is a decision he made or approved. The [changelog](../CHANGELOG.md) records each
+round. The main steps:
+
+1. **A theme that works.** The sambisa theme did not work with CTFd 3.8 as delivered. It was repaired first,
+   then extended (rankings, insights, timelines, home page with the showcase video).
+2. **One machine per student.** A plugin that clones a template on the hypervisor when a student presses Start,
+   shows the address, and deletes the machine when it is stopped or expires. From the start it was designed to
+   be safe on a shared hypervisor: it only ever deletes the exact machine it created (section 6).
+3. **One-command install**, so a fresh Ubuntu server becomes a production CTF in minutes.
+4. **Questions inside a challenge**, scored separately from the final flag, answered in any order.
+5. **The name ATLAS.** The plugin was first called after the hypervisor, then "LabForge", and finally ATLAS,
+   Automated Training Lab Allocation System, which says what it does.
+6. **Fair time limits**: extensions of 20 minutes, at most twice, then a 30 minute wait before restarting the
+   same lab; organisers can override.
+7. **White label and no infrastructure on show**: students see "hypervisor" nowhere, never a product name, VM ID
+   or node, and the pages say "Powered by ShefLabs CTF".
+8. **Teaching feedback**: progress bars, question tracking for teachers, rankings by player, institution and
+   country, a radar of strengths, and per-student insights.
+9. **Reaching people**: share pages for social media and Discord channels for the leaderboard, activity and
+   security events.
+
+---
+
+## 2. How it fits together
+
+```
+ Students' browsers                         Organisers
+        |                                       |
+        v                                       v
+  Cloudflare tunnel or your proxy  --->  nginx (port 80)
+                                            |
+                                            v
+                                CTFd 3.8.9 (2-4 gunicorn gevent workers)
+                                 |-- sambisa theme (pages players see)
+                                 |-- ATLAS plugin (labs, questions, insights,
+                                 |                 sharing, Discord, white label)
+                                 |-- MariaDB (all data)   |-- Redis (cache, sessions)
+                                 |
+                                 |  hypervisor API (token, one pool only)
+                                 v
+                          Hypervisor: templates --clone--> student machines
+                                                     (isolated lab network)
+                                                              ^
+                    Students reach their machine over the VPN, |
+                    or from the SLCA Connect attack box -------+
+```
+
+* Everything runs in Docker on one Ubuntu server: CTFd, MariaDB, Redis and nginx (set up by `setup-ubuntu.sh`).
+  Student machines are never Docker containers; they are VMs or containers on the hypervisor.
+* ATLAS talks to the hypervisor through its API with a token that can only touch one pool, the listed
+  templates and their storage.
+* Several CTFd worker processes share the database and Redis. ATLAS's background jobs (starting machines,
+  expiring them, posting the leaderboard) claim their work in the database, so two workers never act on the
+  same machine or post the same message.
+
+---
+
+## 3. What players see
+
+### Challenges
+
+* **Lab challenges** show an identity line (challenge picture, name, difficulty, Linux or Windows) and a
+  **Start machine** button. While the machine boots there is a spinner and a timer. When it is ready:
+  **TARGET IP ADDRESS** in large type, the service and port, a clickable link for web labs, **Copy**, the time
+  left, **Extend** and **Stop**.
+* **How to connect**: download the VPN configuration, or open the **SLCA Connect** attack box in the browser.
+* **Questions** (multiple choice, tick all that apply, typed answer) each have their own points and their own
+  submit button. They can be answered in any order and the final flag works at any time. A right answer shows
+  a party popper and the points straight away. Hints can belong to a question.
+* **Progress**: points earned out of the challenge's full worth, questions answered, a progress bar in the
+  challenge list, and "N players answering" next to "N solves".
+* **Share**: a button on every challenge to post it to X, LinkedIn, Facebook or WhatsApp, copy the link, or use
+  the phone's share menu. The link opens a public page (section 4.5).
+
+### Time limits
+
+A machine lasts the challenge's lifetime (for example 60 minutes), can be extended by 20 minutes twice, and is
+deleted when stopped or expired. After that, the student waits 30 minutes before starting the same challenge's
+machine again. Other challenges are not affected. All of these are settings.
+
+### Rankings and profiles
+
+* **Rankings**: rank, player (and team), country, institution, points, challenges solved and questions answered.
+  Views: Hall of fame, Players, Institutions, Countries. Search and sort. Clicking a player opens a compact
+  panel with their activity, charts and timeline.
+* **Profiles** have tabs:
+  * **Insights & activity**: rank, points, challenges solved and started, questions answered, accuracy, hints
+    used, average time to solve, lab machine time (per challenge), strongest and weakest category, and one row
+    per challenge touched. Values that do not apply show N/A. Below it, the activity list: every final flag,
+    question and hint with its time and points.
+  * **Solve rate & categories**: solve percentage, a radar of every category (with a key) and where the points
+    came from.
+  * **Timeline**: the score over time, each point labelled and coloured (flag, question, hint, award).
+* Scores and accounts can be limited to logged-in users (Admin > Config > Visibility: Private).
+
+---
+
+## 4. What organisers do
+
+### 4.1 Admin > ATLAS
+
+* **Connection and settings**: hypervisor URL and token, pool, name prefix, VM ID range, clone type, storage,
+  allowed IP ranges, limits (machines per student and in total, minutes per extension, start timeout, waiting
+  period, log retention), how students connect (attack box name and address, VPN file, notes), sharing and
+  Discord. Secrets are stored encrypted and never shown again.
+* **Student machines**: every machine with its owner, challenge, address, what the hypervisor currently reports,
+  time left and extensions. Edit the time left, give back extensions, delete one or many, lift a student's
+  waiting period (**Allow restart**), and clean up leftovers after a crash.
+* **Question progress**: per student and challenge, with CSV export.
+* **Event log**: every start, stop, extension, answer, hint, setting change and error, with who did it and
+  their IP, filterable and exportable.
+
+### 4.2 Creating a lab challenge
+
+Admin > Challenges > Create > **atlas**. The editor has tabs: **Basics**, **Description**, **Lab machine**
+(template, operating system, lifetime, extensions), **Access** (port, label, web path, connection
+instructions with `{ip}`, `{port}`, `{url}`), **Questions** and **Art**. Add the final flag as usual and make the
+challenge visible.
+
+### 4.3 Scoring
+
+* The final flag scores the challenge's value, as in any CTF.
+* Each question scores its own points as an award named `Q<n> · <challenge>`, so it counts on the scoreboard.
+* A hint with a cost deducts its points, recorded as `Hint <n> · <challenge>`.
+* Players see a challenge's full worth (flag plus questions); the stored value and the scoring do not change.
+* No partial credit for tick-all-that-apply questions, no attempt limits, wrong answers cost nothing.
+
+### 4.4 White label
+
+Pages never show the platform's own name: "Powered by ShefLabs CTF", other mentions read "CTF", and the admin
+bar shows "<event name> Admin". This is done by the plugin while pages are sent, so it survives CTFd updates.
+The admin pages also use the theme's colours and the full screen width.
+
+### 4.5 Share pages
+
+`/plugins/atlas/share/<id>` is a public page for one challenge: picture (or a default ShefLabs card), title,
+category, difficulty, points, description, and **Create a free account** / **Log in** buttons that bring the
+visitor back to that challenge. Social sites read its preview tags. It never shows flags, questions, hints,
+files or machines; hidden challenges are not shared. Switch it off in Admin > ATLAS > Sharing.
+
+### 4.6 Discord
+
+Three optional channels, each with its own webhook:
+
+| Channel | Posts |
+|---|---|
+| Leaderboard | The top players or teams, on a schedule (only when it changed) or on demand |
+| Player activity | Final flags (first blood marked), questions answered, hints unlocked |
+| Security | Logins with IP address and browser, failed logins, registrations, password reset requests, ATLAS settings changes |
+
+Messages are sent in the background and can never ping anyone. Admin and hidden accounts are left out of the
+activity channel.
+
+---
+
+## 5. Data ATLAS keeps
+
+All in CTFd's database, in tables starting with `atlas_`:
+
+| Table | Holds |
+|---|---|
+| `atlas_challenge` | Lab settings per challenge (template, lifetime, port, operating system, ...) |
+| `atlas_instances` | Every machine: owner, VM ID, address, status, start/running/end times, waiting period |
+| `atlas_events` | The event log |
+| `atlas_questions`, `atlas_answers`, `atlas_hint_links` | Questions, every answer given, hints attached to questions |
+| `atlas_art` | Challenge pictures |
+| `atlas_kv` | Small shared state between workers (leaderboard schedule) |
+
+Settings are in CTFd's `config` table with keys starting `proxmox_` (kept from the first version so upgrades
+need no migration). Points are CTFd's own solves and awards.
+
+---
+
+## 6. Safety rules
+
+The pool may hold other machines; ATLAS only ever stops or deletes the exact machine it created.
+
+* Each clone carries a random instance ID in its description. Before any delete, ATLAS re-reads the machine and
+  checks the VM ID, exact name, node, pool, that it is not a template, and the instance ID. If anything differs,
+  nothing is touched and the row is flagged for an admin.
+* VM IDs are recorded only after the hypervisor accepts the clone. One live machine per student per challenge is
+  enforced by the database, plus per-student and total caps.
+* Students never see VM IDs, nodes, templates or hypervisor errors. Right answers are never sent to the browser.
+* Secrets (hypervisor token, Discord webhooks) are encrypted with a key derived from `SECRET_KEY` and never
+  sent back to the browser; the token is scrubbed from logs.
+* Share pages and Discord messages contain nothing that helps solve a challenge.
+
+Full list: [README section 5](../README.md#5-safety-rules-built-in).
+
+---
+
+## 7. Where the code is
+
+```
+ctfd-customizations/
+  setup-ubuntu.sh        one-command install and update
+  install.sh             copies the theme and plugin into a CTFd folder
+  env.example            optional HYPERVISOR_* settings
+  CHANGELOG.md           what changed in each version
+  docs/                  this guide and the install guide
+  plugins/atlas/
+    __init__.py          plugin start-up, version, table migrations, challenge type
+    client.py            hypervisor API client (and the in-memory mock used by tests)
+    service.py           start, stop, extend, expire, leftovers, exact-match deletes
+    questions.py         questions, answers, question points, hint links
+    insights.py          rankings and profile insights
+    notify.py            Discord messages
+    branding.py          white label
+    config.py            settings (environment > admin page > default), secret encryption
+    events.py            event log
+    routes.py            pages and API endpoints
+    models.py            database tables
+    templates/           admin page, editor tabs, share page
+    assets/              player view and scripts, admin stylesheet, default share card
+    tests/test_atlas.py  automated tests (run against the mock hypervisor)
+  themes/sambisa/        the theme (templates, built scripts and styles, images, video)
+```
+
+Run the tests from the CTFd folder: `PYTHONPATH=. pytest CTFd/plugins/atlas/tests -q`.
+
+---
+
+## 8. Known limits and plans
+
+* Flags are the same for every student. Per-student flags would need ATLAS to write a flag into each clone.
+* ATLAS is tested against a built-in mock hypervisor and in the browser; check it once against the real
+  hypervisor before a class (README section 2.3).
+* Network isolation of student machines is the hypervisor's and the network's job, not ATLAS's.
+* Planned: a browser connection (Guacamole) to each student's own attack machine, created automatically.
+
+---
+
+## 9. Versions
+
+The running version is shown at the top of Admin > ATLAS. Every change is recorded in
+[CHANGELOG.md](../CHANGELOG.md) with its version, date and commit; the "What's new" section at the top
+summarises the latest release.

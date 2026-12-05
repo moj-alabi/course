@@ -1,5 +1,9 @@
 # CTFd customizations: sambisa theme + ATLAS
 
+**Start here:** [docs/ATLAS.md](docs/ATLAS.md) (the complete guide and how ATLAS came about),
+[docs/INSTALL.md](docs/INSTALL.md) (fresh install on Ubuntu with one command) and
+[CHANGELOG.md](CHANGELOG.md) (what changed in each version). This README is the detailed reference.
+
 ATLAS = **Automated Training Lab Allocation System**: lab machines on your own hypervisor for CTFd challenges.
 
 This folder holds everything added on top of stock CTFd 3.8.x:
@@ -375,7 +379,7 @@ The token still needs read access to the machines in the pool (to read that desc
 
 * **Flags are the same for everyone.** Use the normal static flag on the challenge. Per-student flags
   would need the plugin to write a flag into each clone, for example through the guest agent. Not built.
-* Not tested against a real hypervisor. It is tested against a mock (62 automated tests, plus a
+* Not tested against a real hypervisor. It is tested against a mock (78 automated tests, plus a
   browser run of the whole flow in this theme). Do the check in section 2.3 first.
 * Provisioning runs in a background thread inside the CTFd process. If CTFd restarts mid-start, the
   stuck row is marked failed and cleaned up by the reaper within a few minutes.
@@ -397,7 +401,8 @@ The uploaded theme did not work with CTFd 3.8 as delivered. Fixes made:
 7. The radar chart only shows with 3 or more challenge categories. That is by design in the theme.
 8. `setup.html` needs `assets/js/setup.js`, which is not built, so do not set this theme before first-time setup.
 9. Profile pages (user and team, private and public):
-   * **One page, no tabs.** Solves, Breakdown and Timeline (and Members for teams) are shown one after another.
+   * **Tabs:** Insights & activity, Solve rate & categories, Timeline (and Members for teams). The open tab is
+     kept in the address (`#insights`, `#progress`, `#timeline`). (Earlier versions showed one long page.)
    * **Solves** keeps the theme's original look and is listed oldest first, so it reads as the history of when
      each flag was captured (date and time to the second).
    * **Key beside the radar**: one row per category with points, solved/total and a bar. Click a row to

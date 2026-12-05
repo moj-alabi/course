@@ -1,0 +1,176 @@
+# Changelog
+
+All changes to the ShefLabs CTF customizations (the **sambisa** theme and the **ATLAS** plugin) are listed here,
+newest first. The running version is shown at the top of **Admin > ATLAS**.
+
+Version numbers follow `MAJOR.MINOR.PATCH`:
+
+* **MAJOR**: a change that needs action when upgrading (for example a setting that must be re-entered).
+* **MINOR**: new features. Upgrading is the usual `sudo bash setup-ubuntu.sh`.
+* **PATCH**: fixes and documentation only.
+
+Versions before 1.0.0 were numbered afterwards from the git history. Each entry names its commit so you can
+see exactly what changed (`git show <commit>` in the `course` repository).
+
+To upgrade a server to the latest version, see [docs/INSTALL.md](docs/INSTALL.md#updating).
+
+---
+
+## What's new in 1.0.0
+
+* Full documentation: [docs/ATLAS.md](docs/ATLAS.md) (what the tool is, every feature, how it came about) and
+  [docs/INSTALL.md](docs/INSTALL.md) (fresh one-command install on an Ubuntu server, updating, backups).
+* This changelog, and the version number on the Admin > ATLAS page.
+* Since 0.17: profile tabs, a Share button with a public challenge page, and Discord channels for the
+  leaderboard, player activity and security events (see 0.18.0).
+
+---
+
+## 1.0.0 (2026-12-05)
+
+First documented release.
+
+* **Added** `docs/ATLAS.md`, the complete guide to the tool, including how it came about.
+* **Added** `docs/INSTALL.md`, the step-by-step fresh install on an Ubuntu 22.04/24.04 server with one command,
+  plus updating, backups and troubleshooting.
+* **Added** this changelog and a version number (`__version__` in `plugins/atlas/__init__.py`), shown in
+  Admin > ATLAS.
+* **Changed** the README's theme notes: profiles now use tabs (they were one long page), and the test count.
+
+No upgrade steps.
+
+## 0.18.0 (2026-12-05), commit `7041658`
+
+* **Profile tabs.** Profiles are split into **Insights & activity**, **Solve rate & categories** and
+  **Timeline** (team pages also have **Members**). The open tab is kept in the address (`#timeline` etc.).
+  The profile panel on the rankings page still shows everything at once.
+* **Lab machine time is per challenge.** The Insights card said "total over 5 machines" when a player had
+  started the same challenge's machine 5 times. It now reads "on 1 of 3 lab challenges"; the number of starts
+  is in the tooltip.
+* **N/A where a value does not apply.** Challenges without a lab machine show N/A for machine time and
+  questions; times that cannot be measured yet show N/A.
+* **Share button** on every challenge (X, LinkedIn, Facebook, WhatsApp, copy link, the phone's share menu).
+  It links to a new public page, `/plugins/atlas/share/<id>`, with the challenge picture (or a default ShefLabs
+  card), title, category, difficulty, points and description, Open Graph/Twitter tags for preview cards, and
+  Register / Log in buttons. No flags, questions, hints, files or machine details. Hidden challenges and
+  challenges whose name is hidden behind prerequisites are not shared. Switch: Admin > ATLAS > Sharing.
+* **Discord webhooks** (Admin > ATLAS > Discord), one per channel:
+  leaderboard (scheduled, default every 60 minutes, only when it changed, plus **Post now**),
+  player activity (final flags with first blood, questions, hints) and
+  security (logins with IP address and browser, failed logins, registrations, password reset requests,
+  ATLAS settings changes). Webhook URLs are validated and stored encrypted; messages are sent in the
+  background and cannot ping anyone. **Send test** per channel.
+
+## 0.17.1 (2026-12-05), commit `dbdd98a`
+
+* **Fixed** the tabs on the challenge edit page not working when the browser had an old copy of the editor
+  script (scripts are now served from a versioned address).
+* **Fixed** lab machine time: it is the time the machine was actually up (from reachable to stopped), not the
+  time since the start request.
+* **Fixed** profile layout and alignment; removed leftover Gravatar text; "Hall of fame (teams)" label.
+
+## 0.17.0 (2026-12-05), commit `06115e1`
+
+* **Rankings table** with views Hall of fame, Players, Institutions and Countries, search and sortable columns.
+* **Radar** shows every category from the start and moves with question points, not only final flags.
+* **Profile Insights**: rank, points, solved/started, questions, accuracy, hints, average time to solve, lab
+  machine time, strongest and weakest category, and a row per challenge.
+
+## 0.16.0 (2026-12-05), commit `896bf7c`
+
+* **Challenge art**: a small picture per lab challenge (PNG, JPEG, GIF or WebP, up to 512 KB).
+* Operating system is just **Linux** or **Windows**.
+* **Tabbed challenge editor**: Basics, Description, Lab machine, Access, Questions, Art.
+
+## 0.15.0 (2026-12-05), commit `916082c`
+
+* **TARGET IP ADDRESS** in large bold type; identity line with art, name, difficulty and operating system.
+* **How to connect** panel: VPN configuration download (uploaded by the admin) and the **SLCA Connect** attack
+  box at practice.sheflabs.com.
+* Questions can be answered in any order; the final flag works at any time.
+
+## 0.14.0 (2026-12-05), commit `1c373fb`
+
+* **White label**: no platform name on any page. "Powered by ShefLabs CTF"; other mentions read "CTF".
+  Done by the plugin at run time, so it survives platform updates.
+
+## 0.13.0 (2026-12-05), commit `cbf26d0`
+
+* Public documentation uses generic "hypervisor" wording; product-specific steps moved to private notes.
+* `HYPERVISOR_*` environment variables (the older `PROXMOX_*` names still work).
+* The admin top bar shows "<event name> Admin".
+
+## 0.12.0 (2026-12-05), commit `6ac72fa`
+
+* Admin pages use the full screen width and the sambisa colours.
+
+## 0.11.0 (2026-12-05), commit `2696894`
+
+* Players never see which hypervisor runs their machine (no product name, node, VM ID or template).
+* Documented private score and account visibility (scores only for logged-in users).
+
+## 0.10.0 (2026-12-05), commit `a401ecb`
+
+* **Hints per question**: a hint can be attached to the question it helps with.
+* Labelled, colour-coded score timelines (final flag, question, hint, other award).
+* Flag icon for Challenges in the menu; home page title screen with the showcase video.
+
+## 0.9.0 (2026-12-05), commit `fe8d618`
+
+* Icon submit buttons on the right of each answer box.
+* **Question progress tracking**: "N players answering", progress bars, Admin > ATLAS > Question progress
+  with CSV export.
+* English only (Japanese theme text removed).
+
+## 0.8.0 (2026-12-05), commit `37b8544`
+
+* Sticky challenge header with the machine controls and hints.
+* Challenges show their full worth (final flag plus all questions). Scoring is unchanged.
+
+## 0.7.0 (2026-12-05), commit `8d0b988`
+
+* Questions: bigger text, frosted panel, inline submit button, a party popper on a right answer.
+
+## 0.6.0 (2026-12-05), commit `ff3609c`
+
+* Extensions are **20 minutes, twice**; then a **30 minute wait** before the same challenge's machine can be
+  started again. Admins never wait and can lift the wait for a student (**Allow restart**).
+* Clearer start view: booting spinner and timer, buttons on one line.
+
+## 0.5.0 (2026-12-05), commit `cb6a5f0`
+
+* Plugin renamed to **ATLAS** (Automated Training Lab Allocation System). Existing tables and challenges are
+  migrated automatically.
+* Production runs several CTFd workers (sized to the server); background jobs claim each machine in the
+  database so two workers never act on the same one.
+
+## 0.4.0 (2026-12-05), commit `b76dc59`
+
+* Plugin renamed to LabForge (an interim name).
+* **Questions inside a challenge**: multiple choice, tick all that apply, typed answer; each with its own points.
+* Every hint unlock is logged and named after its challenge.
+
+## 0.3.0 (2026-12-05), commit `db74287`
+
+* Lab challenges can show a clickable web link with a path (for example `http://<ip>/DVWA`).
+* The event log scrolls inside its own box.
+
+## 0.2.2 (2026-12-05), commits `f8dd0ef`, `9b5c75c`, `2aae820`
+
+* Documentation of the hypervisor API token: works in the web interface, permissions go to the user as well as
+  the token, and the network bridge permission is required.
+
+## 0.2.1 (2026-12-05), commits `64255b3`, `f8e6ec7`
+
+* `setup-ubuntu.sh` never hangs while waiting for CTFd, and keeps secrets out of the CTFd folder
+  (`/etc/ctfd/secrets.env`).
+
+## 0.2.0 (2026-12-05), commit `e1423ee`
+
+* **One-command install** on Ubuntu (`setup-ubuntu.sh`): Docker, CTFd 3.8.9, MariaDB, Redis, nginx, the theme
+  and the plugin, generated passwords, optional Cloudflare tunnel.
+
+## 0.1.0 (2026-12-05), commit `dfe3cb6`
+
+* First version: the sambisa theme fixed for CTFd 3.8, and the lab machine plugin (one machine or container per
+  student, cloned from a hypervisor template, with a monitor, an event log and exact-match deletes).
