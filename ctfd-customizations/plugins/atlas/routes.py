@@ -686,6 +686,44 @@ def admin_question_order(challenge_id):
 # Hint unlocks: CTFd deducts the points itself; record who unlocked what
 # ----------------------------------------------------------------------------
 @bp.record_once
+def _show_total_points(state):
+    """Players see an ATLAS challenge's full worth: final flag + all its questions.
+
+    Only the displayed "value" in the challenge API changes. Scoring is untouched: the flag
+    still scores challenge.value and each question scores its own award. Admin views get
+    the stored value, so editing a challenge never saves the inflated number.
+    """
+    import json
+    import re
+    from urllib.parse import urlparse
+    app = state.app
+    path_re = re.compile(r"^/api/v1/challenges(/\d+)?/?$")
+    app.jinja_env.globals["atlas_points"] = lambda challenge: qmod.points_for(challenge)
+
+    @app.after_request
+    def _add_question_points(response):
+        try:
+            if (request.method != "GET" or response.status_code != 200 or not response.is_json
+                    or not path_re.match(request.path) or request.args.get("view") == "admin"
+                    or urlparse(request.referrer or "").path.startswith("/admin")):
+                return response
+            payload = response.get_json(silent=True) or {}
+            data = payload.get("data")
+            items = data if isinstance(data, list) else [data] if isinstance(data, dict) else []
+            ids = [c["id"] for c in items if isinstance(c, dict) and c.get("type") == "atlas" and "id" in c]
+            extra = qmod.totals(ids)
+            if not extra:
+                return response
+            for c in items:
+                if isinstance(c, dict) and c.get("id") in extra and isinstance(c.get("value"), int):
+                    c["value"] += extra[c["id"]]
+            response.set_data(json.dumps(payload))
+        except Exception:  # noqa: BLE001 - never break the challenge API
+            pass
+        return response
+
+
+@bp.record_once
 def _hint_logging(state):
     app = state.app
 

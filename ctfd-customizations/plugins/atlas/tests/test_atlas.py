@@ -1181,3 +1181,26 @@ def test_boot_seconds_reported_while_starting(app):
         db.session.add(inst); db.session.commit()
         data = service.serialize(inst, ProxmoxChallenge.query.get(cid))
         assert 41 <= data["boot_seconds"] <= 45
+
+
+def test_players_see_flag_plus_question_points_but_scoring_is_unchanged(app):
+    with app.app_context():
+        from CTFd.utils import set_config
+        set_config("ctf_theme", "sambisa")
+        cid, _ids = _setup_questions(app)
+        plain = make_challenge(name="No questions")
+        total_q = sum(q.points for q in AtlasQuestion.query.filter_by(challenge_id=cid))
+        assert total_q > 0
+        register_user(app)
+        c = login_as_user(app)
+        listing = {x["id"]: x["value"] for x in c.get("/api/v1/challenges").get_json()["data"]}
+        assert listing[cid] == 100 + total_q and listing[plain] == 100
+        one = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]
+        assert one["value"] == 100 + total_q
+        assert ">%d<" % (100 + total_q) in one["view"]          # header badge in the challenge view
+        # stored value and admin views are untouched
+        assert ProxmoxChallenge.query.get(cid).value == 100
+        admin = login_as_user(app, name="admin", password="password")
+        assert {x["id"]: x["value"] for x in admin.get("/api/v1/challenges?view=admin").get_json()["data"]}[cid] == 100
+        r = admin.get("/api/v1/challenges/%d" % cid, headers={"Referer": "http://localhost/admin/challenges/%d" % cid})
+        assert r.get_json()["data"]["value"] == 100

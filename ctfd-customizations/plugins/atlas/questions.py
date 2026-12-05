@@ -82,6 +82,23 @@ def clean(data):
 # --------------------------------------------------------------------------
 # Reading
 # --------------------------------------------------------------------------
+def totals(challenge_ids):
+    """{challenge_id: sum of its question points} for the given challenges."""
+    ids = [int(i) for i in challenge_ids]
+    if not ids:
+        return {}
+    rows = (db.session.query(AtlasQuestion.challenge_id, db.func.sum(AtlasQuestion.points))
+            .filter(AtlasQuestion.challenge_id.in_(ids)).group_by(AtlasQuestion.challenge_id).all())
+    return {cid: int(total or 0) for cid, total in rows if total}
+
+
+def points_for(challenge):
+    """What a challenge is worth in total: the final flag plus every question."""
+    flag = int(challenge.value or 0)
+    q = totals([challenge.id]).get(challenge.id, 0)
+    return {"flag": flag, "questions": q, "total": flag + q}
+
+
 def for_challenge(challenge_id):
     return (AtlasQuestion.query.filter_by(challenge_id=challenge_id)
             .order_by(AtlasQuestion.position, AtlasQuestion.id).all())

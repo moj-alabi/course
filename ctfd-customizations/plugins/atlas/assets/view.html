@@ -1,6 +1,15 @@
 {% extends "challenge.html" %}
+{% set lf_pts = atlas_points(challenge) if atlas_points is defined else {"flag": challenge.value, "questions": 0, "total": challenge.value} %}
+
+{# Header badge: the challenge's full worth (final flag + questions) #}
+{% block score %}<span title="{{ lf_pts.flag }} for the final flag{% if lf_pts.questions %} + {{ lf_pts.questions }} from questions{% endif %}">{{ lf_pts.total }}</span>{% endblock %}
+
+{# Hints are shown in the sticky header below instead of after the description #}
+{% block hints %}{% endblock %}
+
 {% block description %}
-{# 1. Machine: always at the top #}
+{# 1. Sticky header: machine controls and hints stay in view while scrolling #}
+<div class="lf-sticky">
 <div class="pve-box" x-data="proxmoxInstance({{ challenge.id }})" x-cloak>
   {# x-show (not x-if) so a state change from a click inside the box always shows the new state #}
   <div class="pve-row" x-show="state === 'loading'"><span class="pve-spin"></span><span>Checking your machine...</span></div>
@@ -48,6 +57,22 @@
   </div>
   <p class="pve-error" x-show="message" x-text="message"></p>
 </div>
+{% if hints %}
+<div class="lf-hints">
+  <span class="lf-hints-label">Hints</span>
+  {% for hint in hints %}
+  {% if hint.content %}
+  <button type="button" class="pve-btn" @click="showHint({{ hint.id }}, false)">{{ gettext('View hint %(id)s', id=loop.index) }}</button>
+  {% elif hint.cost == 0 %}
+  <button type="button" class="pve-btn" @click="showHint({{ hint.id }}, true)">{{ gettext('View hint %(id)s', id=loop.index) }}</button>
+  {% else %}
+  <button type="button" class="pve-btn" @click="showHint({{ hint.id }}, true)" title="Costs {{ hint.cost }} points from your total">{{ gettext('Unlock hint %(id)s for %(points)s points', id=loop.index, points=hint.cost) }}</button>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endif %}
+</div>
+
 {# 2. Description #}
 <div class="lf-desc">{{ super() }}</div>
 
@@ -95,7 +120,7 @@
       </div>
     </div>
   </template>
-  <p class="lf-final-note"><small>Submit the final flag below to complete the challenge.</small></p>
+  <p class="lf-final-note"><small>Submit the final flag below to complete the challenge ({{ lf_pts.flag }} points). Questions and flag together: {{ lf_pts.total }} points.</small></p>
 </div>
 
 <style>
@@ -124,6 +149,13 @@
   .lf-desc{margin:.25rem 0 .75rem}
   /* Frosted panels: the theme's patterned background is blurred behind them so text stays readable */
   .pve-box,.lf-questions{background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+  /* Sticks to the top of the challenge pane (#challengeContent scrolls) */
+  .lf-sticky{position:sticky;top:-1.5rem;z-index:6;margin:0 -.25rem .75rem;padding:.4rem .25rem;border-radius:.6rem;
+    background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 4px 14px rgba(0,0,0,.08)}
+  .lf-sticky .pve-box{margin:0;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+  @media (min-width:769px){.lf-sticky{padding-right:4.5rem}}  /* keep clear of the menu button */
+  .lf-hints{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.45rem .75rem 0}
+  .lf-hints-label{font-weight:700;font-size:.85rem;opacity:.75;margin-right:.1rem}
   .lf-questions{margin:.5rem 0 1rem;padding:.7rem .8rem;border-radius:.6rem;border:1px solid rgba(128,128,128,.25)}
   .lf-qhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.4rem;font-size:1.05rem}
   .lf-q{position:relative;border:1px solid rgba(128,128,128,.35);border-radius:.5rem;padding:.65rem .8rem;margin:.5rem 0;

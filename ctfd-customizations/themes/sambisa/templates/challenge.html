@@ -19,7 +19,7 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
   </button>
   <div class="currentChallengeInfoRow">
     <div class="currentChallengeScore">
-      {{ challenge.value }}
+      {% block score %}{{ challenge.value }}{% endblock %}
     </div>
     <hgroup class="currentChallengeInfo">
       <h2 class="currentChallengeName">{{ challenge.name }}</h2>
@@ -60,6 +60,7 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
   </div>
   {% endif %}
 
+  {% block hints %}
   {% if hints %}
   <div class="buttonRow">
     {% for hint in hints %}
@@ -80,6 +81,7 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
   </div>
   {% endif %}
 
+  {% endblock %}
   {% if files %}
   <div class="buttonRow">
     {% for file in files %}
