@@ -275,6 +275,7 @@ def account_insights(kind, account_id, admin=False):
             "wrong_flags": p["wrong_flags"], "wrong_answers": p["wrong_answers"],
             "hints": p["hints"], "hint_cost": p["hint_cost"], "machine_minutes": round(p["machine_seconds"] / 60),
             "machine_seconds": p["machine_seconds"], "machines": p.get("machines", 0), "running_now": bool(p.get("running_now")),
+            "has_machine": c.type == "atlas",
             "first_seen": _iso(start), "solved_at": _iso(p["solved_at"]),
             "time_to_solve": int((p["solved_at"] - start).total_seconds()) if p["solved_at"] and start else None,
             "time_spent": int(((p["solved_at"] or p["last"]) - start).total_seconds()) if start else None,
@@ -302,6 +303,9 @@ def account_insights(kind, account_id, admin=False):
             "machine_minutes": round(sum(r["machine_seconds"] for r in rows) / 60),
             "machine_seconds": sum(r["machine_seconds"] for r in rows),
             "machines": sum(r["machines"] for r in rows), "running_now": sum(1 for r in rows if r["running_now"]),
+            # Challenges (not machine starts) the time was spent on, and whether any lab challenges exist at all.
+            "machine_challenges": sum(1 for r in rows if r["machines"]),
+            "lab_challenges": sum(1 for c in chals.values() if c.type == "atlas"),
             "avg_solve_seconds": int(sum(solve_times) / len(solve_times)) if solve_times else None,
         },
         "strongest": max(started, key=lambda c: c["percent"])["name"] if started else None,

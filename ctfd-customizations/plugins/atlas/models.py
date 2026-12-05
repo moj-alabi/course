@@ -172,3 +172,14 @@ class AtlasArt(db.Model):
     mime = db.Column(db.String(32), nullable=False)
     data = db.Column(db.LargeBinary(length=2 ** 24), nullable=False)   # MEDIUMBLOB on MariaDB
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+
+class AtlasKV(db.Model):
+    """Small shared state between workers (e.g. which leaderboard post slot was already sent).
+
+    Inserting a key that exists fails, so only one worker can claim it.
+    """
+    __tablename__ = "atlas_kv"
+    key = db.Column(db.String(64), primary_key=True)
+    value = db.Column(db.String(255))
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)

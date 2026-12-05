@@ -40,6 +40,35 @@ Configs.theme_settings["tag_difficulty_5"]: 5,
         class="challengeIndicator {{'first' if is_first_solver else '{% trans %}solved{% endtrans %}' if solved_by_me else '{% trans %}unsolved{% endtrans %}'}}"></span>
       {% endfor %}
     </div>
+    {%- set share = atlas_share_url(challenge) if atlas_share_url is defined else None -%}
+    {% if share %}
+    {%- set u = share | urlencode -%}
+    {%- set tx = ("Can you solve \"" ~ challenge.name ~ "\"? Try it here:") | urlencode -%}
+    <details class="atlasShare">
+      <summary class="atlasShareBtn" title="{% trans %}Share this challenge{% endtrans %}"><iconify-icon icon="mdi:share-variant" inline></iconify-icon> {% trans %}Share{% endtrans %}</summary>
+      <div class="atlasShareMenu">
+        <button type="button" class="atlasShareNative" x-show="'share' in navigator" onclick="navigator.share({title: this.dataset.title, url: this.dataset.url}).catch(function(){})" data-url="{{ share }}" data-title="{{ challenge.name }}"><iconify-icon icon="mdi:share" inline></iconify-icon> {% trans %}Share to an app{% endtrans %}</button>
+        <a target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?url={{ u }}&text={{ tx }}"><iconify-icon icon="ri:twitter-x-fill" inline></iconify-icon> X</a>
+        <a target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ u }}"><iconify-icon icon="mdi:linkedin" inline></iconify-icon> LinkedIn</a>
+        <a target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u={{ u }}"><iconify-icon icon="mdi:facebook" inline></iconify-icon> Facebook</a>
+        <a target="_blank" rel="noopener" href="https://wa.me/?text={{ tx }}%20{{ u }}"><iconify-icon icon="mdi:whatsapp" inline></iconify-icon> WhatsApp</a>
+        <button type="button" data-url="{{ share }}" onclick="var b=this;navigator.clipboard.writeText(b.dataset.url).then(function(){b.lastChild.textContent=' Link copied';setTimeout(function(){b.lastChild.textContent=' Copy link'},1800)})"><iconify-icon icon="mdi:link-variant" inline></iconify-icon> Copy link</button>
+        <a target="_blank" rel="noopener" href="{{ share }}"><iconify-icon icon="mdi:eye-outline" inline></iconify-icon> {% trans %}Preview the public page{% endtrans %}</a>
+      </div>
+    </details>
+    <style>
+      .atlasShare { position: relative; margin-left: auto; }
+      .atlasShareBtn { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; font-weight: 700;
+        padding: .25rem .7rem; border-radius: 1rem; background: #001253; color: #fff; user-select: none; }
+      .atlasShareBtn::-webkit-details-marker { display: none; }
+      .atlasShare[open] .atlasShareBtn { background: #ec672c; }
+      .atlasShareMenu { position: absolute; right: 0; top: calc(100% + .35rem); z-index: 30; min-width: 13rem; display: flex; flex-direction: column;
+        background: #fff; border: 1px solid #f0dcd0; border-radius: .7rem; box-shadow: 0 10px 26px rgba(0,18,83,.18); padding: .3rem; }
+      .atlasShareMenu a, .atlasShareMenu button { display: flex; align-items: center; gap: .45rem; padding: .45rem .6rem; border-radius: .45rem; border: 0;
+        background: none; color: #001253; text-decoration: none; font: inherit; font-size: .88rem; text-align: left; cursor: pointer; }
+      .atlasShareMenu a:hover, .atlasShareMenu button:hover { background: #fff0e8; }
+    </style>
+    {% endif %}
   </div>
   <div class="challenge-desc">{% block description %}{{ challenge.html }}{% endblock %}</div>
 

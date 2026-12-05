@@ -174,7 +174,40 @@ write your own in Admin > Pages > index. (Browser developer tools can still show
   questions answered, accuracy (right vs. wrong flags and answers), hints used and points spent, average time
   to solve (first opening to final flag), lab machine time, strongest and weakest category, a bar per category,
   and one row per challenge touched: status, points earned of available, questions, wrong tries, hints, time and
-  machine time.
+  machine time. Lab machine time is the time machines were actually up, shown per challenge ("on 1 of 3 lab
+  challenges"); the number of starts is in the tooltip. Challenges without a lab machine show **N/A**, as does any
+  time that cannot be measured yet.
+* **Profile tabs**: profiles are split into **Insights & activity**, **Solve rate & categories** and
+  **Timeline** (team pages also have **Members**). The open tab is kept in the address (`#insights`, `#progress`,
+  `#timeline`), so a link can open a given tab. The panel inside the ranking page still shows everything at once.
+
+### Sharing a challenge
+Every visible challenge has a **Share** button (X, LinkedIn, Facebook, WhatsApp, copy link, or the phone's share
+menu). It links to a public page, `/plugins/atlas/share/<id>`, that anyone can open without logging in. The page
+shows the challenge picture (or a default ShefLabs card), title, category, difficulty, points and description,
+plus **Create a free account** / **Log in** buttons that bring the visitor back to that challenge. It has the
+Open Graph and Twitter tags social sites use for the preview card. It never shows flags, questions, hints, files
+or machine details. Hidden challenges are not shared; a challenge behind prerequisites shows only "Unlocks after
+earlier challenges" (or nothing at all if its name is hidden too). Turn sharing off in
+**Admin > ATLAS > Sharing**. For the preview images to work the CTF must be reachable on its public address and,
+behind a reverse proxy, CTF must see the real host name (`REVERSE_PROXY=true`).
+
+### Discord
+In **Admin > ATLAS > Discord** paste a webhook URL for each channel you want (in Discord: channel settings >
+Integrations > Webhooks > New webhook > Copy webhook URL):
+
+| Channel | What is posted |
+|---|---|
+| Leaderboard | Top 10 (1-25) players or teams with points, solves and questions. Posted every 60 minutes by default (0 = never automatically), only when it changed, or with **Post leaderboard now**. Only one server worker posts each time. |
+| Player activity | Final flags (first blood is marked), questions answered, hints unlocked. Admin, hidden and banned accounts are left out. |
+| Security | Logins with IP address and browser (admin logins marked), failed logins with the name tried, new registrations, password reset requests, and changes to the ATLAS settings. |
+
+Use **Send test** after saving to check a channel. Webhook URLs are stored encrypted and never shown again; tick
+**Remove the saved webhook** to stop a channel. Messages are sent in the background, so Discord being slow or
+down never slows the CTF. Messages cannot ping anyone (`@everyone` and mentions are disabled). The IP address is
+the one CTF sees; behind a reverse proxy set `REVERSE_PROXY=true` (or `TRUSTED_PROXIES`) so it is the player's
+and not the proxy's. You can also set the webhooks as environment variables
+(`HYPERVISOR_DISCORD_LEADERBOARD_URL`, `HYPERVISOR_DISCORD_ACTIVITY_URL`, `HYPERVISOR_DISCORD_SECURITY_URL`).
 
 ### Who can see scores
 In **Admin > Config > Visibility** set **Score Visibility** and **Account Visibility** to **Private**. Then the

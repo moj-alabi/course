@@ -40,6 +40,14 @@ FIELDS = {
     "connect_box_name": ("str", "SLCA Connect"),
     "connect_box_url": ("str", "https://practice.sheflabs.com"),
     "connect_notes": ("str", ""),
+    # Public share page for each challenge (title, picture, description; no flags or machines)
+    "share_enabled": ("bool", True),
+    # Discord webhooks (stored encrypted, like the token secret)
+    "discord_leaderboard_url": ("secret", None),
+    "discord_activity_url": ("secret", None),
+    "discord_security_url": ("secret", None),
+    "discord_leaderboard_minutes": ("int", 60),
+    "discord_leaderboard_size": ("int", 10),
     "provision_timeout": ("int", 300),
     "log_retention_days": ("int", 90),
 }
@@ -144,6 +152,8 @@ INT_LIMITS = {
     "cooldown_minutes": (0, 1440),
     "provision_timeout": (30, 3600),
     "log_retention_days": (1, 3650),
+    "discord_leaderboard_minutes": (0, 10080),
+    "discord_leaderboard_size": (1, 25),
 }
 _POOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,15}$")
@@ -179,6 +189,11 @@ def validate(field, value):
     if field == "token_secret":
         if len(value) > 200 or any(c.isspace() for c in value):
             return None, "does not look like a hypervisor token secret"
+        return value, None
+    if field.startswith("discord_") and field.endswith("_url"):
+        from .notify import WEBHOOK_RE
+        if not WEBHOOK_RE.match(value):
+            return None, "must be a Discord webhook URL like https://discord.com/api/webhooks/123.../abc..."
         return value, None
     if field == "connect_box_url":
         if value.lower() == "none":

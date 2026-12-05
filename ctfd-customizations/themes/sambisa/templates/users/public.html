@@ -1,13 +1,18 @@
-{% extends "embed.html" if request.args.get("embed") == "1" else "framed.html" %}
-{% from "macros/profile_extras.html" import category_points, stacked_profile_style, activity_list, timeline_key, lab_insights %}
+{% extends "embed.html" if request.args.get("embed") == "1" else "tabbed.html" %}
+{% from "macros/profile_extras.html" import category_points, stacked_profile_style, profile_tabs_style, activity_list, timeline_key, lab_insights %}
 {% from "macros/rank.html" import get_rank %}
 
 {% block title %}Users{% endblock %}
 {% block subtitle %}{{ user.name }}{% endblock %}
 
 
+{% block tabbedContent %}
+<button class="tab active" data-target="tabSolves">{% trans %}Insights &amp; activity{% endtrans %}</button>
+<button class="tab" data-target="tabBreakdown">{% trans %}Solve rate &amp; categories{% endtrans %}</button>
+<button class="tab" data-target="tabTimeline">{% trans %}Timeline{% endtrans %}</button>
+{% endblock %}
 {% block framedContent %}
-{{ stacked_profile_style() }}
+{% if request.args.get("embed") == "1" %}{{ stacked_profile_style() }}{% else %}{{ profile_tabs_style() }}{% endif %}
 {% set solves = user.solves %}
 {% set awards = user.awards %}
 <div x-data="UserGraphs" style="height: 100%;">
@@ -106,7 +111,7 @@
     </div>
   </div>
 </div>
-<div class="tabPane" id="tabBreakdown">
+<div class="tabPane{% if not (request.args.get("embed") == "1") %} hidden{% endif %}" id="tabBreakdown">
   <div class="frameContentWrapper progressBarCharts">
     
     {# Breakdown is always shown: every category is tracked from the start (0% until points are earned). #}
@@ -196,7 +201,7 @@
 
   </div>
 </div>
-<div class="tabPane" id="tabTimeline">
+<div class="tabPane{% if not (request.args.get("embed") == "1") %} hidden{% endif %}" id="tabTimeline">
   <div class="frameContentWrapper labStackedOnly"><h3 class="sectionTitle">{% trans %}Timeline{% endtrans %}</h3></div>
   {{ timeline_key() }}
   <div class="chartContainer labTimeline">

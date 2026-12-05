@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ chal.name }} · {{ ctf_name }}</title>
+<meta name="description" content="{{ summary }}">
+<link rel="canonical" href="{{ page_url }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ ctf_name }}">
+<meta property="og:title" content="{{ chal.name }} · {{ chal.category }} challenge">
+<meta property="og:description" content="{{ summary }}">
+<meta property="og:url" content="{{ page_url }}">
+<meta property="og:image" content="{{ image }}">
+<meta property="og:image:alt" content="{{ chal.name }}">
+<meta name="twitter:card" content="{{ 'summary' if has_art else 'summary_large_image' }}">
+<meta name="twitter:title" content="{{ chal.name }} · {{ ctf_name }}">
+<meta name="twitter:description" content="{{ summary }}">
+<meta name="twitter:image" content="{{ image }}">
+<link rel="icon" href="{{ url_for('views.themes', path='img/favicon.ico') }}">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #001253; background: linear-gradient(160deg, #fff4ee 0%, #ffe3d3 100%); min-height: 100vh; }
+  .top { background: #001253; color: #fff; padding: .8rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .top a { color: #fff; text-decoration: none; font-weight: 700; }
+  .top nav a { margin-left: 1rem; font-weight: 600; opacity: .9; }
+  main { max-width: 860px; margin: 2rem auto; padding: 0 1rem; }
+  .card { background: #fff; border-radius: 1.2rem; box-shadow: 0 10px 30px rgba(0,18,83,.12); overflow: hidden; }
+  .hero { display: flex; gap: 1.4rem; align-items: center; padding: 1.6rem 1.8rem; border-bottom: 4px solid #ec672c;
+    background: linear-gradient(120deg, #001253 0%, #0b2a7a 70%, #ec672c 140%); color: #fff; }
+  .art { flex: 0 0 auto; width: 7.5rem; height: 7.5rem; border-radius: 1rem; overflow: hidden; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+  .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .art.card-img { width: 12rem; height: 6.3rem; }
+  h1 { margin: 0 0 .35rem; font-size: 2rem; line-height: 1.15; }
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .chip { font-size: .78rem; font-weight: 700; padding: .2rem .6rem; border-radius: 1rem; background: rgba(255,255,255,.18); }
+  .chip.pts { background: #ec672c; }
+  .body { padding: 1.4rem 1.8rem 1.6rem; line-height: 1.55; font-size: 1.02rem; }
+  .body img { max-width: 100%; }
+  .locked { opacity: .75; font-style: italic; }
+  .cta { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; padding: 1.2rem 1.8rem 1.6rem; border-top: 1px solid #f0dcd0; background: #fffaf7; }
+  .btn { display: inline-flex; align-items: center; gap: .4rem; padding: .7rem 1.2rem; border-radius: .7rem; font-weight: 700; text-decoration: none;
+    border: 2px solid #001253; color: #001253; background: #fff; cursor: pointer; font-size: .95rem; font-family: inherit; }
+  .btn.primary { background: #ec672c; border-color: #ec672c; color: #fff; }
+  .btn:hover { filter: brightness(1.05); transform: translateY(-1px); }
+  .share { margin-top: 1.3rem; text-align: center; }
+  .share p { margin: 0 0 .5rem; font-weight: 700; }
+  .share .row { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+  .share .btn { padding: .45rem .85rem; font-size: .85rem; }
+  footer { text-align: center; font-size: .8rem; opacity: .6; margin: 2rem 0; }
+  @media (max-width: 600px) { .hero { flex-direction: column; align-items: flex-start; } h1 { font-size: 1.6rem; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a href="{{ request.script_root }}/">{{ ctf_name }}</a>
+  <nav>
+    {% if logged_in %}<a href="{{ url_for('challenges.listing') }}">Challenges</a>
+    {% else %}{% if register_url %}<a href="{{ register_url }}">Register</a>{% endif %}<a href="{{ login_url }}">Log in</a>{% endif %}
+  </nav>
+</header>
+<main>
+  <article class="card">
+    <div class="hero">
+      <div class="art{{ '' if has_art else ' card-img' }}"><img src="{{ image }}" alt=""></div>
+      <div>
+        <h1>{{ chal.name }}</h1>
+        <div class="chips">
+          <span class="chip">{{ chal.category }}</span>
+          {% for t in tags %}<span class="chip">{{ t }}</span>{% endfor %}
+          {% if os_label %}<span class="chip">{{ os_label }}</span>{% endif %}
+          <span class="chip pts">{{ points }} points</span>
+        </div>
+      </div>
+    </div>
+    <div class="body">
+      {% if locked %}<p class="locked">{{ summary }}</p>{% else %}{{ description }}{% endif %}
+    </div>
+    <div class="cta">
+      {% if logged_in %}
+        <a class="btn primary" href="{{ target }}">Open the challenge</a>
+      {% else %}
+        {% if register_url %}<a class="btn primary" href="{{ register_url }}">Create a free account and play</a>{% endif %}
+        <a class="btn" href="{{ login_url }}">I have an account: log in</a>
+      {% endif %}
+    </div>
+  </article>
+  <div class="share">
+    <p>Share this challenge</p>
+    <div class="row">
+      {% set u = page_url | urlencode %}{% set tx = ("Can you solve \"" ~ chal.name ~ "\" on " ~ ctf_name ~ "?") | urlencode %}
+      <a class="btn" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?url={{ u }}&text={{ tx }}">X</a>
+      <a class="btn" target="_blank" rel="noopener" href="https://www.linkedin.com/sharing/share-offsite/?url={{ u }}">LinkedIn</a>
+      <a class="btn" target="_blank" rel="noopener" href="https://www.facebook.com/sharer/sharer.php?u={{ u }}">Facebook</a>
+      <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text={{ tx }}%20{{ u }}">WhatsApp</a>
+      <button class="btn" type="button" id="copyLink" data-url="{{ page_url }}">Copy link</button>
+    </div>
+  </div>
+  <footer>Powered by ShefLabs CTF</footer>
+</main>
+<script>
+  document.getElementById("copyLink").addEventListener("click", function () {
+    var b = this, url = b.getAttribute("data-url");
+    var done = function () { b.textContent = "Link copied"; setTimeout(function () { b.textContent = "Copy link"; }, 1800); };
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () { prompt("Copy this link", url); });
+    else prompt("Copy this link", url);
+  });
+</script>
+</body>
+</html>

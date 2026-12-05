@@ -124,6 +124,41 @@
 </script>
 {% endmacro %}
 
+{# Profile split into tabs (the theme's own side tabs). The open tab is kept in the URL (#timeline etc.). #}
+{% macro profile_tabs_style() %}
+<style>
+  .contentWrapper.tabbed .labStackedOnly { display: none; }
+  .tabPane .frameContentWrapper { min-height: 0 !important; }
+  .chartContainer.labTimeline { height: 460px !important; max-width: 900px; margin: 0 auto; }
+  .chartContainer.labTimeline > div { height: 100% !important; }
+</style>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    var names = { tabMembers: "members", tabSolves: "insights", tabBreakdown: "progress", tabTimeline: "timeline" };
+    var tabs = [].slice.call(document.querySelectorAll("#tabbedView .tab"));
+    tabs.forEach(function (t) {
+      t.addEventListener("click", function () {
+        var h = names[t.dataset.target];
+        if (h && history.replaceState) history.replaceState(null, "", "#" + h);
+        setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 30);
+      });
+    });
+    var want = (location.hash || "").slice(1);
+    // the theme binds its own click handler on load; open the tab named in the URL after that
+    setTimeout(function () {
+      tabs.forEach(function (t) { if (want && names[t.dataset.target] === want) t.click(); });
+    }, 0);
+    if (!window.ResizeObserver) return;
+    var pending = null;
+    var ro = new ResizeObserver(function () {
+      clearTimeout(pending);
+      pending = setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 50);
+    });
+    document.querySelectorAll('[x-ref="categoryRadar"], [x-ref="scoregraph"]').forEach(function (el) { ro.observe(el); });
+  });
+</script>
+{% endmacro %}
+
 {# Solves, question awards and hint deductions in one time-ordered list. #}
 {% macro activity_list(solves, awards) %}
 {% set items = ((solves or []) | list) + ((awards or []) | list) %}
@@ -196,9 +231,10 @@
         <div class="labKpi"><span>Questions answered</span><strong x-text="data.kpis.questions"></strong><small x-text="'of ' + data.kpis.questions_total"></small></div>
         <div class="labKpi"><span>Accuracy</span><strong x-text="data.kpis.accuracy === null ? '-' : data.kpis.accuracy + '%'"></strong><small x-text="data.kpis.wrong + ' wrong tries'"></small></div>
         <div class="labKpi"><span>Hints used</span><strong x-text="data.kpis.hints"></strong><small x-text="data.kpis.hint_cost ? '-' + data.kpis.hint_cost + ' P' : 'no points spent'"></small></div>
-        <div class="labKpi"><span>Average time to solve</span><strong x-text="dur(data.kpis.avg_solve_seconds)"></strong><small>first look to final flag</small></div>
-        <div class="labKpi"><span>Lab machine time</span><strong x-text="data.kpis.machines ? dur(data.kpis.machine_seconds) : '-'"></strong>
-          <small x-text="data.kpis.running_now ? data.kpis.running_now + ' running now' : (data.kpis.machines ? 'total over ' + data.kpis.machines + (data.kpis.machines === 1 ? ' machine' : ' machines') : 'no machines started')"></small></div>
+        <div class="labKpi"><span>Average time to solve</span><strong x-text="na(data.kpis.avg_solve_seconds)"></strong><small x-text="data.kpis.avg_solve_seconds === null ? 'no challenge solved yet' : 'first look to final flag'"></small></div>
+        <div class="labKpi" :title="data.kpis.machines ? data.kpis.machines + (data.kpis.machines === 1 ? ' machine start' : ' machine starts') + ' in total' : ''"><span>Lab machine time</span>
+          <strong x-text="!data.kpis.lab_challenges ? 'N/A' : (data.kpis.machine_challenges ? dur(data.kpis.machine_seconds) : '0 min')"></strong>
+          <small x-text="!data.kpis.lab_challenges ? 'no lab challenges' : (data.kpis.machine_challenges ? 'on ' + data.kpis.machine_challenges + ' of ' + data.kpis.lab_challenges + ' lab ' + (data.kpis.lab_challenges === 1 ? 'challenge' : 'challenges') + (data.kpis.running_now ? ', ' + data.kpis.running_now + ' running now' : '') : 'no machine started yet')"></small></div>
       </div>
       <p class="labStrength" x-show="data.strongest">
         <span><iconify-icon icon="mdi:arm-flex" inline></iconify-icon> Strongest: <strong x-text="data.strongest"></strong></span>
@@ -222,12 +258,12 @@
             <strong x-text="r.name"></strong><small x-text="r.category"></small>
           </div>
           <div class="labChalProg"><span class="labBar"><span :style="'width:' + r.percent + '%'"></span></span><small x-text="r.earned + ' / ' + r.total + ' P'"></small></div>
-          <div class="n" x-text="r.questions ? r.answered + '/' + r.questions : '-'"></div>
+          <div class="n" x-text="r.questions ? r.answered + '/' + r.questions : 'N/A'" :class="{'labNa': !r.questions}"></div>
           <div class="n" :class="{'bad': r.wrong_flags + r.wrong_answers > 0}" :title="r.wrong_flags + ' wrong flags, ' + r.wrong_answers + ' wrong answers'" x-text="r.wrong_flags + r.wrong_answers"></div>
           <div class="n" x-text="r.hints ? r.hints + ' (-' + r.hint_cost + ')' : '0'"></div>
-          <div class="n" :title="r.status === 'solved' ? 'From first opening it to the final flag' : 'Time since first opening it'" x-text="dur(r.status === 'solved' ? r.time_to_solve : r.time_spent)"></div>
-          <div class="n" :title="r.machines ? r.machines + (r.machines === 1 ? ' machine' : ' machines') + (r.running_now ? ', one running now' : ', all stopped') : 'No machine started'">
-            <span x-text="r.machines ? dur(r.machine_seconds) : '-'"></span><small class="labLive" x-show="r.running_now"> running</small></div>
+          <div class="n" :title="r.status === 'solved' ? 'From first opening it to the final flag' : 'Time since first opening it'" x-text="na(r.status === 'solved' ? r.time_to_solve : r.time_spent)"></div>
+          <div class="n" :title="!r.has_machine ? 'This challenge has no lab machine' : (r.machines ? 'Machine up time for this challenge, ' + r.machines + (r.machines === 1 ? ' start' : ' starts') + (r.running_now ? ', running now' : '') : 'No machine started for this challenge')">
+            <span :class="{'labNa': !r.has_machine}" x-text="!r.has_machine ? 'N/A' : (r.machines ? dur(r.machine_seconds) : '0 min')"></span><small class="labLive" x-show="r.running_now"> running</small></div>
         </div>
       </template>
     </div>
@@ -252,6 +288,7 @@
         var h = Math.floor(m / 60); if (h < 48) return h + " h " + (m % 60) + " min";
         return Math.round(h / 24) + " days";
       },
+      na(s) { return (s === null || s === undefined) ? "N/A" : this.dur(s); },
       mins(m) { if (!m) return "-"; return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
     };
   };
@@ -284,6 +321,7 @@
   .labChal.is-solved .labBar > span { background: linear-gradient(90deg, #2e9e5b, #43c47a); }
   .labMuted { opacity: .7; }
   .labLive { color: #2e9e5b; font-weight: 700; }
+  .labNa { opacity: .55; font-size: .85em; }
   @media (max-width: 800px) {
     .labChalHead { display: none; }
     .labChal { grid-template-columns: 1fr 1fr 1fr; }

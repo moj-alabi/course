@@ -627,8 +627,9 @@ def admin_settings_save():
             errors[field] = err
         else:
             clean[field] = value
-    if data.get("clear_token_secret") and cfg.source("token_secret") != "env":
-        clean["token_secret"] = ""
+    for field, (kind, _default) in cfg.FIELDS.items():
+        if kind == "secret" and data.get("clear_" + field) and cfg.source(field) != "env":
+            clean[field] = ""
 
     def effective(field):
         if field in clean:
@@ -657,6 +658,8 @@ def admin_settings_save():
         shown = ["%s=%s" % (f, "(changed)" if cfg.FIELDS[f][0] == "secret" else (v if v != "" else "(cleared)"))
                  for f, v in sorted(clean.items())]
         events.record("settings_changed", "Settings changed: " + ", ".join(sorted(clean)), detail="\n".join(shown))
+        from . import notify
+        notify.settings_changed(getattr(get_current_user(), "name", "admin"), sorted(clean))
     return _ok(settings=_settings_payload(), problems=settings.problems(),
                saved=sorted(clean))
 
@@ -877,6 +880,10 @@ def student_answer(question_id):
         result = qmod.answer(q, chal, user, get_current_team(), data.get("answer"))
     except qmod.QuestionError as exc:
         return _error(str(exc), 400)
+    if result.get("correct") and not result.get("already"):
+        from . import notify
+        number = [x.id for x in qmod.for_challenge(chal.id)].index(q.id) + 1
+        notify.question(user, chal, number, result.get("points") or 0)
     return _ok(**result)
 
 
@@ -1087,6 +1094,9 @@ def _hint_logging(state):
                                   .order_by(Hints.id).all()].index(hint.id) + 1
                         events.record("hint_unlocked", "Hint %d unlocked (-%d points)" % (number, hint.cost or 0),
                                       challenge=chal, user=user)
+                        if chal is not None:
+                            from . import notify
+                            notify.hint(user, chal, number, hint.cost or 0)
                         # CTF names the deduction "Hint <global id>"; name it after the challenge instead
                         # so the profile shows where the points went.
                         from CTFd.models import Awards
@@ -1098,5 +1108,172 @@ def _hint_logging(state):
                                 award.category = chal.category
                             db.session.commit()
         except Exception:  # noqa: BLE001 - logging must never break the response
+            pass
+        return response
+
+
+# ----------------------------------------------------------------------------
+# Public share page: title, picture and description of one challenge, with a sign-up link.
+# Open to everyone (social sites read it to build the preview card). It shows nothing a
+# player could use to solve the challenge: no flags, questions, hints, files or machines.
+# ----------------------------------------------------------------------------
+def _shareable(challenge_id):
+    from CTFd.models import Challenges
+    if not settings_share_enabled():
+        return None
+    chal = Challenges.query.filter_by(id=challenge_id).first()
+    if chal is None or chal.state != "visible":
+        return None
+    from CTFd.utils import get_config
+    if get_config("challenge_visibility") == "admins":
+        return None
+    if (chal.requirements or {}).get("anonymize"):   # its name is hidden until unlocked
+        return None
+    return chal
+
+
+def settings_share_enabled():
+    return bool(cfg.get("share_enabled"))
+
+
+def share_url(challenge):
+    from flask import url_for
+    try:
+        if challenge is None or _shareable(challenge.id) is None:
+            return None
+        return url_for("atlas.share_page", challenge_id=challenge.id, _external=True)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _plain(html, limit=220):
+    import html as htmlmod
+    import re
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", str(html or ""), flags=re.S | re.I)
+    text = htmlmod.unescape(re.sub(r"<[^>]+>", " ", text))
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > limit:
+        cut = text[:limit].rsplit(" ", 1)[0]
+        text = cut.rstrip(" .,;:") + "…"
+    return text
+
+
+@bp.route("/share/<int:challenge_id>", methods=["GET"])
+def share_page(challenge_id):
+    from flask import abort, url_for
+    from CTFd.models import Tags
+    from CTFd.utils import get_config
+    chal = _shareable(challenge_id)
+    if chal is None:
+        abort(404)
+    locked = bool((chal.requirements or {}).get("prerequisites"))
+    description = None if locked else chal.html
+    summary = ("Unlocks after earlier challenges in %s." % (get_config("ctf_name") or "this CTF")) if locked \
+        else (_plain(chal.html) or "A %s challenge." % (chal.category or "CTF"))
+    tags = [t.value for t in Tags.query.filter_by(challenge_id=chal.id).all()]
+    os_label = getattr(chal, "os_label", None) if chal.type == "atlas" else None
+    points = qmod.points_for(chal)["total"] if chal.type == "atlas" else int(chal.value or 0)
+    from .models import AtlasArt
+    has_art = AtlasArt.query.get(chal.id) is not None
+    image = url_for("atlas.share_image", challenge_id=chal.id, v=art_version(chal.id) or 0, _external=True)
+    target = "%s#%s-%d" % (url_for("challenges.listing"), chal.name, chal.id)
+    user = get_current_user()
+    registration_open = get_config("registration_visibility", "public") != "private"
+    return render_template(
+        "atlas_share.html", chal=chal, summary=summary, description=description, locked=locked,
+        tags=tags, os_label=os_label, points=points, image=image, has_art=has_art,
+        page_url=url_for("atlas.share_page", challenge_id=chal.id, _external=True),
+        ctf_name=get_config("ctf_name") or "CTF", logged_in=user is not None, target=target,
+        register_url=url_for("auth.register", next=target) if registration_open else None,
+        login_url=url_for("auth.login", next=target))
+
+
+@bp.route("/share/<int:challenge_id>/image", methods=["GET"])
+def share_image(challenge_id):
+    import os
+    from flask import abort, send_file, Response
+    from .models import AtlasArt
+    chal = _shareable(challenge_id)
+    if chal is None:
+        abort(404)
+    headers = {"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff",
+               "Content-Security-Policy": "default-src 'none'"}
+    a = AtlasArt.query.get(chal.id)
+    if a is not None:
+        return Response(a.data, mimetype=a.mime, headers=headers)
+    resp = send_file(os.path.join(os.path.dirname(__file__), "assets", "share-card.png"), mimetype="image/png")
+    resp.headers.update(headers)
+    return resp
+
+
+# ----------------------------------------------------------------------------
+# Admin: Discord
+# ----------------------------------------------------------------------------
+@bp.route("/admin/discord/test", methods=["POST"])
+@admins_only
+@ratelimit(method="POST", limit=20, interval=60)
+def admin_discord_test():
+    from . import notify
+    channel = (request.get_json(silent=True) or {}).get("channel")
+    if channel not in notify.CHANNELS:
+        return _error("Unknown channel")
+    ok, err = notify.test_message(channel)
+    return _ok(message="Test message sent.") if ok else _error(err or "Not sent")
+
+
+@bp.route("/admin/discord/leaderboard", methods=["POST"])
+@admins_only
+@ratelimit(method="POST", limit=10, interval=60)
+def admin_discord_leaderboard():
+    from . import notify
+    ok, err = notify.post_leaderboard(force=True)
+    return _ok(message="Leaderboard posted.") if ok else _error(err or "Not sent")
+
+
+@bp.record_once
+def _discord_hooks(state):
+    """Watch for solves, logins, registrations and reset requests and tell Discord."""
+    from CTFd.models import Challenges, Solves
+    from . import notify
+    app = state.app
+    app.jinja_env.globals["atlas_share_url"] = share_url
+
+    @app.after_request
+    def _discord_events(response):
+        try:
+            if request.method != "POST":
+                return response
+            endpoint = request.endpoint or ""
+            redirected = response.status_code in (301, 302, 303)
+            if request.path.rstrip("/") == "/api/v1/challenges/attempt" and response.status_code == 200:
+                if not notify.enabled("activity"):
+                    return response
+                data = (response.get_json(silent=True) or {}).get("data") or {}
+                if data.get("status") != "correct":
+                    return response
+                body = request.get_json(silent=True) or request.form or {}
+                chal = Challenges.query.get(int(body.get("challenge_id")))
+                user = get_current_user()
+                if chal is None or user is None:
+                    return response
+                real = (Solves.query.join(Users, Solves.user_id == Users.id)
+                        .filter(Solves.challenge_id == chal.id, Users.hidden.is_(False),
+                                Users.banned.is_(False), Users.type != "admin").count())
+                notify.solve(user, chal, first_blood=(real == 1))
+            elif endpoint == "auth.login":
+                if redirected and session.get("id"):
+                    user = get_current_user()
+                    if user is not None:
+                        notify.login_ok(user)
+                elif response.status_code == 200:
+                    notify.login_failed(request.form.get("name", ""))
+            elif endpoint == "auth.register" and redirected and session.get("id"):
+                user = get_current_user()
+                if user is not None:
+                    notify.registered(user)
+            elif endpoint == "auth.reset_password" and not (request.view_args or {}).get("data") \
+                    and request.form.get("email"):
+                notify.reset_requested()
+        except Exception:  # noqa: BLE001 - notifications must never break the response
             pass
         return response

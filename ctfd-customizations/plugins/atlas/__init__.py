@@ -259,3 +259,5 @@ def load(app):
     register_plugin_script("/plugins/atlas/assets/branding.js?v=" + brand_version)
     register_admin_plugin_script("/plugins/atlas/assets/branding.js?v=" + brand_version)  # Automated Training Lab Allocation System
     service.start_reaper(app)
+    from . import notify
+    notify.start_leaderboard_thread(app)

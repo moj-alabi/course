@@ -168,6 +168,53 @@
 					</div>
 				</div>
 
+				<h5 class="mt-4">Sharing</h5>
+				<div class="form-check mb-3">
+					<input class="form-check-input" type="checkbox" id="f-share_enabled" data-field="share_enabled">
+					<label class="form-check-label" for="f-share_enabled">Show a <strong>Share</strong> button on challenges</label>
+					<small class="form-text text-muted">Each visible challenge gets a public page with its picture, title and description (never flags, questions, hints or machines) and a link to register. Social sites use it for the preview card.</small>
+					<small class="form-text text-muted lab-src" data-for="share_enabled"></small>
+				</div>
+
+				<h5 class="mt-4">Discord</h5>
+				<p class="text-muted small mb-2">Paste a webhook URL for each channel you want (Discord: channel settings &gt; Integrations &gt; Webhooks &gt; New webhook &gt; Copy URL). Leave a channel blank to send nothing there. Saved URLs are encrypted and never shown again.</p>
+				{% for ch, label, help in [
+					("leaderboard", "Leaderboard channel", "The top players, posted on the schedule below (only when it changed) or with Post now."),
+					("activity", "Player activity channel", "Final flags (with first blood), questions answered and hints unlocked. Admin and hidden accounts are left out."),
+					("security", "Security channel", "Logins with IP address and browser, failed logins, registrations, password reset requests and ATLAS settings changes.")] %}
+				<div class="form-group">
+					<label for="f-discord_{{ ch }}_url">{{ label }}</label>
+					<div class="d-flex" style="gap:.5rem">
+						<input class="form-control" type="password" id="f-discord_{{ ch }}_url" data-field="discord_{{ ch }}_url" data-secret="1" autocomplete="off" placeholder="https://discord.com/api/webhooks/...">
+						<button type="button" class="btn btn-outline-secondary btn-sm text-nowrap lab-discord-test" data-channel="{{ ch }}">Send test</button>
+					</div>
+					<small class="form-text text-muted">{{ help }}</small>
+					<div class="form-check mt-1 lab-clear-wrap" data-for="discord_{{ ch }}_url" style="display:none">
+						<input class="form-check-input" type="checkbox" id="f-clear-discord_{{ ch }}_url">
+						<label class="form-check-label" for="f-clear-discord_{{ ch }}_url">Remove the saved webhook</label>
+					</div>
+					<small class="form-text text-muted lab-src" data-for="discord_{{ ch }}_url"></small>
+				</div>
+				{% endfor %}
+				<div class="form-row">
+					<div class="form-group col-md-4">
+						<label for="f-discord_leaderboard_minutes">Post the leaderboard every (minutes)</label>
+						<input class="form-control" type="number" id="f-discord_leaderboard_minutes" data-field="discord_leaderboard_minutes" min="0" max="10080">
+						<small class="form-text text-muted">0 = only when you press Post now.</small>
+						<small class="form-text text-muted lab-src" data-for="discord_leaderboard_minutes"></small>
+					</div>
+					<div class="form-group col-md-3">
+						<label for="f-discord_leaderboard_size">Places shown</label>
+						<input class="form-control" type="number" id="f-discord_leaderboard_size" data-field="discord_leaderboard_size" min="1" max="25">
+						<small class="form-text text-muted lab-src" data-for="discord_leaderboard_size"></small>
+					</div>
+					<div class="form-group col-md-5" style="padding-top:2rem">
+						<button type="button" class="btn btn-outline-primary" id="lab-discord-post">Post leaderboard now</button>
+						<span id="lab-discord-msg" class="ml-2 small"></span>
+					</div>
+				</div>
+				<p class="text-muted small">Save the settings first; Send test and Post now use the saved webhooks.</p>
+
 				<button type="button" class="btn btn-primary" id="lab-save">Save settings</button>
 				<span id="lab-save-msg" class="ml-2"></span>
 			</form>
@@ -328,6 +375,11 @@
 			var pinned = e.source === "env";
 			if (el.type === "checkbox") el.checked = !!e.value;
 			else if (f === "token_secret") { el.value = ""; SECRET_SET = e.is_set; el.placeholder = e.is_set ? "Saved. Leave blank to keep it." : "Paste the token secret"; }
+			else if (el.getAttribute("data-secret")) {
+				el.value = ""; el.placeholder = e.is_set ? "Saved. Leave blank to keep it." : "https://discord.com/api/webhooks/...";
+				var cw = document.querySelector('.lab-clear-wrap[data-for="' + f + '"]');
+				if (cw) { cw.style.display = (e.is_set && !pinned) ? "" : "none"; cw.querySelector("input").checked = false; }
+			}
 			else if (f === "pool") setPoolOptions([], e.value || "");
 			else el.value = (e.value === 0 && (f === "vmid_min" || f === "vmid_max")) ? "" : e.value;
 			el.disabled = pinned;
@@ -341,9 +393,22 @@
 		var body = {};
 		fields().forEach(function (el) { if (el.disabled) return; var f = el.getAttribute("data-field"); body[f] = el.type === "checkbox" ? (el.checked ? "true" : "false") : el.value; });
 		if (document.getElementById("f-clear-secret").checked) body.clear_token_secret = true;
+		document.querySelectorAll(".lab-clear-wrap").forEach(function (w) { if (w.querySelector("input").checked) body["clear_" + w.getAttribute("data-for")] = true; });
 		return body;
 	}
 	function loadSettings() { return call("GET", BASE + "settings").then(fill); }
+	document.querySelectorAll(".lab-discord-test").forEach(function (b) {
+		b.onclick = function () {
+			msg("lab-discord-msg", "Sending...", true);
+			call("POST", BASE + "discord/test", { channel: b.getAttribute("data-channel") }).then(function (r) {
+				msg("lab-discord-msg", r.success ? b.getAttribute("data-channel") + ": " + r.message : (r.error || "Not sent"), r.success);
+			});
+		};
+	});
+	document.getElementById("lab-discord-post").onclick = function () {
+		msg("lab-discord-msg", "Posting...", true);
+		call("POST", BASE + "discord/leaderboard", {}).then(function (r) { msg("lab-discord-msg", r.success ? r.message : (r.error || "Not sent"), r.success); });
+	};
 
 	document.getElementById("lab-test").onclick = function () {
 		clearErrors(); msg("lab-test-msg", "Testing...", true);

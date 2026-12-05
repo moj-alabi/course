@@ -1548,3 +1548,193 @@ def test_machine_time_is_running_time_only(app):
         ProxmoxInstance.query.update({"updated_at": utcnow() + timedelta(hours=5)}); db.session.commit()
         again = c.get("/plugins/atlas/api/insights/me").get_json()
         assert [r for r in again["challenges"] if r["id"] == cid][0]["machine_minutes"] == row["machine_minutes"]
+
+
+def test_machine_time_counts_challenges_not_starts_and_other_types_have_none(app):
+    from tests.helpers import gen_challenge
+    with app.app_context():
+        cid = make_challenge()
+        other = gen_challenge(app.db, name="Crypto 1", category="Crypto", value=50).id
+        register_user(app)
+        c = login_as_user(app)
+        c.get("/api/v1/challenges/%d" % other)
+        for _ in range(3):                      # three starts of the same challenge's machine
+            api(c, "post", "start", {"challenge_id": cid}); wait_for(c, cid, "running")
+            api(c, "post", "stop", {"challenge_id": cid}); wait_for(c, cid, None)
+            service.clear_cooldown(ProxmoxInstance.query.first().account_id, cid)
+        d = c.get("/plugins/atlas/api/insights/me").get_json()
+        k = d["kpis"]
+        assert k["machines"] == 3 and k["machine_challenges"] == 1 and k["lab_challenges"] == 1
+        rows = {r["id"]: r for r in d["challenges"]}
+        assert rows[cid]["has_machine"] and rows[cid]["machines"] == 3
+        assert rows[other]["has_machine"] is False and rows[other]["machines"] == 0
+
+
+def test_profile_pages_use_tabs(app):
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa")
+        register_user(app)
+        c = login_as_user(app)
+        html = c.get("/user").get_data(as_text=True)
+        assert 'id="tabbedView"' in html and 'data-target="tabSolves"' in html and 'data-target="tabTimeline"' in html
+        assert 'class="tabPane hidden" id="tabBreakdown"' in html and 'class="tabPane" id="tabSolves"' in html
+        assert "Insights &amp; activity" in html or "Insights & activity" in html
+        from CTFd.models import Users
+        uid = Users.query.filter_by(name="user").first().id
+        embed = c.get("/users/%d?embed=1" % uid).get_data(as_text=True)
+        assert 'id="tabbedView"' not in embed and "tabPane hidden" not in embed   # scoreboard panel shows all
+
+
+def test_share_page_is_public_and_leaks_nothing(app):
+    from CTFd.models import Challenges, Flags
+    from CTFd.utils import set_config
+    with app.app_context():
+        set_config("ctf_theme", "sambisa"); set_config("ctf_name", "Shef Labs CTF")
+        cid, ids = _setup_questions(app)
+        chal = Challenges.query.get(cid)
+        chal.description = "Break into the <b>web</b> server & read the logs."
+        db.session.commit()
+        anon = app.test_client()
+        r = anon.get("/plugins/atlas/share/%d" % cid)
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert 'property="og:title"' in html and 'property="og:image"' in html and "twitter:card" in html
+        assert "Break into the web server &amp; read the logs." in html          # plain-text excerpt
+        assert "flag{final}" not in html and "Sup3rSecret" not in html and "10.99." not in html
+        assert "/register?next=" in html and "/login?next=" in html
+        assert "CTFd" not in html
+        img = anon.get("/plugins/atlas/share/%d/image" % cid)
+        assert img.status_code == 200 and img.mimetype == "image/png" and img.data[:4] == b"\x89PNG"
+        # the player view has the button
+        register_user(app)
+        c = login_as_user(app)
+        view = c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+        assert "atlasShareBtn" in view and "/plugins/atlas/share/%d" % cid in view
+        # hidden challenges, prerequisites with hidden names, and the switch
+        def setc(**kw):
+            c_ = Challenges.query.get(cid)
+            for k, v in kw.items():
+                setattr(c_, k, v)
+            db.session.commit()
+        setc(state="hidden")
+        assert anon.get("/plugins/atlas/share/%d" % cid).status_code == 404
+        setc(state="visible", requirements={"prerequisites": [999], "anonymize": True})
+        assert anon.get("/plugins/atlas/share/%d" % cid).status_code == 404
+        setc(requirements={"prerequisites": [999]})
+        locked = anon.get("/plugins/atlas/share/%d" % cid).get_data(as_text=True)
+        assert "Unlocks after earlier challenges" in locked and "read the logs" not in locked
+        setc(requirements=None)
+        admin = login_as_user(app, name="admin", password="password")
+        assert admin.post("/plugins/atlas/admin/settings", json={"share_enabled": "false"}).get_json()["success"]
+        assert anon.get("/plugins/atlas/share/%d" % cid).status_code == 404
+        assert "atlasShareBtn" not in c.get("/api/v1/challenges/%d" % cid).get_json()["data"]["view"]
+
+
+HOOK = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyzABCDEF_-123"
+
+
+class _FakePost:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, url, json=None, timeout=None):
+        self.calls.append((url, json))
+
+        class R:
+            status_code = 204
+
+            def json(self):
+                return {}
+        return R()
+
+    def texts(self, url=None):
+        out = []
+        for u, payload in self.calls:
+            if url is None or u == url:
+                e = payload["embeds"][0]
+                out.append(e.get("title", "") + " | " + e.get("description", "") + " | " +
+                           " ".join("%s=%s" % (f["name"], f["value"]) for f in e.get("fields", [])))
+        return out
+
+
+def test_discord_webhooks_are_validated_and_secret(app):
+    with app.app_context():
+        admin = login_as_user(app, name="admin", password="password")
+        bad = admin.post("/plugins/atlas/admin/settings", json={"discord_activity_url": "https://evil.example/api/webhooks/1/x"})
+        assert bad.status_code == 400 and "discord_activity_url" in bad.get_json()["errors"]
+        ok = admin.post("/plugins/atlas/admin/settings", json={"discord_activity_url": HOOK}).get_json()
+        entry = ok["settings"]["discord_activity_url"]
+        assert ok["success"] and entry["is_set"] and "value" not in entry
+        page = admin.get("/plugins/atlas/admin/settings").get_data(as_text=True)
+        assert HOOK not in page and "abcdefghijklmnop" not in page
+        from CTFd.utils import get_config
+        assert HOOK not in str(get_config("proxmox_discord_activity_url"))          # stored encrypted
+        assert admin.post("/plugins/atlas/admin/settings", json={"clear_discord_activity_url": True}).get_json()["success"]
+        assert not admin.get("/plugins/atlas/admin/settings").get_json()["settings"]["discord_activity_url"]["is_set"]
+
+
+def test_discord_activity_security_and_leaderboard(app, monkeypatch):
+    import requests
+    from CTFd.plugins.atlas import notify
+    fake = _FakePost()
+    monkeypatch.setattr(requests, "post", fake)
+    act = HOOK.replace("1234567890", "2234567890")
+    sec = HOOK.replace("1234567890", "3234567890")
+    lb = HOOK.replace("1234567890", "4234567890")
+    with app.app_context():
+        cid, ids = _setup_questions(app)
+        admin = login_as_user(app, name="admin", password="password")
+        assert admin.post("/plugins/atlas/admin/settings", json={
+            "discord_activity_url": act, "discord_security_url": sec, "discord_leaderboard_url": lb,
+            "discord_leaderboard_minutes": "30", "discord_leaderboard_size": "5"}).get_json()["success"]
+        notify.flush()
+        assert any("ATLAS settings changed" in t for t in fake.texts(sec))
+        register_user(app, name="alice", email="a@e.com", password="pw123456")
+        notify.flush()
+        assert any("New registration" in t and "alice" in t and "IP address=" in t for t in fake.texts(sec))
+        c = app.test_client()
+        with c.session_transaction() as s:
+            s["nonce"] = "n"
+        c.post("/login", data={"name": "alice", "password": "wrong", "nonce": "n"})
+        c.post("/login", data={"name": "alice", "password": "pw123456", "nonce": "n"})
+        notify.flush()
+        sec_texts = fake.texts(sec)
+        assert any(t.startswith("Failed login") and "alice" in t and "IP address=127.0.0.1" in t for t in sec_texts)
+        assert any(t.startswith("Login |") and "alice" in t and "IP address=127.0.0.1" in t for t in sec_texts)
+        alice = login_as_user(app, name="alice", password="pw123456")
+        qapi(alice, ids[0], 1)
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "nope"})
+        alice.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        notify.flush()
+        a_texts = fake.texts(act)
+        assert any(t.startswith("Question answered") and "question 1" in t for t in a_texts)
+        assert any(t.startswith("First blood! Challenge solved") and "alice" in t for t in a_texts)
+        assert len([t for t in a_texts if "solved" in t]) == 1                      # the wrong flag is not posted
+        n_before = len(fake.texts(act))
+        admin.post("/api/v1/challenges/attempt", json={"challenge_id": cid, "submission": "flag{final}"})
+        notify.flush()
+        assert len(fake.texts(act)) == n_before                                     # admins are not announced
+        # leaderboard: post now, then once per slot across workers, and only when it changed
+        r = admin.post("/plugins/atlas/admin/discord/leaderboard", json={}).get_json()
+        assert r["success"]
+        board = fake.texts(lb)
+        assert len(board) == 1 and "alice" in board[0] and "110 P" in board[0]
+        t0 = 1_000_000 * 1800
+        assert notify.leaderboard_tick(now=t0) is False                            # unchanged since Post now
+        assert notify.leaderboard_tick(now=t0 + 5) is False                        # slot already claimed
+        qapi(alice, ids[1], "Sup3rSecret")
+        assert notify.leaderboard_tick(now=t0 + 1800) is True                      # next slot, board changed
+        assert notify.leaderboard_tick(now=t0 + 1801) is False
+        assert len(fake.texts(lb)) == 2
+        # test button
+        assert admin.post("/plugins/atlas/admin/discord/test", json={"channel": "security"}).get_json()["success"]
+        assert admin.post("/plugins/atlas/admin/discord/test", json={"channel": "nope"}).status_code == 400
+        # nothing in the messages can ping people
+        assert all(p["allowed_mentions"] == {"parse": []} for _, p in fake.calls)
+
+
+def test_discord_text_is_escaped():
+    from CTFd.plugins.atlas.notify import md
+    assert md("@everyone **bold** [x](http://e)") == "\\@everyone \\*\\*bold\\*\\* \\[x\\]\\(http\\://e\\)"
+    assert len(md("a" * 500, 50)) == 50
